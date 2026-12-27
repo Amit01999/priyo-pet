@@ -8,6 +8,7 @@ const adminSchema = new Schema(
     passwordHash: { type: String, required: true },
     role: { type: String, enum: ADMIN_ROLES, default: 'admin' },
     isActive: { type: Boolean, default: true },
+    sessionGeneration: { type: Number, default: 0, select: false },
   },
   { timestamps: true }
 );

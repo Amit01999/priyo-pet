@@ -1,0 +1,3084 @@
+{
+  "revision": "3B.6A",
+  "routeCount": 69,
+  "businessRouteCount": 68,
+  "openApiConvention": "Use stable id as operationId. Explicit request, auth, response and binary transport contracts form the schema input.",
+  "definitions": {
+    "pagination": "data,total,page,limit,totalPages",
+    "money": "BDT numeric boundary; PostgreSQL poisha integers",
+    "instants": "ISO-8601 UTC, local scheduling dates and times in Asia/Dhaka",
+    "auth": "realm-scoped bearer or documented cookie",
+    "error": "success=false,message,errorCode,errors optional"
+  },
+  "endpoints": [
+    {
+      "id": "API-001",
+      "method": "GET",
+      "path": "/api/health",
+      "module": "Health",
+      "classification": "health",
+      "router": "server/src/routes/index.ts",
+      "controller": "server/src/routes/index.ts",
+      "authentication": "public",
+      "authorization": "Public",
+      "middleware": [],
+      "pathParameters": [],
+      "query": "None",
+      "body": "None",
+      "headers": "None",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success:true,message}",
+      "errors": [],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "None",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "No business React consumer",
+      "postgres": "Health handler",
+      "status": "matched",
+      "httpEvidence": [
+        "phase6a.inventory",
+        "phase6a.http"
+      ],
+      "remaining": "Operational health remains database-independent",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-002",
+      "method": "GET",
+      "path": "/api/public/campaigns/:slug",
+      "module": "Public campaign",
+      "classification": "business",
+      "router": "server/src/routes/public/campaign.routes.ts",
+      "controller": "server/src/controllers/publicCampaign.controller.ts#getCampaign",
+      "authentication": "public",
+      "authorization": "Active campaign slug",
+      "middleware": [
+        "resolveCampaign",
+        "publicReadLimiter"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "None",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: PublicCampaign}",
+      "errors": [
+        400,
+        404,
+        429
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "publicCampaign.api.ts#fetchCampaign",
+      "postgres": "campaignSchedule.detail",
+      "status": "matched",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-003",
+      "method": "GET",
+      "path": "/api/public/campaigns/:slug/slots",
+      "module": "Public campaign",
+      "classification": "business",
+      "router": "server/src/routes/public/campaign.routes.ts",
+      "controller": "server/src/controllers/publicCampaign.controller.ts#getSlots",
+      "authentication": "public",
+      "authorization": "Active campaign slug",
+      "middleware": [
+        "resolveCampaign",
+        "publicReadLimiter"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "date YYYY-MM-DD",
+      "body": "None",
+      "headers": "None",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: SlotsForDateResult}",
+      "errors": [
+        400,
+        404,
+        429
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "date YYYY-MM-DD",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "publicCampaign.api.ts#fetchSlotsForDate",
+      "postgres": "campaignSchedule.availability",
+      "status": "matched",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-004",
+      "method": "POST",
+      "path": "/api/public/campaigns/:slug/appointments",
+      "module": "Public campaign",
+      "classification": "business",
+      "router": "server/src/routes/public/appointment.routes.ts",
+      "controller": "server/src/controllers/publicAppointment.controller.ts#submitAppointment",
+      "authentication": "public",
+      "authorization": "Active campaign slug",
+      "middleware": [
+        "resolveCampaign",
+        "publicSubmitLimiter"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "None",
+      "body": " createAppointmentSchema guardian, pet, consent, date, slot and payment proof",
+      "headers": "None; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 201,
+      "response": "{success: true, data: minimal pending receipt, message: string}",
+      "errors": [
+        400,
+        404,
+        409,
+        429
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Claim slot and record pending campaign payment",
+      "frontend": "publicCampaign.api.ts#submitAppointment",
+      "postgres": "campaignAppointments.register",
+      "status": "intentional",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Optional isolated replay header. Current browser stays disabled",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-005",
+      "method": "GET",
+      "path": "/api/public/shop/products",
+      "module": "Public shop",
+      "classification": "business",
+      "router": "server/src/routes/public/shop.routes.ts",
+      "controller": "server/src/controllers/publicShop.controller.ts#listProducts",
+      "authentication": "public",
+      "authorization": "Public",
+      "middleware": [
+        "publicReadLimiter"
+      ],
+      "pathParameters": [],
+      "query": "listProductsQuerySchema page, limit, search, categorySlug, minPrice, maxPrice, inStockOnly, sort",
+      "body": "None",
+      "headers": "None",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: PageResult<Product>}",
+      "errors": [
+        400,
+        429
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "page, limit; response data, total, page, limit, totalPages",
+      "sortFilter": "listProductsQuerySchema page,limit,search,categorySlug,minPrice,maxPrice,inStockOnly,sort",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "shop.api.ts#listProducts",
+      "postgres": "commerceCatalogue.list",
+      "status": "partial",
+      "httpEvidence": [
+        "commerce.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Tie-break and complete DTO variant presence differ",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-006",
+      "method": "GET",
+      "path": "/api/public/shop/products/:slug",
+      "module": "Public shop",
+      "classification": "business",
+      "router": "server/src/routes/public/shop.routes.ts",
+      "controller": "server/src/controllers/publicShop.controller.ts#getProductBySlug",
+      "authentication": "public",
+      "authorization": "Public",
+      "middleware": [
+        "publicReadLimiter"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "None",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: {product,related[]}}",
+      "errors": [
+        404,
+        429
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "shop.api.ts#fetchProductBySlug",
+      "postgres": "commerceCatalogue.detail",
+      "status": "partial",
+      "httpEvidence": [
+        "commerce.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Related-product ordering and optional fields",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-007",
+      "method": "GET",
+      "path": "/api/public/shop/categories",
+      "module": "Public shop",
+      "classification": "business",
+      "router": "server/src/routes/public/shop.routes.ts",
+      "controller": "server/src/controllers/publicShop.controller.ts#listCategories",
+      "authentication": "public",
+      "authorization": "Public",
+      "middleware": [
+        "publicReadLimiter"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": "None",
+      "headers": "None",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Category[] public active/live}",
+      "errors": [
+        429
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "shop.api.ts#listCategories",
+      "postgres": "commerceCatalogue.categories",
+      "status": "partial",
+      "httpEvidence": [
+        "commerce.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Review optional fields and order during browser integration",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-008",
+      "method": "GET",
+      "path": "/api/public/shop/payment-info",
+      "module": "Public shop",
+      "classification": "business",
+      "router": "server/src/routes/public/shop.routes.ts",
+      "controller": "server/src/controllers/publicShop.controller.ts#getPaymentInfo",
+      "authentication": "public",
+      "authorization": "Public",
+      "middleware": [
+        "publicReadLimiter"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": "None",
+      "headers": "None",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: {method,bkashNumber,deliveryChargeBdt}}",
+      "errors": [
+        400,
+        404,
+        429
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Initialize settings if absent",
+      "frontend": "shop.api.ts#fetchPaymentInfo",
+      "postgres": "commerceSettings.read plus configured merchant",
+      "status": "matched",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Merchant configuration requires authorized staging",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-009",
+      "method": "POST",
+      "path": "/api/admin/auth/login",
+      "module": "admin auth",
+      "classification": "business",
+      "router": "server/src/routes/admin/auth.routes.ts",
+      "controller": "server/src/controllers/auth.controller.ts#login",
+      "authentication": "staff-cookie-write",
+      "authorization": "Only the named realm and the matching session",
+      "middleware": [
+        "private, no-store",
+        "loginLimiter"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " loginSchema or customerLoginSchema email,password",
+      "headers": "None; Content-Type: application/json on bodies",
+      "cookie": "refreshToken at /api/admin/auth",
+      "successStatus": 200,
+      "response": "{success: true, data: {admin,accessToken,sessionId}, message: string}",
+      "errors": [
+        400,
+        401,
+        429
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Authenticate active account, rotate browser session",
+      "frontend": "adminAuth.api.ts#login → sessionClient.ts#authenticate",
+      "postgres": "identity.login",
+      "status": "intentional",
+      "httpEvidence": [
+        "identity.parity",
+        "phase6a.http"
+      ],
+      "remaining": "SQL issuer and optional staff MFA challenge. Phase 4 enforcement",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-010",
+      "method": "POST",
+      "path": "/api/admin/auth/refresh",
+      "module": "admin auth",
+      "classification": "business",
+      "router": "server/src/routes/admin/auth.routes.ts",
+      "controller": "server/src/controllers/auth.controller.ts#refresh",
+      "authentication": "staff-cookie",
+      "authorization": "Only the named realm and the matching session",
+      "middleware": [
+        "private, no-store"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " optional sessionId",
+      "headers": "None; Content-Type: application/json on bodies",
+      "cookie": "refreshToken at /api/admin/auth",
+      "successStatus": 200,
+      "response": "{success: true, data: {admin,accessToken,sessionId}, message: string}",
+      "errors": [
+        400,
+        401,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Rotate refresh cookie atomically",
+      "frontend": "sessionClient.ts#restore and private 401 interceptor",
+      "postgres": "identity.refresh",
+      "status": "matched",
+      "httpEvidence": [
+        "identity.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Hosted cookie and rollback certification",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-011",
+      "method": "POST",
+      "path": "/api/admin/auth/logout",
+      "module": "admin auth",
+      "classification": "business",
+      "router": "server/src/routes/admin/auth.routes.ts",
+      "controller": "server/src/controllers/auth.controller.ts#logout",
+      "authentication": "staff-cookie-logout",
+      "authorization": "Only the named realm and the matching session",
+      "middleware": [
+        "private, no-store"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " optional sessionId,preserveCookie",
+      "headers": "Optional realm bearer for targeted logout; Content-Type: application/json on bodies",
+      "cookie": "refreshToken at /api/admin/auth",
+      "successStatus": 200,
+      "response": "{success:true,message}",
+      "errors": [
+        400
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Revoke targeted session and clear matching cookie when allowed",
+      "frontend": "sessionClient.ts#logout",
+      "postgres": "identity.logout",
+      "status": "matched",
+      "httpEvidence": [
+        "identity.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Offline and session restart integrated browser flow",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-012",
+      "method": "GET",
+      "path": "/api/admin/auth/me",
+      "module": "admin auth",
+      "classification": "business",
+      "router": "server/src/routes/admin/auth.routes.ts",
+      "controller": "server/src/controllers/auth.controller.ts#me",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth",
+        "private, no-store"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: {admin}}",
+      "errors": [
+        401
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminAuth.api.ts#fetchMe",
+      "postgres": "identity.authenticate",
+      "status": "matched",
+      "httpEvidence": [
+        "identity.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Hosted origins and browser context restoration",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-013",
+      "method": "POST",
+      "path": "/api/customer/auth/register",
+      "module": "customer auth",
+      "classification": "business",
+      "router": "server/src/routes/customer/auth.routes.ts",
+      "controller": "server/src/controllers/customerAuth.controller.ts#register",
+      "authentication": "customer-cookie-write",
+      "authorization": "Only the named realm and the matching session",
+      "middleware": [
+        "private, no-store",
+        "loginLimiter"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " registerSchema name,email,password,phone?",
+      "headers": "None; Content-Type: application/json on bodies",
+      "cookie": "customerRefreshToken at /api/customer/auth",
+      "successStatus": 201,
+      "response": "{success: true, data: {customer,accessToken,sessionId}, message: string}",
+      "errors": [
+        400,
+        409,
+        429
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Create account and session, replace prior cookie",
+      "frontend": "customerAuth.api.ts#register → sessionClient.ts#authenticate",
+      "postgres": "identity.registerCustomer",
+      "status": "intentional",
+      "httpEvidence": [
+        "identity.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Hash limits and new SQL session issuer; approved cutover",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-014",
+      "method": "POST",
+      "path": "/api/customer/auth/login",
+      "module": "customer auth",
+      "classification": "business",
+      "router": "server/src/routes/customer/auth.routes.ts",
+      "controller": "server/src/controllers/customerAuth.controller.ts#login",
+      "authentication": "customer-cookie-write",
+      "authorization": "Only the named realm and the matching session",
+      "middleware": [
+        "private, no-store",
+        "loginLimiter"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " loginSchema or customerLoginSchema email,password",
+      "headers": "None; Content-Type: application/json on bodies",
+      "cookie": "customerRefreshToken at /api/customer/auth",
+      "successStatus": 200,
+      "response": "{success: true, data: {customer,accessToken,sessionId}, message: string}",
+      "errors": [
+        400,
+        401,
+        429
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Authenticate active account, rotate browser session",
+      "frontend": "customerAuth.api.ts#login → sessionClient.ts#authenticate",
+      "postgres": "identity.login",
+      "status": "intentional",
+      "httpEvidence": [
+        "identity.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Separate SQL issuer. Fresh customer authentication and client cache reset at cutover",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-015",
+      "method": "POST",
+      "path": "/api/customer/auth/refresh",
+      "module": "customer auth",
+      "classification": "business",
+      "router": "server/src/routes/customer/auth.routes.ts",
+      "controller": "server/src/controllers/customerAuth.controller.ts#refresh",
+      "authentication": "customer-cookie",
+      "authorization": "Only the named realm and the matching session",
+      "middleware": [
+        "private, no-store"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " optional sessionId",
+      "headers": "None; Content-Type: application/json on bodies",
+      "cookie": "customerRefreshToken at /api/customer/auth",
+      "successStatus": 200,
+      "response": "{success: true, data: {customer,accessToken,sessionId}, message: string}",
+      "errors": [
+        400,
+        401,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Rotate refresh cookie atomically",
+      "frontend": "sessionClient.ts#restore and private 401 interceptor",
+      "postgres": "identity.refresh",
+      "status": "matched",
+      "httpEvidence": [
+        "identity.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Hosted cookie and rollback certification",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-016",
+      "method": "POST",
+      "path": "/api/customer/auth/logout",
+      "module": "customer auth",
+      "classification": "business",
+      "router": "server/src/routes/customer/auth.routes.ts",
+      "controller": "server/src/controllers/customerAuth.controller.ts#logout",
+      "authentication": "customer-cookie-logout",
+      "authorization": "Only the named realm and the matching session",
+      "middleware": [
+        "private, no-store"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " optional sessionId,preserveCookie",
+      "headers": "Optional realm bearer for targeted logout; Content-Type: application/json on bodies",
+      "cookie": "customerRefreshToken at /api/customer/auth",
+      "successStatus": 200,
+      "response": "{success:true,message}",
+      "errors": [
+        400
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Revoke targeted session and clear matching cookie when allowed",
+      "frontend": "sessionClient.ts#logout",
+      "postgres": "identity.logout",
+      "status": "matched",
+      "httpEvidence": [
+        "identity.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Offline and session restart integrated browser flow",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-017",
+      "method": "GET",
+      "path": "/api/customer/auth/me",
+      "module": "customer auth",
+      "classification": "business",
+      "router": "server/src/routes/customer/auth.routes.ts",
+      "controller": "server/src/controllers/customerAuth.controller.ts#me",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth",
+        "private, no-store"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: {customer}}",
+      "errors": [
+        401
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "sessionClient.ts#restore",
+      "postgres": "identity.authenticate",
+      "status": "matched",
+      "httpEvidence": [
+        "identity.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Hosted origins and browser context restoration",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-018",
+      "method": "PATCH",
+      "path": "/api/customer/auth/profile",
+      "module": "customer auth",
+      "classification": "business",
+      "router": "server/src/routes/customer/auth.routes.ts",
+      "controller": "server/src/controllers/customerAuth.controller.ts#updateProfile",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth",
+        "private, no-store"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " updateCustomerProfileSchema name,phone,address,district",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: {customer}, message: string}",
+      "errors": [
+        400,
+        401
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Update owned profile",
+      "frontend": "customerAuth.api.ts#updateProfile",
+      "postgres": "customerCommerce.updateProfile",
+      "status": "matched",
+      "httpEvidence": [
+        "commerce.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Private query and browser reload certification",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-019",
+      "method": "GET",
+      "path": "/api/customer/cart",
+      "module": "Customer cart",
+      "classification": "business",
+      "router": "server/src/routes/customer/cart.routes.ts",
+      "controller": "server/src/controllers/cart.controller.ts#getCart",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: CartView and hasPendingCheckout}",
+      "errors": [
+        401
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Read/create owned cart and inspect unfinished operation",
+      "frontend": "shop.api.ts#fetchCart",
+      "postgres": "commerceCart.getWithRecovery",
+      "status": "intentional",
+      "httpEvidence": [
+        "commerce.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Held flag and opaque quote. Atomic SQL has no published draft",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-020",
+      "method": "POST",
+      "path": "/api/customer/cart/items",
+      "module": "Customer cart",
+      "classification": "business",
+      "router": "server/src/routes/customer/cart.routes.ts",
+      "controller": "server/src/controllers/cart.controller.ts#addItem",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " addCartItemSchema productId,variantId?,quantity",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: CartView}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Add or increment available SKU, no deduction",
+      "frontend": "shop.api.ts#addCartItem",
+      "postgres": "commerceCart.add",
+      "status": "partial",
+      "httpEvidence": [
+        "commerce.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Optional revision, intentional quote token and invalid field differences",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-021",
+      "method": "PATCH",
+      "path": "/api/customer/cart/items",
+      "module": "Customer cart",
+      "classification": "business",
+      "router": "server/src/routes/customer/cart.routes.ts",
+      "controller": "server/src/controllers/cart.controller.ts#updateItem",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " updateCartItemSchema productId,variantId?,quantity",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: CartView, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Update selected quantity and rotate line identity",
+      "frontend": "shop.api.ts#updateCartItem",
+      "postgres": "commerceCart.setQuantity",
+      "status": "partial",
+      "httpEvidence": [
+        "commerce.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Additional optional revision remains additive",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-022",
+      "method": "DELETE",
+      "path": "/api/customer/cart/items",
+      "module": "Customer cart",
+      "classification": "business",
+      "router": "server/src/routes/customer/cart.routes.ts",
+      "controller": "server/src/controllers/cart.controller.ts#removeItem",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " removeCartItemSchema productId,variantId?",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: CartView, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Remove owned cart line",
+      "frontend": "shop.api.ts#removeCartItem",
+      "postgres": "commerceCart.remove",
+      "status": "partial",
+      "httpEvidence": [
+        "commerce.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Additional optional revision remains additive",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-023",
+      "method": "POST",
+      "path": "/api/customer/orders",
+      "module": "Customer orders",
+      "classification": "business",
+      "router": "server/src/routes/customer/order.routes.ts",
+      "controller": "server/src/controllers/order.controller.ts#checkout",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth",
+        "publicSubmitLimiter"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " checkoutSchema shipping,paymentReference,attestation,checkoutKey?,quote?,notes?",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 201,
+      "response": "{success: true, data: Order, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Publish order/payment, deduct stock and consume only purchased cart lines",
+      "frontend": "shop.api.ts#checkout",
+      "postgres": "commerceCheckout.submit",
+      "status": "partial",
+      "httpEvidence": [
+        "sales.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Client quote rollout and SQL durable effect semantics",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-024",
+      "method": "POST",
+      "path": "/api/customer/orders/checkout/recover",
+      "module": "Customer orders",
+      "classification": "business",
+      "router": "server/src/routes/customer/order.routes.ts",
+      "controller": "server/src/controllers/order.controller.ts#recoverCheckout",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth",
+        "publicSubmitLimiter"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " checkoutRecoverySchema checkoutKey?",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Order, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Replay or resume own existing checkout",
+      "frontend": "shop.api.ts#recoverCheckout",
+      "postgres": "commerceCheckout.recover (owned keyed replay or controlled keyless result)",
+      "status": "intentional",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Held returns controlled 409. D14 unresolved record disposition. Never select a prior purchase using keyless request",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-025",
+      "method": "GET",
+      "path": "/api/customer/orders",
+      "module": "Customer orders",
+      "classification": "business",
+      "router": "server/src/routes/customer/order.routes.ts",
+      "controller": "server/src/controllers/order.controller.ts#listMyOrders",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth"
+      ],
+      "pathParameters": [],
+      "query": "page,limit newest first",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: PageResult<Order>}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "page, limit; response data, total, page, limit, totalPages",
+      "sortFilter": "page,limit newest first",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "shop.api.ts#listMyOrders",
+      "postgres": "commerceOrderReads.myOrders",
+      "status": "partial",
+      "httpEvidence": [
+        "sales.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Normalize optional old snapshot fields before cutover",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-026",
+      "method": "GET",
+      "path": "/api/customer/orders/summary",
+      "module": "Customer orders",
+      "classification": "business",
+      "router": "server/src/routes/customer/order.routes.ts",
+      "controller": "server/src/controllers/order.controller.ts#getMyOrderSummary",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: CustomerOrderSummary}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "shop.api.ts#getMyOrderSummary",
+      "postgres": "commerceOrderReads.mySummary",
+      "status": "matched",
+      "httpEvidence": [
+        "sales.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-027",
+      "method": "GET",
+      "path": "/api/customer/orders/:id",
+      "module": "Customer orders",
+      "classification": "business",
+      "router": "server/src/routes/customer/order.routes.ts",
+      "controller": "server/src/controllers/order.controller.ts#getMyOrder",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Order}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "shop.api.ts#getMyOrder",
+      "postgres": "commerceOrderReads.detail",
+      "status": "partial",
+      "httpEvidence": [
+        "sales.parity",
+        "phase6a.http"
+      ],
+      "remaining": "404 cases corrected. Preserve optional snapshot/legacy state fields",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-028",
+      "method": "PATCH",
+      "path": "/api/customer/orders/:id/cancel",
+      "module": "Customer orders",
+      "classification": "business",
+      "router": "server/src/routes/customer/order.routes.ts",
+      "controller": "server/src/controllers/order.controller.ts#cancelMyOrder",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Order, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Cancel pending own order and restore stock once",
+      "frontend": "shop.api.ts#cancelMyOrder",
+      "postgres": "commerceOrderWorkflow.cancel",
+      "status": "partial",
+      "httpEvidence": [
+        "sales.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Completed repeat behavior intentionally idempotent",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-029",
+      "method": "GET",
+      "path": "/api/customer/orders/:id/invoice.pdf",
+      "module": "Customer orders",
+      "classification": "business",
+      "router": "server/src/routes/customer/order.routes.ts",
+      "controller": "server/src/controllers/order.controller.ts#getMyInvoicePdf",
+      "authentication": "customer",
+      "authorization": "Active customer; own cart/order/profile",
+      "middleware": [
+        "requireCustomerAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "PDF invoice filename and private cache",
+      "errors": [
+        401,
+        403,
+        404
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "Download content, Content-Type and attachment filename; business dates in Asia/Dhaka; verified snapshots where applicable",
+      "sideEffects": "None",
+      "frontend": "shop.api.ts#fetchMyInvoicePdf",
+      "postgres": "shopInvoiceDocuments customer",
+      "status": "intentional",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "SQL renders stored purchaser contact, blank when absent. Browser print/download follow-up",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-030",
+      "method": "GET",
+      "path": "/api/admin/shop/products",
+      "module": "Staff products",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminProduct.controller.ts#list",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [],
+      "query": "adminListProductsQuerySchema page,limit,search,categoryId,sort",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: PageResult<Product>}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "page, limit; response data, total, page, limit, totalPages",
+      "sortFilter": "adminListProductsQuerySchema page,limit,search,categoryId,sort",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminShop.api.ts#listProductsAdmin",
+      "postgres": "commerceCatalogue.listAdmin",
+      "status": "partial",
+      "httpEvidence": [
+        "commerce.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Review nullable historical product fields",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-031",
+      "method": "POST",
+      "path": "/api/admin/shop/products",
+      "module": "Staff products",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminProduct.controller.ts#create",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " createProductSchema catalogue,variants,images,prices,stock",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 201,
+      "response": "{success: true, data: Product, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Create SKUs/opening balance and images",
+      "frontend": "adminShop.api.ts#createProduct",
+      "postgres": "commerceCatalogue.createProduct",
+      "status": "partial",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Preserve exact BDT and new SKU identity. DTO optional fields and historical flags open",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-032",
+      "method": "POST",
+      "path": "/api/admin/shop/products/upload-image",
+      "module": "Staff products",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminProduct.controller.ts#uploadImage",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth",
+        "uploadSingleImage('image')"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " multipart image field JPG PNG WebP up to 4 MiB",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: multipart/form-data",
+      "cookie": "None",
+      "successStatus": 201,
+      "response": "{success: true, data: {url,publicId}, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Create owned provider draft",
+      "frontend": "adminShop.api.ts#uploadProductImage",
+      "postgres": "fileAssets.registerDraft via staged provider",
+      "status": "intentional",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Sandbox transport and provenance verification open",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-033",
+      "method": "DELETE",
+      "path": "/api/admin/shop/products/upload-image",
+      "module": "Staff products",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminProduct.controller.ts#removeUploadedImage",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [],
+      "query": "publicId required",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success:true,message}",
+      "errors": [
+        400,
+        401,
+        404,
+        409,
+        502
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "publicId required",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Remove only authorized unreferenced provider draft",
+      "frontend": "adminShop.api.ts#deleteProductImage",
+      "postgres": "fileAssets.publicDraftId, queue and process",
+      "status": "intentional",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Uncertain cleanup needs provider evidence and separate review",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-034",
+      "method": "GET",
+      "path": "/api/admin/shop/products/:id",
+      "module": "Staff products",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminProduct.controller.ts#getById",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Product}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminShop.api.ts#getProductAdmin",
+      "postgres": "commerceCatalogue.detailAdmin",
+      "status": "partial",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "DTO historical variant and image optional fields",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-035",
+      "method": "PATCH",
+      "path": "/api/admin/shop/products/:id",
+      "module": "Staff products",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminProduct.controller.ts#update",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": " updateProductSchema plus catalogue and inventory revisions",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Product, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Edit ordered images, catalogue or explicit stock",
+      "frontend": "adminShop.api.ts#updateProduct",
+      "postgres": "commerceCatalogue.updateProductCompatible",
+      "status": "intentional",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Requires revision for changed image list. Important for image safety",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-036",
+      "method": "DELETE",
+      "path": "/api/admin/shop/products/:id",
+      "module": "Staff products",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminProduct.controller.ts#remove",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success:true,message}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Archive product and retain referenced evidence",
+      "frontend": "adminShop.api.ts#deleteProduct",
+      "postgres": "commerceCatalogue.archiveProduct",
+      "status": "matched",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-037",
+      "method": "GET",
+      "path": "/api/admin/shop/categories",
+      "module": "Staff categories",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminCategory.controller.ts#list",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Category[]}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminShop.api.ts#listCategoriesAdmin",
+      "postgres": "commerceCatalogue.categories",
+      "status": "matched",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-038",
+      "method": "POST",
+      "path": "/api/admin/shop/categories",
+      "module": "Staff categories",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminCategory.controller.ts#create",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " createCategorySchema name,slug?,isActive?",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 201,
+      "response": "{success: true, data: Category, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Create live category",
+      "frontend": "adminShop.api.ts#createCategory",
+      "postgres": "commerceCatalogue.createCategory",
+      "status": "matched",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-039",
+      "method": "PATCH",
+      "path": "/api/admin/shop/categories/:id",
+      "module": "Staff categories",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminCategory.controller.ts#update",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": " updateCategorySchema",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Category, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Edit visibility or name",
+      "frontend": "adminShop.api.ts#updateCategory",
+      "postgres": "commerceCatalogue.updateCategory",
+      "status": "matched",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-040",
+      "method": "DELETE",
+      "path": "/api/admin/shop/categories/:id",
+      "module": "Staff categories",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminCategory.controller.ts#remove",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success:true,message}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Archive category and retain product relationship",
+      "frontend": "adminShop.api.ts#deleteCategory",
+      "postgres": "commerceCatalogue.archiveCategory",
+      "status": "matched",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-041",
+      "method": "GET",
+      "path": "/api/admin/shop/orders",
+      "module": "Staff orders",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminShopOrder.controller.ts#list",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [],
+      "query": "adminListOrdersQuerySchema page,limit,search,orderStatus,paymentStatus,inventory",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: PageResult<Order>}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "page, limit; response data, total, page, limit, totalPages",
+      "sortFilter": "adminListOrdersQuerySchema page,limit,search,orderStatus,paymentStatus,inventory",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminShop.api.ts#listOrdersAdmin",
+      "postgres": "commerceOrderReads.staffOrders (Order or minimal held checkout row)",
+      "status": "intentional",
+      "httpEvidence": [
+        "sales.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Discriminated held reconciliation items require browser support",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-042",
+      "method": "GET",
+      "path": "/api/admin/shop/orders/:id",
+      "module": "Staff orders",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminShopOrder.controller.ts#getById",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Order plus advisory flag if applicable}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminShop.api.ts#getOrderAdmin",
+      "postgres": "commerceOrderReads.staffDetail",
+      "status": "partial",
+      "httpEvidence": [
+        "sales.parity",
+        "phase6a.http"
+      ],
+      "remaining": "DTO leak prevention and malformed 404 checked, exact historical shape pending",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-043",
+      "method": "POST",
+      "path": "/api/admin/shop/orders/:id/recover-checkout",
+      "module": "Staff orders",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminShopOrder.controller.ts#recoverCheckout",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth",
+        "publicSubmitLimiter"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Order, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Resume/replay checkout or record pending conflict",
+      "frontend": "adminShop.api.ts#recoverCheckout",
+      "postgres": "commerceCheckout.recoverForStaff (controlled review of held source attempt)",
+      "status": "intentional",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "D14 held checkout diagnosis, no automatic repair",
+      "httpScope": "Paired missing-record 404. SQL imported hold returns 409 and preserves evidence"
+    },
+    {
+      "id": "API-044",
+      "method": "PATCH",
+      "path": "/api/admin/shop/orders/:id/status",
+      "module": "Staff orders",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminShopOrder.controller.ts#updateStatus",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": " updateOrderStatusSchema",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Order, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Advance eligible fulfillment, cancel or resume restoration",
+      "frontend": "adminShop.api.ts#updateOrderStatus",
+      "postgres": "commerceOrderWorkflow.status",
+      "status": "partial",
+      "httpEvidence": [
+        "sales.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Review legacy restoration results and notification UX",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-045",
+      "method": "PATCH",
+      "path": "/api/admin/shop/orders/:id/verify-payment",
+      "module": "Staff orders",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminShopOrder.controller.ts#verifyPayment",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Order, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Verify and approve with attribution",
+      "frontend": "adminShop.api.ts#verifyOrderPayment",
+      "postgres": "commerceOrderWorkflow.verify",
+      "status": "partial",
+      "httpEvidence": [
+        "sales.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Full DTO and D07 reconciliation before cutover",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-046",
+      "method": "PATCH",
+      "path": "/api/admin/shop/orders/:id/reject-payment",
+      "module": "Staff orders",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminShopOrder.controller.ts#rejectPayment",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": " rejectOrderPaymentSchema reason?",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Order, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Reject, cancel and restore stock exactly once",
+      "frontend": "adminShop.api.ts#rejectOrderPayment",
+      "postgres": "commerceOrderWorkflow.reject",
+      "status": "partial",
+      "httpEvidence": [
+        "sales.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Full DTO and notification UX open",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-047",
+      "method": "GET",
+      "path": "/api/admin/shop/orders/:id/invoice.pdf",
+      "module": "Staff orders",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminShopOrder.controller.ts#getInvoicePdf",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "PDF invoice filename and private cache",
+      "errors": [
+        401,
+        403,
+        404
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "Download content, Content-Type and attachment filename; business dates in Asia/Dhaka; verified snapshots where applicable",
+      "sideEffects": "None",
+      "frontend": "adminShop.api.ts#fetchOrderInvoicePdf",
+      "postgres": "shopInvoiceDocuments staff",
+      "status": "intentional",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Historical purchase contact instead of current profile. Missing legacy fields remain blank",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-048",
+      "method": "GET",
+      "path": "/api/admin/shop/customers",
+      "module": "Staff customers and settings",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminCustomer.controller.ts#list",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [],
+      "query": "page,limit,search",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: PageResult<AdminCustomer>}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "page, limit; response data, total, page, limit, totalPages",
+      "sortFilter": "page,limit,search",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminShop.api.ts#listCustomersAdmin",
+      "postgres": "customerCommerce.list",
+      "status": "matched",
+      "httpEvidence": [
+        "commerce.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-049",
+      "method": "GET",
+      "path": "/api/admin/shop/customers/:id",
+      "module": "Staff customers and settings",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminCustomer.controller.ts#getById",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "page",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: CustomerProfileWithStats customer,stats,recentOrders,orderPage,orderPages}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "page",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminShop.api.ts#getCustomerAdmin",
+      "postgres": "customerCommerce.detail with sales summary",
+      "status": "partial",
+      "httpEvidence": [
+        "sales.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Compare exact recent-order DTO depth",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-050",
+      "method": "GET",
+      "path": "/api/admin/shop/settings",
+      "module": "Staff customers and settings",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminShopSettings.controller.ts#getSettings",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: ShopSettings deliveryChargeBdt and timestamps}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Initialize singleton if absent",
+      "frontend": "adminShop.api.ts#getShopSettings",
+      "postgres": "commerceSettings.read",
+      "status": "intentional",
+      "httpEvidence": [
+        "commerce.parity",
+        "phase6a.http"
+      ],
+      "remaining": "SQL adds settings revision",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-051",
+      "method": "PATCH",
+      "path": "/api/admin/shop/settings",
+      "module": "Staff customers and settings",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminShopSettings.controller.ts#updateSettings",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": " strict deliveryChargeBdt",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: ShopSettings, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Update singleton and revalidate future checkout quotes",
+      "frontend": "adminShop.api.ts#updateShopSettings",
+      "postgres": "commerceSettings.update",
+      "status": "intentional",
+      "httpEvidence": [
+        "commerce.parity",
+        "phase6a.http"
+      ],
+      "remaining": "SQL revision and exact precision retained",
+      "httpScope": "Paired persisted BDT update, invalid amount, and stale-quote rejection"
+    },
+    {
+      "id": "API-052",
+      "method": "GET",
+      "path": "/api/admin/shop/dashboard/stats",
+      "module": "Staff customers and settings",
+      "classification": "business",
+      "router": "server/src/routes/admin/shop.routes.ts",
+      "controller": "server/src/controllers/adminShopDashboard.controller.ts#getStats",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: ShopDashboardStats}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminShop.api.ts#fetchShopDashboardStats",
+      "postgres": "commerceOrderReads.dashboard",
+      "status": "matched",
+      "httpEvidence": [
+        "sales.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-053",
+      "method": "GET",
+      "path": "/api/admin/campaigns",
+      "module": "Staff campaign setup",
+      "classification": "business",
+      "router": "server/src/routes/admin/campaign.routes.ts",
+      "controller": "server/src/controllers/adminDashboard.controller.ts#listCampaigns",
+      "authentication": "staff",
+      "authorization": "Active administrator or superadministrator",
+      "middleware": [
+        "requireAuth"
+      ],
+      "pathParameters": [],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Campaign summary array}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminSlots.api.ts#listAdminCampaigns",
+      "postgres": "campaignReads.campaigns active-only wrapper",
+      "status": "matched",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-054",
+      "method": "PATCH",
+      "path": "/api/admin/campaigns/:slug/config",
+      "module": "Staff campaign setup",
+      "classification": "business",
+      "router": "server/src/routes/admin/campaign.routes.ts",
+      "controller": "server/src/controllers/adminSlot.controller.ts#updateConfig",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "None",
+      "body": " updateCampaignConfigSchema slot limit,slot duration,registration timestamp bounds",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Campaign configuration, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Set whitelisted schedule settings",
+      "frontend": "adminSlots.api.ts#updateCampaignConfig",
+      "postgres": "campaignSchedule.configure with legacy allowlist",
+      "status": "intentional",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Explicit open marker and source top-level legacy timestamps may differ",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-055",
+      "method": "PATCH",
+      "path": "/api/admin/campaigns/:slug/day-status",
+      "module": "Staff campaign setup",
+      "classification": "business",
+      "router": "server/src/routes/admin/campaign.routes.ts",
+      "controller": "server/src/controllers/adminSlot.controller.ts#updateDayStatus",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "None",
+      "body": " updateDayStatusSchema date,status",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success:true,message}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Close or reopen day",
+      "frontend": "adminSlots.api.ts#updateDayStatus",
+      "postgres": "campaignSchedule.dayStatus",
+      "status": "matched",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-056",
+      "method": "GET",
+      "path": "/api/admin/campaigns/:slug/slots",
+      "module": "Staff campaign slots",
+      "classification": "business",
+      "router": "server/src/routes/admin/slot.routes.ts",
+      "controller": "server/src/controllers/adminSlot.controller.ts#getSlots",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "date YYYY-MM-DD",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: SlotsForDateResult with reason where set}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "date YYYY-MM-DD",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminSlots.api.ts#fetchAdminSlots",
+      "postgres": "campaignSchedule.availability staff",
+      "status": "matched",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-057",
+      "method": "PATCH",
+      "path": "/api/admin/campaigns/:slug/slots/block",
+      "module": "Staff campaign slots",
+      "classification": "business",
+      "router": "server/src/routes/admin/slot.routes.ts",
+      "controller": "server/src/controllers/adminSlot.controller.ts#block",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "None",
+      "body": " blockSlotSchema date,slotNumber,reason?",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success:true,message}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Claim block unless slot is occupied",
+      "frontend": "adminSlots.api.ts#blockSlot",
+      "postgres": "campaignSchedule.block",
+      "status": "matched",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-058",
+      "method": "PATCH",
+      "path": "/api/admin/campaigns/:slug/slots/unblock",
+      "module": "Staff campaign slots",
+      "classification": "business",
+      "router": "server/src/routes/admin/slot.routes.ts",
+      "controller": "server/src/controllers/adminSlot.controller.ts#unblock",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "None",
+      "body": " unblockSlotSchema date,slotNumber",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success:true,message}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Remove existing block only",
+      "frontend": "adminSlots.api.ts#unblockSlot",
+      "postgres": "campaignSchedule.unblock",
+      "status": "matched",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-059",
+      "method": "GET",
+      "path": "/api/admin/campaigns/:slug/dashboard/stats",
+      "module": "Staff campaign dashboard",
+      "classification": "business",
+      "router": "server/src/routes/admin/dashboard.routes.ts",
+      "controller": "server/src/controllers/adminDashboard.controller.ts#getStats",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: DashboardStats by status,payments,capacity}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminDashboard.api.ts#fetchDashboardStats",
+      "postgres": "campaignReads.dashboard",
+      "status": "intentional",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Additional gross verified fees and dashboard date/hosted review",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-060",
+      "method": "GET",
+      "path": "/api/admin/campaigns/:slug/appointments/export",
+      "module": "Staff appointments",
+      "classification": "business",
+      "router": "server/src/routes/admin/appointment.routes.ts",
+      "controller": "server/src/controllers/adminAppointment.controller.ts#exportAppointments",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "exportQuerySchema search,status,paymentStatus,date,sortBy,sortOrder,format",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "CSV BOM or XLSX attachment",
+      "errors": [
+        400,
+        401,
+        404
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "exportQuerySchema search,status,paymentStatus,date,sortBy,sortOrder,format",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "Download content, Content-Type and attachment filename; business dates in Asia/Dhaka; verified snapshots where applicable",
+      "sideEffects": "None",
+      "frontend": "adminAppointments.api.ts#exportAppointmentsUrl",
+      "postgres": "campaignReads.export",
+      "status": "matched",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Buffered large export and hosted memory evidence remain",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-061",
+      "method": "GET",
+      "path": "/api/admin/campaigns/:slug/appointments",
+      "module": "Staff appointments",
+      "classification": "business",
+      "router": "server/src/routes/admin/appointment.routes.ts",
+      "controller": "server/src/controllers/adminAppointment.controller.ts#list",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "listAppointmentsQuerySchema page,limit,search,status,paymentStatus,date,sortBy,sortOrder",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: PageResult<Appointment>}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "page, limit; response data, total, page, limit, totalPages",
+      "sortFilter": "listAppointmentsQuerySchema page,limit,search,status,paymentStatus,date,sortBy,sortOrder",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminAppointments.api.ts#listAppointments",
+      "postgres": "campaignReads.list",
+      "status": "partial",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Optional history and ticket identity shapes",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-062",
+      "method": "POST",
+      "path": "/api/admin/campaigns/:slug/appointments",
+      "module": "Staff appointments",
+      "classification": "business",
+      "router": "server/src/routes/admin/appointment.routes.ts",
+      "controller": "server/src/controllers/adminAppointment.controller.ts#create",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign",
+        "publicSubmitLimiter"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        }
+      ],
+      "query": "None",
+      "body": " adminCreateAppointmentSchema",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 201,
+      "response": "{success: true, data: Appointment, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Create pending walk-in and claim slot",
+      "frontend": "No operational React caller for staff walk-in",
+      "postgres": "campaignAppointments.walkIn",
+      "status": "intentional",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Optional replay header. Staff response remains scoped",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-063",
+      "method": "GET",
+      "path": "/api/admin/campaigns/:slug/appointments/:id",
+      "module": "Staff appointments",
+      "classification": "business",
+      "router": "server/src/routes/admin/appointment.routes.ts",
+      "controller": "server/src/controllers/adminAppointment.controller.ts#getById",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        },
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Appointment}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "None",
+      "frontend": "adminAppointments.api.ts#getAppointment",
+      "postgres": "campaignReads.detail",
+      "status": "intentional",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Basis for additive authorized reference warning",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-064",
+      "method": "PATCH",
+      "path": "/api/admin/campaigns/:slug/appointments/:id/status",
+      "module": "Staff appointments",
+      "classification": "business",
+      "router": "server/src/routes/admin/appointment.routes.ts",
+      "controller": "server/src/controllers/adminAppointment.controller.ts#updateStatus",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        },
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": " updateStatusSchema bookingStatus",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Appointment, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Cancel/reopen/advance with slot and claim guards",
+      "frontend": "adminAppointments.api.ts#updateAppointmentStatus",
+      "postgres": "campaignAppointments.status",
+      "status": "intentional",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Reject reopening if slot time was changed",
+      "httpScope": "Paired rejection of payment bypass. Valid transition examples in existing campaign workflow tests"
+    },
+    {
+      "id": "API-065",
+      "method": "PATCH",
+      "path": "/api/admin/campaigns/:slug/appointments/:id/notes",
+      "module": "Staff appointments",
+      "classification": "business",
+      "router": "server/src/routes/admin/appointment.routes.ts",
+      "controller": "server/src/controllers/adminAppointment.controller.ts#updateNotes",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        },
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": " updateNotesSchema notes",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Appointment, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Update internal notes",
+      "frontend": "adminAppointments.api.ts#updateAppointmentNotes",
+      "postgres": "campaignAppointments.notes",
+      "status": "matched",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Operational adapter integration, browser certification and cutover gates remain in later phases",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-066",
+      "method": "PATCH",
+      "path": "/api/admin/campaigns/:slug/appointments/:id/verify-payment",
+      "module": "Staff appointments",
+      "classification": "business",
+      "router": "server/src/routes/admin/appointment.routes.ts",
+      "controller": "server/src/controllers/adminAppointment.controller.ts#verifyPaymentHandler",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        },
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Appointment, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Persist decision and confirm",
+      "frontend": "adminAppointments.api.ts#verifyPayment",
+      "postgres": "campaignAppointments.verify",
+      "status": "partial",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Full timestamp and optional message review",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-067",
+      "method": "PATCH",
+      "path": "/api/admin/campaigns/:slug/appointments/:id/reject-payment",
+      "module": "Staff appointments",
+      "classification": "business",
+      "router": "server/src/routes/admin/appointment.routes.ts",
+      "controller": "server/src/controllers/adminAppointment.controller.ts#rejectPaymentHandler",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        },
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": " rejectPaymentSchema reason?",
+      "headers": "Authorization: Bearer <realm-scoped access token>; Content-Type: application/json on bodies",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success: true, data: Appointment, message: string}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Reject and release slot",
+      "frontend": "adminAppointments.api.ts#rejectPayment",
+      "postgres": "campaignAppointments.reject",
+      "status": "partial",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Full timestamp and optional message review",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-068",
+      "method": "GET",
+      "path": "/api/admin/campaigns/:slug/appointments/:id/ticket.pdf",
+      "module": "Staff appointments",
+      "classification": "business",
+      "router": "server/src/routes/admin/appointment.routes.ts",
+      "controller": "server/src/controllers/adminAppointment.controller.ts#getTicketPdf",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        },
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "PDF attachment with ticket public ID in filename",
+      "errors": [
+        401,
+        403,
+        404
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "Download content, Content-Type and attachment filename; business dates in Asia/Dhaka; verified snapshots where applicable",
+      "sideEffects": "None",
+      "frontend": "adminAppointments.api.ts#fetchTicketPdf",
+      "postgres": "campaignReads.ticketPdf",
+      "status": "matched",
+      "httpEvidence": [
+        "campaign5.parity",
+        "phase6a.http"
+      ],
+      "remaining": "Hosted rendering and owner D22b remain",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    },
+    {
+      "id": "API-069",
+      "method": "DELETE",
+      "path": "/api/admin/campaigns/:slug/appointments/:id",
+      "module": "Staff appointments",
+      "classification": "business",
+      "router": "server/src/routes/admin/appointment.routes.ts",
+      "controller": "server/src/controllers/adminAppointment.controller.ts#remove",
+      "authentication": "staff",
+      "authorization": "Active staff and campaign slug; appointment IDs scoped to that campaign",
+      "middleware": [
+        "requireAuth",
+        "resolveCampaign"
+      ],
+      "pathParameters": [
+        {
+          "name": "slug",
+          "format": "Slug"
+        },
+        {
+          "name": "id",
+          "format": "24-hex public ObjectId-compatible string"
+        }
+      ],
+      "query": "None",
+      "body": "None",
+      "headers": "Authorization: Bearer <realm-scoped access token>",
+      "cookie": "None",
+      "successStatus": 200,
+      "response": "{success:true,message}",
+      "errors": [
+        401,
+        400,
+        404,
+        409
+      ],
+      "errorEnvelope": "{success:false,message,errorCode,errors?}",
+      "pagination": "None",
+      "sortFilter": "None",
+      "identifiers": "Public IDs are ObjectId-compatible 24-hex; route slugs are textual. No PostgreSQL UUID on a preserved public identifier",
+      "serialization": "JSON booleans; instants ISO UTC; local campaign days YYYY-MM-DD and slots HH:mm in Dhaka; monetary fields are numeric BDT where present",
+      "sideEffects": "Delete operational source appointment",
+      "frontend": "adminAppointments.api.ts#deleteAppointment",
+      "postgres": "campaignAppointments.archive",
+      "status": "intentional",
+      "httpEvidence": [
+        "phase6a.http"
+      ],
+      "remaining": "Historical preservation and retention gate D10/D14",
+      "httpScope": "Representative paired HTTP request and response on local synthetic fixtures"
+    }
+  ]
+}

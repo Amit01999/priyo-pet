@@ -1,3 +1,4 @@
+import { useText } from '@/workspace/ui';
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -18,40 +19,45 @@ import EmptyState from '@/components/admin/EmptyState';
 import * as adminShopApi from '@/lib/api/adminShop.api';
 import { getApiErrorMessage } from '@/lib/api/client';
 import type { Category } from '@/lib/api/types';
+import { useAdminAuth } from '@/contexts/AdminAuthContext';
 
 const AdminCategories = () => {
+  const t = useText();
+  const { privateKey } = useAdminAuth();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const [name, setName] = useState('');
 
-  const { data: categories, isLoading } = useQuery({
-    queryKey: ['admin-shop-categories'],
+  const { data: categories, isLoading, isError, refetch } = useQuery({
+    queryKey: privateKey('admin-shop-categories'),
     queryFn: adminShopApi.listCategoriesAdmin,
   });
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['admin-shop-categories'] });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: privateKey('admin-shop-categories') });
 
   const saveMutation = useMutation({
+    mutationKey: privateKey('saveMutation'),
     mutationFn: () =>
       editing ? adminShopApi.updateCategory(editing._id, { name }) : adminShopApi.createCategory({ name }),
     onSuccess: () => {
-      toast.success(editing ? 'Category updated' : 'Category created');
+      toast.success(editing ? t('Category updated','বিভাগ হালনাগাদ হয়েছে') : t('Category created','বিভাগ তৈরি হয়েছে'));
       setDialogOpen(false);
       setName('');
       setEditing(null);
       invalidate();
     },
-    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not save category')),
+    onError: (err) => toast.error(getApiErrorMessage(err, t('Could not save category','বিভাগ সংরক্ষণ করা যায়নি'))),
   });
 
   const deleteMutation = useMutation({
+    mutationKey: privateKey('deleteMutation'),
     mutationFn: (id: string) => adminShopApi.deleteCategory(id),
     onSuccess: () => {
-      toast.success('Category deleted');
+      toast.success(t('Category deleted','বিভাগ মুছে ফেলা হয়েছে'));
       invalidate();
     },
-    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not delete category')),
+    onError: (err) => toast.error(getApiErrorMessage(err, t('Could not delete category','বিভাগ মুছে ফেলা যায়নি'))),
   });
 
   const openCreate = () => {
@@ -69,8 +75,8 @@ const AdminCategories = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Categories"
-        description="Organize your product catalog"
+        title={t('Categories','বিভাগ')}
+        description={t('Organize your product catalog','পণ্যের বিভাগ সাজান')}
         actions={
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
@@ -79,15 +85,15 @@ const AdminCategories = () => {
                 className="bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full shadow-sm transition-all duration-300 hover:scale-[1.02]"
                 onClick={openCreate}
               >
-                <Plus className="w-4 h-4 mr-1.5" /> Add Category
+                <Plus className="w-4 h-4 mr-1.5" /> {t('Add Category','বিভাগ যোগ করুন')}
               </Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>{editing ? 'Edit Category' : 'Add Category'}</DialogTitle>
+                <DialogTitle>{editing ? t('Edit Category','বিভাগ সম্পাদনা') : t('Add Category','বিভাগ যোগ করুন')}</DialogTitle>
               </DialogHeader>
               <Input
-                placeholder="Category name"
+                placeholder={t('Category name','বিভাগের নাম')}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="h-10 rounded-xl border-[#1a3d1a]/15"
@@ -99,7 +105,7 @@ const AdminCategories = () => {
                   className="bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full"
                 >
                   {saveMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                  Save
+                  {t('Save','সংরক্ষণ')}
                 </Button>
               </DialogFooter>
             </DialogContent>
@@ -112,7 +118,7 @@ const AdminCategories = () => {
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-6 h-6 animate-spin text-[#1a3d1a]" />
           </div>
-        ) : categories && categories.length > 0 ? (
+        ) : isError ? <p role="alert">{t('Could not load categories.','বিভাগের তালিকা পাওয়া যায়নি।')} <Button variant="link" onClick={() => void refetch()}>{t('Retry','আবার চেষ্টা করুন')}</Button></p> : categories && categories.length > 0 ? (
           <div className="space-y-2">
             {categories.map((c) => (
               <div
@@ -125,7 +131,7 @@ const AdminCategories = () => {
                     size="sm"
                     variant="ghost"
                     className="rounded-full text-[#1a3d1a]/60 hover:text-[#1a3d1a] hover:bg-[#1a3d1a]/5"
-                    onClick={() => openEdit(c)}
+                    aria-label={t("Edit Category","বিভাগ সম্পাদনা")} onClick={() => openEdit(c)}
                   >
                     <Pencil className="w-4 h-4" />
                   </Button>
@@ -133,7 +139,7 @@ const AdminCategories = () => {
                     size="sm"
                     variant="ghost"
                     className="rounded-full text-destructive hover:bg-red-50"
-                    disabled={deleteMutation.isPending}
+                    aria-label={t("Delete category","বিভাগ মুছে ফেলুন")} disabled={deleteMutation.isPending}
                     onClick={() => deleteMutation.mutate(c._id)}
                   >
                     <Trash2 className="w-4 h-4" />
@@ -143,7 +149,7 @@ const AdminCategories = () => {
             ))}
           </div>
         ) : (
-          <EmptyState message="No categories found." icon={FolderTree} />
+          <EmptyState message={t('No categories found.','কোনো বিভাগ পাওয়া যায়নি।')} icon={FolderTree} />
         )}
       </SectionCard>
     </div>

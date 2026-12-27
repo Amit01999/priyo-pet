@@ -1,0 +1,1516 @@
+{
+  "id": "35686d28-ce29-479d-882d-268b5057b453",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "priyopet_sales.checkout_attempts": {
+      "name": "checkout_attempts",
+      "schema": "priyopet_sales",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_realm": {
+          "name": "owner_realm",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'customer'"
+        },
+        "request_key": {
+          "name": "request_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "quote": {
+          "name": "quote",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "legacy_id": {
+          "name": "legacy_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "sales_checkout_held_ux": {
+          "name": "sales_checkout_held_ux",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_sales\".\"checkout_attempts\".\"state\" = 'Held'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sales_attempt_customer_fk": {
+          "name": "sales_attempt_customer_fk",
+          "tableFrom": "checkout_attempts",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "owner_id",
+            "owner_realm"
+          ],
+          "columnsTo": [
+            "id",
+            "realm"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "sales_attempt_order_owner_fk": {
+          "name": "sales_attempt_order_owner_fk",
+          "tableFrom": "checkout_attempts",
+          "tableTo": "orders",
+          "schemaTo": "priyopet_sales",
+          "columnsFrom": [
+            "order_id",
+            "owner_id"
+          ],
+          "columnsTo": [
+            "id",
+            "owner_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "checkout_attempts_legacy_id_unique": {
+          "name": "checkout_attempts_legacy_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "legacy_id"
+          ]
+        },
+        "checkout_attempts_order_id_unique": {
+          "name": "checkout_attempts_order_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "order_id"
+          ]
+        },
+        "sales_checkout_key_uq": {
+          "name": "sales_checkout_key_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "owner_id",
+            "request_key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "sales_attempt_shape_ck": {
+          "name": "sales_attempt_shape_ck",
+          "value": "\"priyopet_sales\".\"checkout_attempts\".\"owner_realm\" = 'customer' AND length(\"priyopet_sales\".\"checkout_attempts\".\"request_key\") BETWEEN 1 AND 128\n      AND \"priyopet_sales\".\"checkout_attempts\".\"state\" IN ('Committed','Held','Aborted') AND (\"priyopet_sales\".\"checkout_attempts\".\"state\" = 'Committed') = (\"priyopet_sales\".\"checkout_attempts\".\"order_id\" IS NOT NULL)\n      AND (\"priyopet_sales\".\"checkout_attempts\".\"legacy_id\" IS NOT NULL OR (\"priyopet_sales\".\"checkout_attempts\".\"fingerprint\" IS NOT NULL AND \"priyopet_sales\".\"checkout_attempts\".\"quote\" IS NOT NULL))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_sales.shop_payment_claims": {
+      "name": "shop_payment_claims",
+      "schema": "priyopet_sales",
+      "columns": {
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "reference": {
+          "name": "reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "normalized_reference": {
+          "name": "normalized_reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payment_namespace": {
+          "name": "payment_namespace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'shop:bkash'"
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'bKash'"
+        },
+        "customer_confirmed": {
+          "name": "customer_confirmed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_minor": {
+          "name": "amount_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active_claim": {
+          "name": "active_claim",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "submitted_at": {
+          "name": "submitted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "sales_active_shop_reference_ux": {
+          "name": "sales_active_shop_reference_ux",
+          "columns": [
+            {
+              "expression": "payment_namespace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "normalized_reference",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_sales\".\"shop_payment_claims\".\"active_claim\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sales_claim_lookup_ix": {
+          "name": "sales_claim_lookup_ix",
+          "columns": [
+            {
+              "expression": "payment_namespace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "normalized_reference",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sales_claim_search_ix": {
+          "name": "sales_claim_search_ix",
+          "columns": [
+            {
+              "expression": "reference",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "shop_payment_claims_order_id_orders_id_fk": {
+          "name": "shop_payment_claims_order_id_orders_id_fk",
+          "tableFrom": "shop_payment_claims",
+          "tableTo": "orders",
+          "schemaTo": "priyopet_sales",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sales_claim_identity_uq": {
+          "name": "sales_claim_identity_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "order_id",
+            "payment_namespace",
+            "normalized_reference"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "sales_claim_shape_ck": {
+          "name": "sales_claim_shape_ck",
+          "value": "length(\"priyopet_sales\".\"shop_payment_claims\".\"normalized_reference\") > 0 AND \"priyopet_sales\".\"shop_payment_claims\".\"method\" = 'bKash' AND \"priyopet_sales\".\"shop_payment_claims\".\"payment_namespace\" = 'shop:bkash'\n      AND \"priyopet_sales\".\"shop_payment_claims\".\"status\" IN ('Pending Verification','Verified','Rejected') AND \"priyopet_sales\".\"shop_payment_claims\".\"amount_minor\" BETWEEN 0 AND 7036874417766399"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_sales.shop_payment_decisions": {
+      "name": "shop_payment_decisions",
+      "schema": "priyopet_sales",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payment_namespace": {
+          "name": "payment_namespace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'shop:bkash'"
+        },
+        "normalized_reference": {
+          "name": "normalized_reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operator_id": {
+          "name": "operator_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "operator_realm": {
+          "name": "operator_realm",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'staff'"
+        },
+        "operator_public_id": {
+          "name": "operator_public_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decision_at": {
+          "name": "decision_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "imported": {
+          "name": "imported",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "sales_verified_shop_reference_ux": {
+          "name": "sales_verified_shop_reference_ux",
+          "columns": [
+            {
+              "expression": "payment_namespace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "normalized_reference",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_sales\".\"shop_payment_decisions\".\"outcome\" = 'Verified'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sales_decision_claim_fk": {
+          "name": "sales_decision_claim_fk",
+          "tableFrom": "shop_payment_decisions",
+          "tableTo": "shop_payment_claims",
+          "schemaTo": "priyopet_sales",
+          "columnsFrom": [
+            "order_id",
+            "payment_namespace",
+            "normalized_reference"
+          ],
+          "columnsTo": [
+            "order_id",
+            "payment_namespace",
+            "normalized_reference"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "sales_decision_staff_fk": {
+          "name": "sales_decision_staff_fk",
+          "tableFrom": "shop_payment_decisions",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "operator_id",
+            "operator_realm"
+          ],
+          "columnsTo": [
+            "id",
+            "realm"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "shop_payment_decisions_order_id_unique": {
+          "name": "shop_payment_decisions_order_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "order_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "sales_decision_shape_ck": {
+          "name": "sales_decision_shape_ck",
+          "value": "\"priyopet_sales\".\"shop_payment_decisions\".\"operator_realm\" = 'staff' AND \"priyopet_sales\".\"shop_payment_decisions\".\"outcome\" IN ('Verified','Rejected')\n      AND (\"priyopet_sales\".\"shop_payment_decisions\".\"imported\" OR (\"priyopet_sales\".\"shop_payment_decisions\".\"operator_id\" IS NOT NULL AND \"priyopet_sales\".\"shop_payment_decisions\".\"decision_at\" IS NOT NULL))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_sales.order_reconciliation": {
+      "name": "order_reconciliation",
+      "schema": "priyopet_sales",
+      "columns": {
+        "source_record": {
+          "name": "source_record",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence": {
+          "name": "evidence",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "order_reconciliation_order_id_orders_id_fk": {
+          "name": "order_reconciliation_order_id_orders_id_fk",
+          "tableFrom": "order_reconciliation",
+          "tableTo": "orders",
+          "schemaTo": "priyopet_sales",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "priyopet_sales.order_history": {
+      "name": "order_history",
+      "schema": "priyopet_sales",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_label": {
+          "name": "actor_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "order_history_order_id_orders_id_fk": {
+          "name": "order_history_order_id_orders_id_fk",
+          "tableFrom": "order_history",
+          "tableTo": "orders",
+          "schemaTo": "priyopet_sales",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "order_history_actor_id_accounts_id_fk": {
+          "name": "order_history_actor_id_accounts_id_fk",
+          "tableFrom": "order_history",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "actor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sales_history_position_uq": {
+          "name": "sales_history_position_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "order_id",
+            "position"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "priyopet_sales.order_notification_intents": {
+      "name": "order_notification_intents",
+      "schema": "priyopet_sales",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event": {
+          "name": "event",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Pending'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "sales_intent_pending_ix": {
+          "name": "sales_intent_pending_ix",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"priyopet_sales\".\"order_notification_intents\".\"state\" = 'Pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "order_notification_intents_order_id_orders_id_fk": {
+          "name": "order_notification_intents_order_id_orders_id_fk",
+          "tableFrom": "order_notification_intents",
+          "tableTo": "orders",
+          "schemaTo": "priyopet_sales",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sales_intent_event_uq": {
+          "name": "sales_intent_event_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "order_id",
+            "event"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "priyopet_sales.order_lines": {
+      "name": "order_lines",
+      "schema": "priyopet_sales",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sku_id": {
+          "name": "sku_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "product_public_id": {
+          "name": "product_public_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "variant_public_id": {
+          "name": "variant_public_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "image": {
+          "name": "image",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "variant_label": {
+          "name": "variant_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attributes": {
+          "name": "attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unit": {
+          "name": "unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cart_line_id": {
+          "name": "cart_line_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "regular_minor": {
+          "name": "regular_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "selling_minor": {
+          "name": "selling_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total_minor": {
+          "name": "total_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "discount_minor": {
+          "name": "discount_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "legacy": {
+          "name": "legacy",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "order_lines_order_id_orders_id_fk": {
+          "name": "order_lines_order_id_orders_id_fk",
+          "tableFrom": "order_lines",
+          "tableTo": "orders",
+          "schemaTo": "priyopet_sales",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "order_lines_product_id_products_id_fk": {
+          "name": "order_lines_product_id_products_id_fk",
+          "tableFrom": "order_lines",
+          "tableTo": "products",
+          "schemaTo": "priyopet_commerce",
+          "columnsFrom": [
+            "product_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "sales_line_product_sku_fk": {
+          "name": "sales_line_product_sku_fk",
+          "tableFrom": "order_lines",
+          "tableTo": "skus",
+          "schemaTo": "priyopet_commerce",
+          "columnsFrom": [
+            "product_id",
+            "sku_id"
+          ],
+          "columnsTo": [
+            "product_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sales_line_pos_uq": {
+          "name": "sales_line_pos_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "order_id",
+            "position"
+          ]
+        },
+        "sales_line_stock_uq": {
+          "name": "sales_line_stock_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "order_id",
+            "id",
+            "sku_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "sales_line_shape_ck": {
+          "name": "sales_line_shape_ck",
+          "value": "\"priyopet_sales\".\"order_lines\".\"position\" >= 0 AND (\"priyopet_sales\".\"order_lines\".\"sku_id\" IS NULL OR \"priyopet_sales\".\"order_lines\".\"product_id\" IS NOT NULL)\n      AND \"priyopet_sales\".\"order_lines\".\"quantity\" BETWEEN 1 AND 9007199254740991 AND \"priyopet_sales\".\"order_lines\".\"regular_minor\" BETWEEN 0 AND 7036874417766399\n      AND \"priyopet_sales\".\"order_lines\".\"selling_minor\" BETWEEN 0 AND 7036874417766399 AND \"priyopet_sales\".\"order_lines\".\"total_minor\" BETWEEN 0 AND 7036874417766399\n      AND (\"priyopet_sales\".\"order_lines\".\"legacy\" OR (\"priyopet_sales\".\"order_lines\".\"sku_id\" IS NOT NULL AND \"priyopet_sales\".\"order_lines\".\"total_minor\" = \"priyopet_sales\".\"order_lines\".\"selling_minor\" * \"priyopet_sales\".\"order_lines\".\"quantity\"\n      AND \"priyopet_sales\".\"order_lines\".\"discount_minor\" IS NOT NULL AND \"priyopet_sales\".\"order_lines\".\"discount_minor\" = greatest(\"priyopet_sales\".\"order_lines\".\"regular_minor\" - \"priyopet_sales\".\"order_lines\".\"selling_minor\",0) * \"priyopet_sales\".\"order_lines\".\"quantity\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_sales.inventory_movements": {
+      "name": "inventory_movements",
+      "schema": "priyopet_sales",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "sku_id": {
+          "name": "sku_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation_key": {
+          "name": "operation_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "line_id": {
+          "name": "line_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delta": {
+          "name": "delta",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "before_qty": {
+          "name": "before_qty",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "after_qty": {
+          "name": "after_qty",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "inventory_revision": {
+          "name": "inventory_revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_record": {
+          "name": "source_record",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "sales_movement_history_ix": {
+          "name": "sales_movement_history_ix",
+          "columns": [
+            {
+              "expression": "sku_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sales_movement_order_ix": {
+          "name": "sales_movement_order_ix",
+          "columns": [
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sales_opening_sku_ux": {
+          "name": "sales_opening_sku_ux",
+          "columns": [
+            {
+              "expression": "sku_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_sales\".\"inventory_movements\".\"kind\" = 'Opening'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sales_line_deduction_ux": {
+          "name": "sales_line_deduction_ux",
+          "columns": [
+            {
+              "expression": "line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_sales\".\"inventory_movements\".\"kind\" IN ('Deduction','LegacyDeduction')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sales_line_restoration_ux": {
+          "name": "sales_line_restoration_ux",
+          "columns": [
+            {
+              "expression": "line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_sales\".\"inventory_movements\".\"kind\" IN ('Restoration','LegacyRestoration')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "inventory_movements_sku_id_skus_id_fk": {
+          "name": "inventory_movements_sku_id_skus_id_fk",
+          "tableFrom": "inventory_movements",
+          "tableTo": "skus",
+          "schemaTo": "priyopet_commerce",
+          "columnsFrom": [
+            "sku_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "inventory_movements_actor_id_accounts_id_fk": {
+          "name": "inventory_movements_actor_id_accounts_id_fk",
+          "tableFrom": "inventory_movements",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "actor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "sales_movement_line_fk": {
+          "name": "sales_movement_line_fk",
+          "tableFrom": "inventory_movements",
+          "tableTo": "order_lines",
+          "schemaTo": "priyopet_sales",
+          "columnsFrom": [
+            "order_id",
+            "line_id",
+            "sku_id"
+          ],
+          "columnsTo": [
+            "order_id",
+            "id",
+            "sku_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sales_movement_effect_uq": {
+          "name": "sales_movement_effect_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "sku_id",
+            "operation_key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "sales_movement_effect_ck": {
+          "name": "sales_movement_effect_ck",
+          "value": "\n      abs(\"priyopet_sales\".\"inventory_movements\".\"delta\") <= 9007199254740991 AND\n      ((\"priyopet_sales\".\"inventory_movements\".\"kind\" = 'Opening' AND \"priyopet_sales\".\"inventory_movements\".\"before_qty\" = 0 AND \"priyopet_sales\".\"inventory_movements\".\"order_id\" IS NULL AND \"priyopet_sales\".\"inventory_movements\".\"line_id\" IS NULL AND \"priyopet_sales\".\"inventory_movements\".\"delta\" >= 0)\n        OR (\"priyopet_sales\".\"inventory_movements\".\"kind\" = 'Adjustment' AND \"priyopet_sales\".\"inventory_movements\".\"order_id\" IS NULL AND \"priyopet_sales\".\"inventory_movements\".\"line_id\" IS NULL AND \"priyopet_sales\".\"inventory_movements\".\"delta\" <> 0)\n        OR (\"priyopet_sales\".\"inventory_movements\".\"kind\" IN ('Deduction','LegacyDeduction') AND \"priyopet_sales\".\"inventory_movements\".\"delta\" < 0 AND \"priyopet_sales\".\"inventory_movements\".\"order_id\" IS NOT NULL AND \"priyopet_sales\".\"inventory_movements\".\"line_id\" IS NOT NULL)\n        OR (\"priyopet_sales\".\"inventory_movements\".\"kind\" IN ('Restoration','LegacyRestoration') AND \"priyopet_sales\".\"inventory_movements\".\"delta\" > 0 AND \"priyopet_sales\".\"inventory_movements\".\"order_id\" IS NOT NULL AND \"priyopet_sales\".\"inventory_movements\".\"line_id\" IS NOT NULL))\n      AND ((\"priyopet_sales\".\"inventory_movements\".\"kind\" IN ('LegacyDeduction','LegacyRestoration') AND \"priyopet_sales\".\"inventory_movements\".\"before_qty\" IS NULL AND \"priyopet_sales\".\"inventory_movements\".\"after_qty\" IS NULL AND \"priyopet_sales\".\"inventory_movements\".\"source_record\" IS NOT NULL)\n        OR (\"priyopet_sales\".\"inventory_movements\".\"kind\" NOT IN ('LegacyDeduction','LegacyRestoration') AND \"priyopet_sales\".\"inventory_movements\".\"before_qty\" IS NOT NULL AND \"priyopet_sales\".\"inventory_movements\".\"after_qty\" IS NOT NULL\n            AND \"priyopet_sales\".\"inventory_movements\".\"after_qty\" BETWEEN 0 AND 9007199254740991 AND \"priyopet_sales\".\"inventory_movements\".\"after_qty\" = \"priyopet_sales\".\"inventory_movements\".\"before_qty\" + \"priyopet_sales\".\"inventory_movements\".\"delta\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_sales.orders": {
+      "name": "orders",
+      "schema": "priyopet_sales",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "public_id": {
+          "name": "public_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legacy_id": {
+          "name": "legacy_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_number": {
+          "name": "order_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_realm": {
+          "name": "owner_realm",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'customer'"
+        },
+        "customer_name": {
+          "name": "customer_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "customer_email": {
+          "name": "customer_email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "customer_phone": {
+          "name": "customer_phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shipping_name": {
+          "name": "shipping_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shipping_phone": {
+          "name": "shipping_phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shipping_address": {
+          "name": "shipping_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shipping_district": {
+          "name": "shipping_district",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "subtotal_minor": {
+          "name": "subtotal_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delivery_minor": {
+          "name": "delivery_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total_minor": {
+          "name": "total_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'BDT'"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Pending'"
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "restoration": {
+          "name": "restoration",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "restoration_issue": {
+          "name": "restoration_issue",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "sales_owner_history_ix": {
+          "name": "sales_owner_history_ix",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "public_id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sales_history_ix": {
+          "name": "sales_history_ix",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "public_id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sales_status_ix": {
+          "name": "sales_status_ix",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sales_number_search_ix": {
+          "name": "sales_number_search_ix",
+          "columns": [
+            {
+              "expression": "order_number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "sales_recipient_search_ix": {
+          "name": "sales_recipient_search_ix",
+          "columns": [
+            {
+              "expression": "shipping_name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "sales_phone_search_ix": {
+          "name": "sales_phone_search_ix",
+          "columns": [
+            {
+              "expression": "shipping_phone",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sales_order_customer_fk": {
+          "name": "sales_order_customer_fk",
+          "tableFrom": "orders",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "owner_id",
+            "owner_realm"
+          ],
+          "columnsTo": [
+            "id",
+            "realm"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "orders_public_id_unique": {
+          "name": "orders_public_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "public_id"
+          ]
+        },
+        "orders_legacy_id_unique": {
+          "name": "orders_legacy_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "legacy_id"
+          ]
+        },
+        "orders_order_number_unique": {
+          "name": "orders_order_number_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "order_number"
+          ]
+        },
+        "sales_order_owner_uq": {
+          "name": "sales_order_owner_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "owner_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "sales_order_shape_ck": {
+          "name": "sales_order_shape_ck",
+          "value": "\"priyopet_sales\".\"orders\".\"owner_realm\" = 'customer' AND \"priyopet_sales\".\"orders\".\"public_id\" ~ '^[a-f0-9]{24}$'\n      AND (\"priyopet_sales\".\"orders\".\"legacy_id\" IS NULL OR \"priyopet_sales\".\"orders\".\"legacy_id\" = \"priyopet_sales\".\"orders\".\"public_id\") AND \"priyopet_sales\".\"orders\".\"currency\" = 'BDT'\n      AND \"priyopet_sales\".\"orders\".\"subtotal_minor\" >= 0 AND \"priyopet_sales\".\"orders\".\"delivery_minor\" >= 0 AND \"priyopet_sales\".\"orders\".\"total_minor\" BETWEEN 0 AND 7036874417766399\n      AND (\"priyopet_sales\".\"orders\".\"legacy_id\" IS NOT NULL OR (\"priyopet_sales\".\"orders\".\"total_minor\" = \"priyopet_sales\".\"orders\".\"subtotal_minor\" + \"priyopet_sales\".\"orders\".\"delivery_minor\" AND \"priyopet_sales\".\"orders\".\"created_at\" IS NOT NULL\n      AND (\"priyopet_sales\".\"orders\".\"status\" = 'Cancelled') = NOT \"priyopet_sales\".\"orders\".\"active\"))\n      AND \"priyopet_sales\".\"orders\".\"status\" IN ('Pending','Approved','Processing','Shipped','Delivered','Cancelled')\n      AND (\"priyopet_sales\".\"orders\".\"restoration\" IS NULL OR \"priyopet_sales\".\"orders\".\"restoration\" IN ('Pending','Completed'))"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

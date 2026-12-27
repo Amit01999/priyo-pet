@@ -3,6 +3,7 @@ import { toBengaliDigits, formatBengaliTime } from '@/lib/bengaliDate';
 import type { SlotView } from '@/lib/api/types';
 import { Lock, Unlock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useLocale, useText } from '@/workspace/ui';
 
 interface BaseProps {
   slots: SlotView[];
@@ -33,6 +34,7 @@ const STATUS_STYLES: Record<SlotView['status'], string> = {
 
 const SlotGrid = (props: SlotGridProps) => {
   const { slots, mode } = props;
+  const locale=useLocale(), t=useText();
 
   return (
     <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5" role="listbox" aria-label="সময় স্লট নির্বাচন">
@@ -75,10 +77,11 @@ const SlotGrid = (props: SlotGridProps) => {
             key={slot.slotNumber}
             className={cn('relative rounded-xl border-2 px-2 py-2.5 text-sm', STATUS_STYLES[slot.status])}
           >
-            <span className="block font-semibold">{formatBengaliTime(slot.startTime)}</span>
+            <span className="block font-semibold">{locale==='bn-BD'?formatBengaliTime(slot.startTime):slot.startTime}</span>
             <span className="block text-[10px] opacity-70 mt-0.5 mb-1.5">
-              {toBengaliDigits(slot.slotNumber)}
-              {slot.status === 'booked' && ' · বুকড'}
+              {slot.slotNumber.toLocaleString(locale)}
+              {slot.status === 'booked' && t(' · Booked',' · বুকড')}
+              {slot.status === 'past' && t(' · Past',' · সময় শেষ')}
             </span>
             {slot.status !== 'booked' && slot.status !== 'past' && (
               <Button
@@ -94,11 +97,11 @@ const SlotGrid = (props: SlotGridProps) => {
               >
                 {slot.status === 'blocked' ? (
                   <>
-                    <Unlock className="w-3 h-3" /> খুলুন
+                    <Unlock className="w-3 h-3" /> {t('Unblock','খুলুন')}
                   </>
                 ) : (
                   <>
-                    <Lock className="w-3 h-3" /> বন্ধ করুন
+                    <Lock className="w-3 h-3" /> {t('Block','বন্ধ করুন')}
                   </>
                 )}
               </Button>

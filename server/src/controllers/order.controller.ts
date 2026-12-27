@@ -1,10 +1,11 @@
 import type { Request, Response } from 'express';
 import { asyncHandler } from '../middlewares/asyncHandler.js';
-import { checkoutSchema, listMyOrdersQuerySchema } from '../validators/order.validators.js';
+import { checkoutSchema, checkoutRecoverySchema, listMyOrdersQuerySchema } from '../validators/order.validators.js';
 import * as orderService from '../services/order.service.js';
 import { generateInvoicePdf } from '../services/pdf.service.js';
 import { Customer, type CustomerDoc } from '../models/Customer.model.js';
 import { Forbidden, NotFound } from '../errors/httpErrors.js';
+import { canDownloadInvoice } from '../domain/paymentWorkflow.js';
 
 export const checkout = asyncHandler(async (req: Request, res: Response) => {
   const input = checkoutSchema.parse(req.body);
@@ -12,10 +13,21 @@ export const checkout = asyncHandler(async (req: Request, res: Response) => {
   res.status(201).json({ success: true, message: 'Order placed', data: order });
 });
 
+export const recoverCheckout = asyncHandler(async (req: Request, res: Response) => {
+  const { checkoutKey } = checkoutRecoverySchema.parse(req.body ?? {});
+  const order = await orderService.resumeCheckout({ customerId: req.customer!.sub, ...(checkoutKey ? { checkoutKey } : {}) });
+  res.status(200).json({ success: true, message: 'Order placed', data: order });
+});
+
 export const listMyOrders = asyncHandler(async (req: Request, res: Response) => {
   const query = listMyOrdersQuerySchema.parse(req.query);
   const result = await orderService.listOrdersForCustomer(req.customer!.sub, query);
   res.status(200).json({ success: true, data: result });
+});
+
+export const getMyOrderSummary = asyncHandler(async (req: Request, res: Response) => {
+  const summary = await orderService.getCustomerOrderSummary(req.customer!.sub);
+  res.status(200).json({ success: true, data: summary });
 });
 
 export const getMyOrder = asyncHandler(async (req: Request, res: Response) => {
@@ -30,8 +42,8 @@ export const cancelMyOrder = asyncHandler(async (req: Request, res: Response) =>
 
 export const getMyInvoicePdf = asyncHandler(async (req: Request, res: Response) => {
   const order = await orderService.getOrderById(req.params.id, req.customer!.sub);
-  if (order.paymentStatus !== 'Verified') {
-    throw Forbidden('Invoice is only available once payment has been verified');
+  if (!canDownloadInvoice(order)) {
+    throw Forbidden('Invoice is only available for an eligible order with verified payment');
   }
   const customer = await Customer.findById(req.customer!.sub).lean<CustomerDoc>();
   if (!customer) throw NotFound('Account not found');

@@ -66,7 +66,7 @@ export async function sendOrderReceived(order: OrderDoc, customer: CustomerDoc):
   try {
     const body = `
       <p>Thank you for your order! We have received your order successfully.</p>
-      <p>Our team will verify your payment within <strong>24 hours</strong>. After verification, you will receive another confirmation email with your invoice.</p>
+      <p>Your order is pending while our team reviews your payment reference. You can view the payment status and access an eligible invoice from your account.</p>
       ${itemsSummaryHtml(order)}
       <table style="border-collapse: collapse;">
         ${detailRow('Order Number', order.orderNumber)}

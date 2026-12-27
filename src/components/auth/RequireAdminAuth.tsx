@@ -3,7 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { useAdminAuth } from '@/contexts/AdminAuthContext';
 
 const RequireAdminAuth = () => {
-  const { admin, isLoading } = useAdminAuth();
+  const { admin, isLoading, generation } = useAdminAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -18,7 +18,7 @@ const RequireAdminAuth = () => {
     return <Navigate to="/admin/login" replace state={{ from: location }} />;
   }
 
-  return <Outlet />;
+  return <Outlet key={generation} />;
 };
 
 export default RequireAdminAuth;

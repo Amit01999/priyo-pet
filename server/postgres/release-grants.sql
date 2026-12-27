@@ -1,0 +1,21 @@
+-- Run as the release schema owner after migration. Provision the roles and
+-- marker separately. Never run with a development connection.
+BEGIN;
+DO $guard$
+BEGIN
+  IF current_database() <> 'priyopet_release' OR current_user <> 'priyopet_release_migrator'
+     OR NOT EXISTS (SELECT 1 FROM priyopet_environment.release_identity)
+  THEN
+    RAISE EXCEPTION 'Unexpected release target';
+  END IF;
+END
+$guard$;
+GRANT USAGE ON SCHEMA priyopet_identity, priyopet_commerce, priyopet_sales, priyopet_campaign,
+  priyopet_files, priyopet_workspace TO priyopet_release_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA priyopet_identity, priyopet_commerce,
+  priyopet_sales, priyopet_campaign, priyopet_files, priyopet_workspace TO priyopet_release_runtime;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA priyopet_identity, priyopet_commerce,
+  priyopet_sales, priyopet_campaign, priyopet_files, priyopet_workspace TO priyopet_release_runtime;
+REVOKE INSERT, UPDATE, DELETE ON priyopet_workspace.schema_versions FROM priyopet_release_runtime;
+REVOKE UPDATE, DELETE ON priyopet_workspace.audit, priyopet_identity.security_events FROM priyopet_release_runtime;
+COMMIT;

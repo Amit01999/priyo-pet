@@ -1,0 +1,401 @@
+@media (max-width: 1450px) {
+  :root {
+    --inset: 18px;
+    --header: 65px;
+    --rail-width: 214px;
+    --pad: 24px;
+    --gap: 16px;
+  }
+  .workspace main {
+    padding-top: 21px;
+  }
+  .rail .navItem {
+    padding: 9px 11px;
+    min-height: 39px;
+    gap: 10px;
+  }
+  .metrics {
+    padding: 16px 0;
+  }
+  .metric > .row {
+    font-size: 13px;
+  }
+  .tools {
+    gap: 9px;
+  }
+  .panelTitle {
+    margin-bottom: 13px;
+  }
+  .task {
+    padding: 7px 0 !important;
+  }
+  .sub {
+    margin-top: 3px;
+  }
+  .trend {
+    height: 188px;
+  }
+  .records table {
+    font-size: 13px;
+  }
+}
+@media (max-width: 1320px) {
+  .profile > span,
+  .profile > svg {
+    display: none;
+  }
+  .profile {
+    padding-left: 10px;
+  }
+  .split.dashboard {
+    grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr);
+  }
+  .records td,
+  .records th {
+    padding-inline: 7px;
+  }
+  .metric strong {
+    font-size: 23px;
+  }
+  .rail nav p {
+    margin-top: 13px;
+  }
+  .rail .navItem {
+    font-size: 13.5px;
+  }
+}
+@media (max-width: 1150px) {
+  .portal aside,
+  .desktopToggle {
+    display: none !important;
+  }
+  .mobileToggle {
+    display: inline-flex !important;
+  }
+  .workspace {
+    margin: 0;
+  }
+  .topbar .command {
+    width: 200px;
+  }
+  .spark {
+    width: 44px;
+  }
+}
+@media (max-width: 960px) {
+  .crumb,
+  .spark {
+    display: none;
+  }
+  .topbar .command {
+    margin-left: 0;
+    flex: 1;
+  }
+  .tools {
+    margin-left: auto;
+  }
+  .split.dashboard,
+  .split,
+  .split.equal,
+  .split.reverse,
+  .split.sale {
+    grid-template-columns: 1fr;
+  }
+  .metric {
+    padding: 0 14px;
+  }
+  .metric strong {
+    font-size: 21px;
+  }
+  .metric > .row {
+    font-size: 12px;
+  }
+  .week {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .records .portrait {
+    width: 30px;
+    height: 30px;
+  }
+  .records table {
+    font-size: 12.5px;
+  }
+  .calendar .booking {
+    font-size: 12px !important;
+  }
+  .trend {
+    height: 225px;
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    --inset: 16px;
+    --pad: 16px;
+    --gap: 14px;
+    --header: 60px;
+    --control: 42px;
+  }
+  .command span,
+  .command kbd,
+  .langToggle svg,
+  .profile svg {
+    display: none;
+  }
+  .topbar .command {
+    max-width: 36px;
+    padding: 0;
+    justify-content: center;
+    background: none;
+    border: 0;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, 1fr);
+    padding: 0;
+  }
+  .metric {
+    padding: 12px 14px;
+  }
+  .metric:nth-child(3) {
+    border-left: 0;
+  }
+  .metric:nth-child(n + 3) {
+    border-top: 1px solid var(--edge);
+  }
+  .darkBand .metric {
+    border-color: #ffffff35;
+  }
+  .metric > .row {
+    font-size: 13px;
+  }
+  .pageHead {
+    align-items: start;
+  }
+  .receptionBar {
+    flex-wrap: wrap;
+  }
+  .receptionBar > button:first-child {
+    min-width: 100%;
+    font-size: 13px;
+  }
+  .topbar {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  .tools {
+    gap: 7px;
+  }
+  .records,
+  .records tbody,
+  .records td,
+  .records table {
+    display: block;
+  }
+  .records thead {
+    position: absolute;
+    clip-path: inset(100%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .records tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    padding: 14px var(--inset);
+    border-top: 1px solid var(--rule);
+    align-items: center;
+  }
+  .records table tbody tr td {
+    border: none;
+    padding: 0;
+    height: auto;
+    font-size: 13px;
+  }
+  .records td:before {
+    display: block;
+    content: attr(data-label);
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+  .records td:last-child {
+    margin-left: auto;
+  }
+  .records td:has(.patient) {
+    flex: 1;
+    min-width: 115px;
+  }
+  .pager .iconBtn,
+  .qty button,
+  .iconBtn {
+    min-height: 39px;
+    min-width: 38px;
+  }
+  .week {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .filters > .row {
+    gap: 5px;
+  }
+  .calRow {
+    grid-template-columns: 1fr;
+  }
+  .calHeader {
+    display: none;
+  }
+  .calRow > div {
+    display: flex;
+    align-items: center;
+    border: 0;
+    gap: 8px;
+    padding-inline: 0;
+  }
+  .calRow > span {
+    padding-top: 10px;
+    font-weight: 650;
+    font-size: 14px;
+    justify-content: left;
+  }
+  .mobileDoctor {
+    display: block !important;
+    flex: 0 0 33%;
+  }
+  .booking,
+  .free,
+  .blocked {
+    min-height: 42px;
+  }
+  .filterStrip {
+    gap: 2px;
+  }
+  .tabs button,
+  .filterStrip button {
+    min-height: 36px;
+    padding: 4px 9px;
+  }
+}
+@media (max-width: 540px) {
+  :root {
+    --pad: 12px;
+    --inset: 14px;
+    --gap: 13px;
+  }
+  .topbar {
+    padding: 0 7px;
+    gap: 2px;
+  }
+  .tools {
+    gap: 5px;
+  }
+  .tools .profile {
+    border: 0;
+    padding: 0;
+  }
+  .tools .roleSwitch {
+    font-size: 12px;
+    padding: 5px;
+    gap: 4px;
+  }
+  .roleSwitch span {
+    padding: 3px 4px;
+  }
+  .tools .langToggle {
+    font-size: 12px !important;
+  }
+  .profile b {
+    width: 32px;
+  }
+  .workspace main {
+    padding-top: 16px;
+  }
+  .portal .action,
+  .pp-layer .action {
+    padding-inline: 10px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .pageHead > .row {
+    gap: 6px;
+  }
+  .pageHead h1 {
+    font-size: 22px;
+  }
+  .panelTitle h2 {
+    font-size: 16px;
+  }
+  .metric > .row {
+    font-size: 12px;
+    gap: 6px;
+  }
+  .metric strong {
+    font-size: 22px;
+  }
+  .metric small {
+    font-size: 11.5px;
+  }
+  .metric {
+    padding: 12px;
+  }
+  .metric svg {
+    width: 15px;
+  }
+  .legend {
+    font-size: 12px;
+    gap: 9px;
+  }
+  .trend {
+    height: 180px;
+  }
+  .field {
+    font-size: 13px;
+  }
+  .formGrid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .catalog.choiceGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .choice {
+    padding: 10px;
+  }
+  .pp-layer {
+    padding: 17px;
+  }
+  .qty {
+    gap: 4px;
+  }
+  .line,
+  .billItem .between {
+    flex-wrap: wrap;
+  }
+  .filters .row:has(.date) {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .filters .row input.date {
+    max-width: 145px;
+  }
+  .records td:has(.patient) {
+    min-width: 130px;
+  }
+  .receptionBar kbd {
+    display: none;
+  }
+  .tabs button {
+    padding: 4px 8px;
+  }
+  .panelTitle select {
+    max-width: 100%;
+  }
+  .panelTitle .link {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.portal, .pp-layer, .pp-menu) * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

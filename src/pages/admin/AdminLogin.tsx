@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { useAdminAuth } from '@/contexts/AdminAuthContext';
-import { getApiErrorMessage } from '@/lib/api/client';
+import { adminSession, getApiErrorMessage } from '@/lib/api/client';
+import { StaffFactorRequired } from '@/lib/api/sessionClient';
 import logo from '../../../public/logo1.png';
 
 const loginSchema = z.object({
@@ -21,6 +22,9 @@ const AdminLogin = () => {
   const { admin, isLoading, login } = useAdminAuth();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [factor, setFactor] = useState<StaffFactorRequired['factor'] | null>(null);
+  const [code, setCode] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -41,11 +45,35 @@ const AdminLogin = () => {
       await login(values.email, values.password);
       navigate('/admin', { replace: true });
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Invalid email or password'));
+      if (err instanceof StaffFactorRequired) {
+        setFactor(err.factor);
+        form.resetField('password');
+      } else setError(getApiErrorMessage(err, 'Invalid email or password'));
     } finally {
       setSubmitting(false);
     }
   });
+
+  async function verifyFactor(event: React.FormEvent) {
+    event.preventDefault();
+    if (!factor || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      if (factor.kind === 'challenge') {
+        await adminSession.authenticate('mfa/challenge', { token: factor.challengeToken, kind: code.trim().length === 6 ? 'totp' : 'recovery', code: code.trim() });
+        navigate('/admin', { replace: true });
+      } else {
+        setRecoveryCodes(await adminSession.confirmEnrollment({ id: factor.id, token: factor.enrollmentToken, code: code.trim() }));
+        setFactor(null);
+      }
+      setCode('');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Could not verify the authenticator'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#EFFDF0] px-4 relative overflow-hidden">
@@ -63,7 +91,23 @@ const AdminLogin = () => {
           </div>
         </div>
 
-        <Form {...form}>
+        {recoveryCodes.length > 0 ? (
+          <div className="space-y-4">
+            <p>Save these one-use recovery codes before signing in again.</p>
+            <ul className="space-y-1 text-xs break-all">{recoveryCodes.map(value => <li key={value}><code>{value}</code></li>)}</ul>
+            <Button onClick={() => setRecoveryCodes([])}>Continue to sign in</Button>
+          </div>
+        ) : factor ? (
+          <form onSubmit={verifyFactor} className="space-y-4">
+            {factor.kind === 'enrollment' && <p>Enter this setup key in your authenticator app <code className="break-all">{factor.secret}</code></p>}
+            <label className="block">Authenticator or recovery code
+              <Input value={code} onChange={e => setCode(e.target.value)} required autoComplete="one-time-code" maxLength={64} />
+            </label>
+            {error && <p role="alert" className="text-destructive">{error}</p>}
+            <Button disabled={submitting} type="submit">Verify</Button>
+            <Button type="button" variant="ghost" onClick={() => { setFactor(null); setCode(''); setError(null); }}>Start over</Button>
+          </form>
+        ) : <Form {...form}>
           <form onSubmit={onSubmit} className="space-y-5">
             <FormField
               control={form.control}
@@ -122,7 +166,7 @@ const AdminLogin = () => {
               )}
             </Button>
           </form>
-        </Form>
+        </Form>}
       </div>
     </div>
   );

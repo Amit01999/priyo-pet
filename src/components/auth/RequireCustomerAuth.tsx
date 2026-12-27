@@ -3,7 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
 
 const RequireCustomerAuth = () => {
-  const { customer, isLoading } = useCustomerAuth();
+  const { customer, isLoading, generation } = useCustomerAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -18,7 +18,7 @@ const RequireCustomerAuth = () => {
     return <Navigate to="/account/login" replace state={{ from: location }} />;
   }
 
-  return <Outlet />;
+  return <Outlet key={generation} />;
 };
 
 export default RequireCustomerAuth;

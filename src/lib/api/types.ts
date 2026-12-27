@@ -70,6 +70,7 @@ export interface Appointment {
   appointmentTime: string;
   slotNumber: number;
   bookingStatus: BookingStatus;
+  isActive?: boolean;
   notes: string;
   source: 'public' | 'admin-walkin';
   paymentMethod: 'bKash';
@@ -105,7 +106,7 @@ export interface AdminUser {
   id: string;
   name: string;
   email: string;
-  role: 'admin' | 'superadmin';
+  role: 'admin' | 'superadmin' | 'doctor' | 'receptionist' | 'manager';
 }
 
 // --- Shop / e-commerce ---
@@ -134,6 +135,7 @@ export interface ProductVariant {
   priceRegular: number;
   priceDiscounted: number;
   stock: number;
+  isEnabled?: boolean;
 }
 
 export interface Product {
@@ -144,17 +146,21 @@ export interface Product {
   categoryId?: string;
   images: string[];
   imagePublicIds?: string[];
+  imageAssets?: { url: string; publicId?: string }[];
   hasVariants: boolean;
   priceRegular?: number;
   priceDiscounted?: number;
   stock?: number;
   variants: ProductVariant[];
   isEnabled: boolean;
+  inventoryRevision?: number;
+  catalogRevision?: number;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface CartLine {
+  lineId: string;
   productId: string;
   productSlug: string;
   name: string;
@@ -167,6 +173,7 @@ export interface CartLine {
   lineTotal: number;
   availableStock: number;
   isAvailable: boolean;
+  unavailableReason?: string;
 }
 
 export interface CartView {
@@ -174,10 +181,13 @@ export interface CartView {
   subtotal: number;
   deliveryCharge: number;
   total: number;
+  quote: string;
+  hasPendingCheckout?: boolean;
 }
 
 export interface OrderItem {
   productId: string;
+  variantId?: string | null;
   name: string;
   image: string;
   variantLabel: string | null;
@@ -207,6 +217,12 @@ export interface Order {
   deliveryCharge: number;
   total: number;
   orderStatus: OrderStatus;
+  isActive?: boolean;
+  stockRestorationStatus?: 'Pending' | 'Completed';
+  stockRestorationIssue?: string;
+  checkoutState?: 'Validating' | 'Reserving' | 'Aborting' | 'Aborted' | 'Committed' | 'Completed';
+  checkoutFailure?: string;
+  paymentReferenceNeedsReview?: boolean;
   paymentMethod: 'bKash';
   paymentAmount: number;
   paymentReference: string;

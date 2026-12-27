@@ -9,6 +9,7 @@ import {
   PAYMENT_STATUS,
 } from '../config/constants.js';
 import { isValidBdPhone, normalizeBdPhone } from '../utils/phone.js';
+import { calendarDate, numberInput } from './primitives.js';
 
 const bdPhone = z
   .string()
@@ -51,12 +52,12 @@ export const createAppointmentSchema = z.object({
     errorMap: () => ({ message: "Select your pet's current health status" }),
   }),
 
-  appointmentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Select a valid date'),
+  appointmentDate: calendarDate,
   hearAboutCampaign: z.enum(HEAR_ABOUT_OPTIONS, {
     errorMap: () => ({ message: 'Let us know how you heard about this campaign' }),
   }),
 
-  slotNumber: z.coerce.number().int().min(1, 'Select an appointment slot'),
+  slotNumber: numberInput.pipe(z.number().int().min(1).max(1440)),
 
   consentAcknowledged: z.literal(true, {
     errorMap: () => ({ message: 'You must agree to the consent terms to proceed' }),
@@ -93,18 +94,15 @@ export const updateNotesSchema = z.object({
 export const listAppointmentsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
-  search: z.string().trim().optional(),
+  search: z.string().trim().max(200).optional(),
   status: z.enum(BOOKING_STATUS).optional(),
   paymentStatus: z.enum(PAYMENT_STATUS).optional(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  date: calendarDate.optional(),
   sortBy: z.enum(['createdAt', 'appointmentDate', 'guardianName', 'bookingStatus']).default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
 export type ListAppointmentsQuery = z.infer<typeof listAppointmentsQuerySchema>;
 
-export const exportQuerySchema = z.object({
+export const exportQuerySchema = listAppointmentsQuerySchema.omit({ page: true, limit: true }).extend({
   format: z.enum(['csv', 'xlsx']).default('csv'),
-  status: z.enum(BOOKING_STATUS).optional(),
-  paymentStatus: z.enum(PAYMENT_STATUS).optional(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });

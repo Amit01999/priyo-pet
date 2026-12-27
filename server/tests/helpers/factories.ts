@@ -1,6 +1,7 @@
 import { Campaign, type CampaignDoc } from '../../src/models/Campaign.model.js';
 import { Admin } from '../../src/models/Admin.model.js';
 import { hashPassword } from '../../src/utils/password.js';
+import type { AdminRole } from '../../src/config/constants.js';
 
 function futureDateStr(daysFromNow: number): string {
   const d = new Date(Date.now() + daysFromNow * 24 * 60 * 60 * 1000);
@@ -28,11 +29,11 @@ export async function createTestCampaign(overrides: Partial<CampaignDoc> = {}): 
   return doc.toObject() as unknown as CampaignDoc;
 }
 
-export async function createTestAdmin(overrides: { email?: string; password?: string } = {}) {
+export async function createTestAdmin(overrides: { email?: string; password?: string; role?: AdminRole } = {}) {
   const email = overrides.email ?? 'admin@test.com';
   const password = overrides.password ?? 'SuperSecret123!';
   const passwordHash = await hashPassword(password);
-  const admin = await Admin.create({ name: 'Test Admin', email, passwordHash, role: 'superadmin' });
+  const admin = await Admin.create({ name: 'Test Admin', email, passwordHash, role: overrides.role ?? 'superadmin' });
   return { admin, email, password };
 }
 

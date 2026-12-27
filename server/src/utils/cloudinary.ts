@@ -44,13 +44,20 @@ export function uploadImageBuffer(buffer: Buffer, folder = PRODUCT_IMAGE_FOLDER)
 /** Best-effort cleanup — a failed delete (e.g. already gone, transient network error) must never
  *  block the product create/update/delete flow that triggered it, so errors are logged, not thrown. */
 export async function deleteImage(publicId: string): Promise<void> {
-  if (!isConfigured || !publicId) return;
+  await confirmImageRemoval(publicId);
+}
+
+export async function confirmImageRemoval(publicId: string): Promise<boolean> {
+  if (!isConfigured || !publicId) return false;
   try {
-    await cloudinary.uploader.destroy(publicId);
+    const response = await cloudinary.uploader.destroy(publicId);
+    if (response?.result === 'ok' || response?.result === 'not found') return true;
+    logger.error('Cloudinary image cleanup result was not confirmed');
   } catch (err) {
     logger.error('Failed to delete Cloudinary image', {
       publicId,
       message: err instanceof Error ? err.message : String(err),
     });
   }
+  return false;
 }

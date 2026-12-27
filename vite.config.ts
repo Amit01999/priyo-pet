@@ -10,6 +10,20 @@ export default defineConfig(({ mode }) => ({
     port: 8080,
   },
   plugins: [
+    {
+      name: "priyopet-design-preview",
+      apply: "serve",
+      transformIndexHtml: {
+        order: "pre",
+        handler(html, { originalUrl }) {
+          if (mode !== "development" || !/^\/design-preview(?:[/?]|$)/.test(originalUrl ?? "")) return html;
+          return `<!doctype html><html lang="en"><head>
+            <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <title>PriyoPet · Design preview</title><link rel="icon" href="/logo1.png">
+          </head><body><div id="root"></div><script type="module" src="/design-preview/main.tsx"></script></body></html>`;
+        },
+      },
+    },
     react(),
     mode === 'development' &&
     componentTagger(),

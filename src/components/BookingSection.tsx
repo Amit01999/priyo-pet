@@ -1,68 +1,9 @@
-import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
-import { CalendarCheck, Calendar, Clock, Phone, MapPin, Stethoscope } from 'lucide-react';
+import { CalendarCheck, Clock, Phone, MapPin, Stethoscope } from 'lucide-react';
 import { SERVICE_HOURS } from '@/config/serviceHours';
-
-const inputCls =
-  'h-11 rounded-xl border-[#1a3d1a]/15 bg-[#F7FFF8]/60 focus-visible:ring-[#1a3d1a]/25 focus:border-[#1a3d1a]/40 transition-colors';
+import { CLINIC_PHONE, CLINIC_TEL } from '@/config/clinicContact';
 
 const BookingSection = () => {
-  const [formData, setFormData] = useState({
-    petOwnerName: '',
-    phone: '',
-    petName: '',
-    petType: '',
-    service: '',
-    preferredDate: '',
-    preferredTime: '',
-    notes: '',
-  });
-
-  const services = [
-    'General Checkup',
-    'Vaccination',
-    'Surgery Consultation',
-    'Emergency Care',
-    'Dental Care',
-    'Grooming',
-    'Lab Testing',
-    'Other',
-  ];
-
-  const timeSlots = [
-    '9:00 AM',
-    '10:00 AM',
-    '11:00 AM',
-    '12:00 PM',
-    '2:00 PM',
-    '3:00 PM',
-    '4:00 PM',
-    '5:00 PM',
-    '6:00 PM',
-  ];
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    console.log('Booking submitted:', formData);
-    // Here you would typically send the data to your backend
-    alert(
-      'Appointment request submitted! We will contact you shortly to confirm.'
-    );
-  };
-
-  const handleInputChange = (field: string, value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
-  };
-
   return (
     <section id="contact" className="relative bg-white py-24 overflow-hidden">
       <div
@@ -72,7 +13,7 @@ const BookingSection = () => {
 
       <div className="relative container mx-auto px-4">
         <div className="grid lg:grid-cols-2 gap-14">
-          {/* Booking Form */}
+          {/* Visit information */}
           <div className="animate-fade-up">
             <span className="inline-flex items-center gap-1.5 bg-[#EFFDF0] border border-[#1a3d1a]/10 rounded-full px-4 py-1.5 text-xs font-semibold text-[#1a3d1a] mb-6">
               <CalendarCheck className="w-3.5 h-3.5 text-[#E86A10]" />
@@ -82,147 +23,18 @@ const BookingSection = () => {
               Book an <span className="text-[#E86A10]">Appointment</span>
             </h2>
             <p className="text-[#1a3d1a]/60 text-base md:text-lg mb-8 leading-relaxed">
-              Schedule a visit for your beloved pet. Our team will provide the
+              Contact the clinic to arrange a visit for your pet. Our team will provide the
               best care with compassion and expertise.
             </p>
 
             <div className="bg-white rounded-[32px] border border-[#1a3d1a]/[0.06] shadow-[0_25px_60px_-20px_rgba(26,61,26,0.2)] p-6 md:p-8">
-              <form onSubmit={handleSubmit} className="space-y-6">
-                {/* Pet Owner Info */}
-                <div className="grid md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-[#1a3d1a]/80 mb-2">
-                      Your Name *
-                    </label>
-                    <Input
-                      required
-                      placeholder="Enter your full name"
-                      value={formData.petOwnerName}
-                      onChange={e => handleInputChange('petOwnerName', e.target.value)}
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-[#1a3d1a]/80 mb-2">
-                      Phone Number *
-                    </label>
-                    <Input
-                      required
-                      type="tel"
-                      placeholder="01XXXXXXXXX"
-                      value={formData.phone}
-                      onChange={e => handleInputChange('phone', e.target.value)}
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-
-                {/* Pet Info */}
-                <div className="grid md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-[#1a3d1a]/80 mb-2">
-                      Pet Name *
-                    </label>
-                    <Input
-                      required
-                      placeholder="Your pet's name"
-                      value={formData.petName}
-                      onChange={e => handleInputChange('petName', e.target.value)}
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-[#1a3d1a]/80 mb-2">
-                      Pet Type *
-                    </label>
-                    <Select onValueChange={value => handleInputChange('petType', value)}>
-                      <SelectTrigger className={inputCls}>
-                        <SelectValue placeholder="Select pet type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="dog">Dog</SelectItem>
-                        <SelectItem value="cat">Cat</SelectItem>
-                        <SelectItem value="bird">Bird</SelectItem>
-                        <SelectItem value="rabbit">Rabbit</SelectItem>
-                        <SelectItem value="other">Other</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                {/* Service */}
-                <div>
-                  <label className="block text-sm font-semibold text-[#1a3d1a]/80 mb-2">
-                    Service Needed *
-                  </label>
-                  <Select onValueChange={value => handleInputChange('service', value)}>
-                    <SelectTrigger className={inputCls}>
-                      <SelectValue placeholder="Select service" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {services.map(service => (
-                        <SelectItem key={service} value={service.toLowerCase().replace(/\s+/g, '-')}>
-                          {service}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {/* Date and Time */}
-                <div className="grid md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-[#1a3d1a]/80 mb-2">
-                      Preferred Date *
-                    </label>
-                    <Input
-                      required
-                      type="date"
-                      value={formData.preferredDate}
-                      onChange={e => handleInputChange('preferredDate', e.target.value)}
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-[#1a3d1a]/80 mb-2">
-                      Preferred Time
-                    </label>
-                    <Select onValueChange={value => handleInputChange('preferredTime', value)}>
-                      <SelectTrigger className={inputCls}>
-                        <SelectValue placeholder="Select time" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {timeSlots.map(time => (
-                          <SelectItem key={time} value={time}>
-                            {time}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                {/* Additional Notes */}
-                <div>
-                  <label className="block text-sm font-semibold text-[#1a3d1a]/80 mb-2">
-                    Additional Notes
-                  </label>
-                  <Textarea
-                    placeholder="Any specific concerns or information about your pet..."
-                    value={formData.notes}
-                    onChange={e => handleInputChange('notes', e.target.value)}
-                    className={`min-h-[100px] ${inputCls}`}
-                  />
-                </div>
-
-                <Button
-                  type="submit"
-                  className="w-full bg-[#E86A10] hover:bg-[#d45e0d] text-white py-6 rounded-full text-base font-semibold shadow-lg transition-all duration-300 hover:scale-[1.02] hover:shadow-xl"
-                >
-                  <Calendar className="w-5 h-5 mr-2" />
-                  Request Appointment
+              <div className="space-y-4">
+                <h3 className="font-serif-display text-xl text-[#1a3d1a]">Request a clinic visit by phone</h3>
+                <p className="text-[#1a3d1a]/70">Call during the listed service hours to ask about availability and arrange a visit.</p>
+                <Button asChild className="w-full bg-[#E86A10] hover:bg-[#d45e0d] text-white py-6 rounded-full text-base font-semibold shadow-lg">
+                  <a href={CLINIC_TEL}><Phone className="w-5 h-5 mr-2" /> Call {CLINIC_PHONE}</a>
                 </Button>
-              </form>
+              </div>
             </div>
           </div>
 
@@ -239,8 +51,8 @@ const BookingSection = () => {
                     <Phone className="w-5 h-5 text-[#1a3d1a]" />
                   </div>
                   <div>
-                    <h4 className="font-semibold text-[#1a3d1a] mb-1">Phone & WhatsApp</h4>
-                    <p className="text-[#1a3d1a]/60">01973968669</p>
+                    <h4 className="font-semibold text-[#1a3d1a] mb-1">Phone</h4>
+                    <a href={CLINIC_TEL} className="text-[#1a3d1a]/60">{CLINIC_PHONE}</a>
                   </div>
                 </div>
 
@@ -285,7 +97,7 @@ const BookingSection = () => {
               <p className="mb-3 text-white/90 text-sm">
                 For urgent pet emergencies, call us immediately at:
               </p>
-              <p className="text-2xl font-bold">01973-968669</p>
+              <a href={CLINIC_TEL} className="text-2xl font-bold">{CLINIC_PHONE}</a>
               <div className="text-sm mt-3 text-white/80 space-y-0.5 leading-relaxed">
                 {SERVICE_HOURS.map(({ day, hours }) => (
                   <p key={day}>
@@ -300,7 +112,7 @@ const BookingSection = () => {
             <div className="rounded-[28px] overflow-hidden shadow-[0_20px_50px_-15px_rgba(26,61,26,0.2)] border border-[#1a3d1a]/[0.06]">
               <div className="h-64">
                 <iframe
-                  title="Joslon Location"
+                  title="Priyo Pet & Vet Care location"
                   src="https://www.google.com/maps?q=House+105/A,+Road+02,+Nirjon+Residential+Area,+Nirala,+Khulna,+Bangladesh&output=embed"
                   width="100%"
                   height="100%"

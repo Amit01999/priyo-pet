@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
 import { createTestAdmin } from '../helpers/factories.js';
+import { ProductImageAsset } from '../../src/models/ProductImageAsset.model.js';
 
 const destroyFn = vi.fn().mockResolvedValue({ result: 'ok' });
 
@@ -20,8 +21,11 @@ vi.mock('cloudinary', () => ({
 
 const app = createApp();
 
-async function loginAndGetToken(email: string): Promise<string> {
-  const { email: adminEmail, password } = await createTestAdmin({ email, password: 'CorrectHorse1!' });
+async function loginAndGetToken(email: string, names: string[]): Promise<string> {
+  const { admin, email: adminEmail, password } = await createTestAdmin({ email, password: 'CorrectHorse1!' });
+  await ProductImageAsset.create(names.map(name => ({
+    _id: `products/${name}`, url: `https://res.cloudinary.com/test-cloud/${name}.jpg`, uploadedBy: admin._id,
+  })));
   const res = await request(app).post('/api/admin/auth/login').send({ email: adminEmail, password });
   return res.body.data.accessToken as string;
 }
@@ -32,7 +36,7 @@ describe('product image cleanup on update/delete', () => {
   });
 
   it('deletes only the Cloudinary image(s) that were removed from the product on update', async () => {
-    const token = await loginAndGetToken('cleanup-admin-1@test.com');
+    const token = await loginAndGetToken('cleanup-admin-1@test.com', ['a', 'b']);
 
     const createRes = await request(app)
       .post('/api/admin/shop/products')
@@ -60,7 +64,7 @@ describe('product image cleanup on update/delete', () => {
   });
 
   it('does not delete anything when the image set is left unchanged', async () => {
-    const token = await loginAndGetToken('cleanup-admin-2@test.com');
+    const token = await loginAndGetToken('cleanup-admin-2@test.com', ['d']);
 
     const createRes = await request(app)
       .post('/api/admin/shop/products')
@@ -86,7 +90,7 @@ describe('product image cleanup on update/delete', () => {
   });
 
   it('deletes all Cloudinary images when the product itself is deleted', async () => {
-    const token = await loginAndGetToken('cleanup-admin-3@test.com');
+    const token = await loginAndGetToken('cleanup-admin-3@test.com', ['c']);
 
     const createRes = await request(app)
       .post('/api/admin/shop/products')

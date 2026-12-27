@@ -142,10 +142,11 @@ FormDescription.displayName = "FormDescription"
 
 const FormMessage = React.forwardRef<
   HTMLParagraphElement,
-  React.HTMLAttributes<HTMLParagraphElement>
->(({ className, children, ...props }, ref) => {
-  const { error, formMessageId } = useFormField()
-  const body = error ? String(error?.message) : children
+  React.HTMLAttributes<HTMLParagraphElement> & { translateError?: (field: string, message: string) => string }
+>(({ className, children, translateError, ...props }, ref) => {
+  const { error, formMessageId, name } = useFormField()
+  const message = String(error?.message ?? '')
+  const body = error ? translateError?.(name, message) ?? message : children
 
   if (!body) {
     return null

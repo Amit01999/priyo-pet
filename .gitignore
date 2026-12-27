@@ -16,6 +16,13 @@ dist-ssr
 .env
 .env.*
 !.env.example
+.vercel/
+*.dump
+*.backup
+*.pgpass
+*.pem
+*.p12
+*.key
 
 # Editor directories and files
 .vscode/*
@@ -27,3 +34,4 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+.neon

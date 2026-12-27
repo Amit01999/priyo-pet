@@ -1,14 +1,15 @@
 import { z } from 'zod';
+import { calendarDate, numberInput } from './primitives.js';
 
 export const blockSlotSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date'),
-  slotNumber: z.coerce.number().int().min(1),
+  date: calendarDate,
+  slotNumber: numberInput.pipe(z.number().int().min(1).max(1440)),
   reason: z.string().trim().max(500).optional().default(''),
 });
 export type BlockSlotInput = z.infer<typeof blockSlotSchema>;
 
 export const unblockSlotSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date'),
-  slotNumber: z.coerce.number().int().min(1),
+  date: calendarDate,
+  slotNumber: numberInput.pipe(z.number().int().min(1).max(1440)),
 });
 export type UnblockSlotInput = z.infer<typeof unblockSlotSchema>;

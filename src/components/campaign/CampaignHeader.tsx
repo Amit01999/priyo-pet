@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Phone, ArrowLeft } from 'lucide-react';
 import logo from '../../../public/logo1.png';
+import { CLINIC_TEL } from '@/config/clinicContact';
 
 const CampaignHeader = () => {
   return (
@@ -19,7 +20,7 @@ const CampaignHeader = () => {
             <ArrowLeft className="w-4 h-4" />
             মূল ওয়েবসাইটে ফিরুন
           </Link>
-          <a href="tel:01973968669">
+          <a href={CLINIC_TEL}>
             <Button
               size="sm"
               className="flex items-center gap-2 bg-[#E86A10] hover:bg-[#d45e0d] text-white rounded-full px-4 md:px-5 shadow-md transition-all duration-300 hover:scale-105 hover:shadow-lg"

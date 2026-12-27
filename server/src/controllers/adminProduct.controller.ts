@@ -6,7 +6,7 @@ import {
   adminListProductsQuerySchema,
 } from '../validators/shopCatalog.validators.js';
 import * as productService from '../services/product.service.js';
-import { uploadImageBuffer, deleteImage } from '../utils/cloudinary.js';
+import { uploadProductImage, discardUploadedImage } from '../services/productImages.service.js';
 import { BadRequest } from '../errors/httpErrors.js';
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
@@ -22,13 +22,13 @@ export const getById = asyncHandler(async (req: Request, res: Response) => {
 
 export const create = asyncHandler(async (req: Request, res: Response) => {
   const input = createProductSchema.parse(req.body);
-  const product = await productService.createProduct(input);
+  const product = await productService.createProduct(input, req.admin!.sub);
   res.status(201).json({ success: true, message: 'Product created', data: product });
 });
 
 export const update = asyncHandler(async (req: Request, res: Response) => {
   const input = updateProductSchema.parse(req.body);
-  const product = await productService.updateProduct(req.params.id, input);
+  const product = await productService.updateProduct(req.params.id, input, req.admin!.sub);
   res.status(200).json({ success: true, message: 'Product updated', data: product });
 });
 
@@ -39,7 +39,7 @@ export const remove = asyncHandler(async (req: Request, res: Response) => {
 
 export const uploadImage = asyncHandler(async (req: Request, res: Response) => {
   if (!req.file) throw BadRequest('No image file provided');
-  const result = await uploadImageBuffer(req.file.buffer);
+  const result = await uploadProductImage(req.file.buffer, req.admin!.sub);
   res.status(201).json({ success: true, message: 'Image uploaded', data: result });
 });
 
@@ -49,6 +49,6 @@ export const uploadImage = asyncHandler(async (req: Request, res: Response) => {
 export const removeUploadedImage = asyncHandler(async (req: Request, res: Response) => {
   const publicId = typeof req.query.publicId === 'string' ? req.query.publicId : undefined;
   if (!publicId) throw BadRequest('publicId is required');
-  await deleteImage(publicId);
+  await discardUploadedImage(publicId, req.admin!.sub);
   res.status(200).json({ success: true, message: 'Image deleted' });
 });

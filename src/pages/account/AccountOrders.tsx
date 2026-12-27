@@ -8,32 +8,33 @@ import { Badge } from '@/components/ui/badge';
 import * as shopApi from '@/lib/api/shop.api';
 import { getApiErrorMessage } from '@/lib/api/client';
 import { PAYMENT_STATUS_BADGE_CLASSES, ORDER_STATUS_BADGE_CLASSES } from '@/lib/orderStatusBadges';
-
-const ORDER_STATUS_LABELS: Record<string, string> = {
-  Pending: 'অপেক্ষমান',
-  Approved: 'অনুমোদিত',
-  Processing: 'প্রক্রিয়াধীন',
-  Shipped: 'পাঠানো হয়েছে',
-  Delivered: 'ডেলিভার হয়েছে',
-  Cancelled: 'বাতিল',
-};
+import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
+import { refreshCustomerOrders } from '@/lib/shopQueries';
+import ListPager from '@/components/ListPager';
+import { formatBdt, formatDhakaDate } from '@/lib/commercialFormat';
+import { canCustomerCancelOrder, canDownloadInvoice } from '../../../server/src/domain/paymentWorkflow';
+import { accountState,useAccountLocale } from './AccountLocale';
 
 const AccountOrders = () => {
+  const { privateKey } = useCustomerAuth();
+  const {locale,t}=useAccountLocale();
   const queryClient = useQueryClient();
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['my-orders'],
-    queryFn: () => shopApi.listMyOrders({ limit: 50 }),
+  const { data, isLoading,refetch } = useQuery({
+    queryKey: privateKey('my-orders', page),
+    queryFn: () => shopApi.listMyOrders({ limit: 20, page }),
   });
 
   const cancelMutation = useMutation({
+    mutationKey: privateKey('cancelMutation'),
     mutationFn: (id: string) => shopApi.cancelMyOrder(id),
-    onSuccess: () => {
-      toast.success('অর্ডার বাতিল করা হয়েছে');
-      queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+    onSuccess: (_order, id) => {
+      toast.success(t('Order cancelled','অর্ডার বাতিল করা হয়েছে'));
+      refreshCustomerOrders(queryClient, privateKey, id);
     },
-    onError: (err) => toast.error(getApiErrorMessage(err, 'অর্ডার বাতিল করা যায়নি')),
+    onError: (err) => toast.error(t(getApiErrorMessage(err,'Could not cancel order'),'অর্ডার বাতিল করা যায়নি')),
   });
 
   const handleDownloadInvoice = async (id: string, orderNumber: string) => {
@@ -47,13 +48,13 @@ const AccountOrders = () => {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'ইনভয়েস ডাউনলোড করা যায়নি'));
+      toast.error(t(getApiErrorMessage(err,'Could not download the invoice'),'ইনভয়েস ডাউনলোড করা যায়নি'));
     } finally {
       setDownloadingId(null);
     }
   };
 
-  if (isLoading || !data) {
+  if (isLoading) {
     return (
       <div className="flex items-center justify-center py-24">
         <Loader2 className="w-8 h-8 animate-spin text-[#1a3d1a]" />
@@ -61,11 +62,15 @@ const AccountOrders = () => {
     );
   }
 
+  if (!data) return <div className="py-10 text-center">
+    <p role="alert">{t('Could not load orders.','অর্ডার তালিকা লোড করা যায়নি।')}</p>
+    <Button variant="outline" className="mt-2" onClick={()=>{void refetch();}}>{t('Retry','আবার চেষ্টা করুন')}</Button>
+  </div>;
+
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-serif-display text-2xl text-[#1a3d1a]">আমার অর্ডার</h1>
-        <p className="text-sm text-[#1a3d1a]/50 mt-1">আপনার সকল অর্ডারের তালিকা ও অবস্থা দেখুন</p>
+        <h1 className="font-serif-display text-2xl text-[#1a3d1a]">{t('My orders','আমার অর্ডার')}</h1>
       </div>
 
       {data.data.length === 0 ? (
@@ -73,7 +78,7 @@ const AccountOrders = () => {
           <div className="w-12 h-12 rounded-full bg-[#EFFDF0] flex items-center justify-center">
             <PackageOpen className="w-5 h-5 text-[#1a3d1a]/40" />
           </div>
-          <p className="text-[#1a3d1a]/45 text-sm">এখনো কোনো অর্ডার নেই।</p>
+          <p className="text-[#1a3d1a]/70 text-sm">{t('No orders yet.','এখনো কোনো অর্ডার নেই।')}</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -84,13 +89,13 @@ const AccountOrders = () => {
             >
               <div>
                 <div className="font-serif-display text-[#1a3d1a]">{order.orderNumber}</div>
-                <div className="text-xs text-[#1a3d1a]/45">{new Date(order.createdAt).toLocaleDateString()}</div>
+                <div className="text-xs text-[#1a3d1a]/60">{formatDhakaDate(order.createdAt,locale)}</div>
               </div>
-              <div className="text-sm text-[#1a3d1a]/60">{order.items.length} টি পণ্য</div>
-              <div className="font-semibold text-[#E86A10]">৳{order.total}</div>
-              <Badge className={PAYMENT_STATUS_BADGE_CLASSES[order.paymentStatus]}>{order.paymentStatus}</Badge>
+              <div className="text-sm text-[#1a3d1a]/60">{order.items.length.toLocaleString(locale)} {t('line items','টি পণ্য')}</div>
+              <div className="font-semibold text-[#E86A10]">{formatBdt(order.total,locale)}</div>
+              <Badge className={PAYMENT_STATUS_BADGE_CLASSES[order.paymentStatus]}>{accountState(order.paymentStatus,locale)}</Badge>
               <Badge className={ORDER_STATUS_BADGE_CLASSES[order.orderStatus]}>
-                {ORDER_STATUS_LABELS[order.orderStatus] ?? order.orderStatus}
+                {accountState(order.orderStatus,locale)}
               </Badge>
               <div className="flex gap-2 ml-auto">
                 <Button
@@ -100,13 +105,14 @@ const AccountOrders = () => {
                   className="rounded-full border-[#1a3d1a]/20 text-[#1a3d1a] hover:bg-[#1a3d1a]/5"
                 >
                   <Link to={`/account/orders/${order._id}`}>
-                    <Eye className="w-3.5 h-3.5 mr-1.5" /> বিস্তারিত
+                    <Eye className="w-3.5 h-3.5 mr-1.5" /> {t('View details','বিস্তারিত')}
                   </Link>
                 </Button>
-                {order.paymentStatus === 'Verified' && (
+                {canDownloadInvoice(order) && (
                   <Button
                     size="sm"
                     variant="outline"
+                    aria-label={t('Download invoice','ইনভয়েস ডাউনলোড করুন')}
                     disabled={downloadingId === order._id}
                     onClick={() => handleDownloadInvoice(order._id, order.orderNumber)}
                     className="rounded-full border-[#1a3d1a]/20 text-[#1a3d1a] hover:bg-[#1a3d1a]/5"
@@ -118,15 +124,15 @@ const AccountOrders = () => {
                     )}
                   </Button>
                 )}
-                {order.orderStatus === 'Pending' && (
+                {canCustomerCancelOrder(order) && (
                   <Button
                     size="sm"
                     variant="destructive"
                     className="rounded-full"
                     disabled={cancelMutation.isPending}
-                    onClick={() => cancelMutation.mutate(order._id)}
+                    onClick={() => {if(window.confirm(t('Cancel this order?','অর্ডারটি বাতিল করবেন?')))cancelMutation.mutate(order._id);}}
                   >
-                    <XCircle className="w-3.5 h-3.5 mr-1.5" /> বাতিল করুন
+                    <XCircle className="w-3.5 h-3.5 mr-1.5" /> {t('Cancel','বাতিল করুন')}
                   </Button>
                 )}
               </div>
@@ -134,6 +140,7 @@ const AccountOrders = () => {
           ))}
         </div>
       )}
+      <ListPager page={data.page} pages={data.totalPages} onPage={setPage} bengali={locale==='bn-BD'} />
     </div>
   );
 };

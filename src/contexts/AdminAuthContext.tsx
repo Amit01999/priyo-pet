@@ -1,10 +1,15 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import * as authApi from '@/lib/api/adminAuth.api';
+import { adminSession } from '@/lib/api/client';
+import { privateQueryKey } from '@/lib/privateQueries';
 import type { AdminUser } from '@/lib/api/types';
 
 interface AdminAuthContextValue {
   admin: AdminUser | null;
   isLoading: boolean;
+  generation: number;
+  privateKey: (...key: unknown[]) => ReturnType<typeof privateQueryKey>;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -12,34 +17,23 @@ interface AdminAuthContextValue {
 const AdminAuthContext = createContext<AdminAuthContextValue | null>(null);
 
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
-  const [admin, setAdmin] = useState<AdminUser | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    authApi.silentRefresh().then((restoredAdmin) => {
-      if (!cancelled) {
-        setAdmin(restoredAdmin);
-        setIsLoading(false);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  async function login(email: string, password: string) {
-    const loggedInAdmin = await authApi.login(email, password);
-    setAdmin(loggedInAdmin);
-  }
+  const session = useSyncExternalStore(adminSession.subscribe, adminSession.getSnapshot);
+  useEffect(() => { void adminSession.restore(); }, []);
 
   async function logout() {
-    await authApi.logout();
-    setAdmin(null);
+    try {
+      await adminSession.logout();
+    } catch {
+      toast.error('Signed out locally. The server could not confirm logout.');
+    }
   }
 
   return (
-    <AdminAuthContext.Provider value={{ admin, isLoading, login, logout }}>
+    <AdminAuthContext.Provider value={{
+      admin: session.user, isLoading: session.isLoading, generation: session.generation,
+      privateKey: (...key) => privateQueryKey('admin', session, ...key),
+      login: authApi.login, logout,
+    }}>
       {children}
     </AdminAuthContext.Provider>
   );

@@ -1,4 +1,5 @@
-import { api, type ApiSuccess } from './client';
+import type { ApiSuccess } from './client';
+import { publicApi as api } from './publicClient';
 import type { PublicCampaign, SlotsForDateResult } from './types';
 
 export async function fetchCampaign(slug: string): Promise<PublicCampaign> {

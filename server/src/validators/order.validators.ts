@@ -19,6 +19,8 @@ export const checkoutSchema = z.object({
   paymentConfirmedByUser: z.literal(true, {
     errorMap: () => ({ message: 'অনুগ্রহ করে পেমেন্ট নিশ্চিত করুন' }),
   }),
+  checkoutKey: z.string().uuid().optional(),
+  quote: z.string().regex(/^[a-f\d]{64}$/).optional(),
 });
 export type CheckoutValidatedInput = z.infer<typeof checkoutSchema>;
 
@@ -33,7 +35,10 @@ export const adminListOrdersQuerySchema = z.object({
   search: z.string().trim().optional(),
   orderStatus: z.enum(ORDER_STATUS).optional(),
   paymentStatus: z.string().trim().optional(),
+  inventory: z.enum(['Checkout recovery', 'Restoration pending', 'Restoration unresolved', 'Restoration completed']).optional(),
 });
+
+export const checkoutRecoverySchema = z.object({ checkoutKey: z.string().uuid().optional() });
 
 export const updateOrderStatusSchema = z.object({
   orderStatus: z.enum(ORDER_STATUS),

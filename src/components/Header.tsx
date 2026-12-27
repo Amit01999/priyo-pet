@@ -23,18 +23,19 @@ import logo from '../../public/logo1.png';
 import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
 import * as shopApi from '@/lib/api/shop.api';
 import { scrollToSectionId } from '@/lib/scrollToSection';
+import { featuredCampaignPath } from '@/content/campaigns/registry';
 
 const SCROLL_THRESHOLD = 24;
 
 const Header = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { customer, logout } = useCustomerAuth();
+  const { customer, logout, privateKey } = useCustomerAuth();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
 
   const { data: cart } = useQuery({
-    queryKey: ['cart'],
+    queryKey: privateKey('cart'),
     queryFn: shopApi.fetchCart,
     enabled: Boolean(customer),
   });
@@ -50,7 +51,7 @@ const Header = () => {
 
   const goToCampaign = () => {
     setIsMenuOpen(false);
-    navigate('/campaigns/rabies-vaccination-2026');
+    navigate(featuredCampaignPath);
   };
 
   const navItems = [

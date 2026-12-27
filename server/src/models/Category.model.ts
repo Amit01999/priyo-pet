@@ -5,6 +5,7 @@ const categorySchema = new Schema(
     name: { type: String, required: true, trim: true },
     slug: { type: String, required: true, unique: true, trim: true, lowercase: true },
     isActive: { type: Boolean, default: true },
+    archivedAt: { type: Date },
   },
   { timestamps: true }
 );

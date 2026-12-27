@@ -10,6 +10,8 @@ import {
 } from '../validators/appointment.validators.js';
 import {
   createAppointment,
+  appointmentSort,
+  buildAppointmentFilter,
   deleteAppointment,
   getAppointmentById,
   listAppointments,
@@ -20,7 +22,9 @@ import { verifyPayment, rejectPayment } from '../services/payment.service.js';
 import { generateTicketPdf } from '../services/pdf.service.js';
 import { buildCsv, buildXlsx } from '../services/export.service.js';
 import { Appointment, type AppointmentDoc } from '../models/Appointment.model.js';
-import { NotFound } from '../errors/httpErrors.js';
+import { canDownloadTicket } from '../domain/paymentWorkflow.js';
+import { Forbidden } from '../errors/httpErrors.js';
+import { todayInDhaka } from '../config/timezone.js';
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
   const query = listAppointmentsQuerySchema.parse(req.query);
@@ -29,7 +33,7 @@ export const list = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const getById = asyncHandler(async (req: Request, res: Response) => {
-  const appointment = await getAppointmentById(req.params.id);
+  const appointment = await getAppointmentById(String(req.campaign!._id), req.params.id);
   res.status(200).json({ success: true, data: appointment });
 });
 
@@ -41,35 +45,35 @@ export const create = asyncHandler(async (req: Request, res: Response) => {
 
 export const updateStatus = asyncHandler(async (req: Request, res: Response) => {
   const { bookingStatus } = updateStatusSchema.parse(req.body);
-  const appointment = await updateAppointmentStatus(req.params.id, bookingStatus);
+  const appointment = await updateAppointmentStatus(String(req.campaign!._id), req.params.id, bookingStatus);
   res.status(200).json({ success: true, message: 'Status updated', data: appointment });
 });
 
 export const updateNotes = asyncHandler(async (req: Request, res: Response) => {
   const { notes } = updateNotesSchema.parse(req.body);
-  const appointment = await updateAppointmentNotes(req.params.id, notes);
+  const appointment = await updateAppointmentNotes(String(req.campaign!._id), req.params.id, notes);
   res.status(200).json({ success: true, message: 'Notes updated', data: appointment });
 });
 
 export const remove = asyncHandler(async (req: Request, res: Response) => {
-  await deleteAppointment(req.params.id);
+  await deleteAppointment(String(req.campaign!._id), req.params.id);
   res.status(200).json({ success: true, message: 'Appointment deleted' });
 });
 
 export const verifyPaymentHandler = asyncHandler(async (req: Request, res: Response) => {
-  const appointment = await verifyPayment(req.params.id, req.admin!.sub);
+  const appointment = await verifyPayment(String(req.campaign!._id), req.params.id, req.admin!.sub);
   res.status(200).json({ success: true, message: 'Payment verified, appointment confirmed', data: appointment });
 });
 
 export const rejectPaymentHandler = asyncHandler(async (req: Request, res: Response) => {
   const { reason } = rejectPaymentSchema.parse(req.body);
-  const appointment = await rejectPayment(req.params.id, req.admin!.sub, reason);
+  const appointment = await rejectPayment(String(req.campaign!._id), req.params.id, req.admin!.sub, reason);
   res.status(200).json({ success: true, message: 'Payment rejected, appointment cancelled', data: appointment });
 });
 
 export const getTicketPdf = asyncHandler(async (req: Request, res: Response) => {
-  const appointment = await Appointment.findById(req.params.id).lean<AppointmentDoc>();
-  if (!appointment) throw NotFound('Appointment not found');
+  const appointment = await getAppointmentById(String(req.campaign!._id), req.params.id);
+  if (!canDownloadTicket(appointment)) throw Forbidden('A ticket is available for a verified, confirmed or completed booking');
 
   const buffer = await generateTicketPdf(appointment, req.campaign!);
   res.setHeader('Content-Type', 'application/pdf');
@@ -79,13 +83,10 @@ export const getTicketPdf = asyncHandler(async (req: Request, res: Response) => 
 
 export const exportAppointments = asyncHandler(async (req: Request, res: Response) => {
   const query = exportQuerySchema.parse(req.query);
-  const filter: Record<string, unknown> = { campaignId: req.campaign!._id };
-  if (query.status) filter.bookingStatus = query.status;
-  if (query.date) filter.appointmentDate = query.date;
+  const filter = buildAppointmentFilter(String(req.campaign!._id), query);
+  const appointments = await Appointment.find(filter).sort(appointmentSort(query)).lean<AppointmentDoc[]>();
 
-  const appointments = await Appointment.find(filter).sort({ createdAt: -1 }).lean<AppointmentDoc[]>();
-
-  const filenameBase = `appointments-${req.campaign!.slug}-${new Date().toISOString().slice(0, 10)}`;
+  const filenameBase = `appointments-${req.campaign!.slug}-${todayInDhaka()}`;
 
   if (query.format === 'xlsx') {
     const buffer = await buildXlsx(appointments);
@@ -95,7 +96,7 @@ export const exportAppointments = asyncHandler(async (req: Request, res: Respons
     return;
   }
 
-  const csv = buildCsv(appointments);
+  const csv = '\uFEFF' + buildCsv(appointments);
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${filenameBase}.csv"`);
   res.send(csv);

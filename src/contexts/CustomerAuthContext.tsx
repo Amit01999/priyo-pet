@@ -1,10 +1,15 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import * as customerAuthApi from '@/lib/api/customerAuth.api';
+import { customerSession } from '@/lib/api/customerClient';
+import { privateQueryKey } from '@/lib/privateQueries';
 import type { CustomerUser } from '@/lib/api/types';
 
 interface CustomerAuthContextValue {
   customer: CustomerUser | null;
   isLoading: boolean;
+  generation: number;
+  privateKey: (...key: unknown[]) => ReturnType<typeof privateQueryKey>;
   login: (email: string, password: string) => Promise<void>;
   register: (input: { name: string; email: string; password: string; phone?: string }) => Promise<void>;
   logout: () => Promise<void>;
@@ -14,44 +19,24 @@ interface CustomerAuthContextValue {
 const CustomerAuthContext = createContext<CustomerAuthContextValue | null>(null);
 
 export function CustomerAuthProvider({ children }: { children: ReactNode }) {
-  const [customer, setCustomer] = useState<CustomerUser | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    customerAuthApi.silentRefresh().then((restored) => {
-      if (!cancelled) {
-        setCustomer(restored);
-        setIsLoading(false);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  async function login(email: string, password: string) {
-    const loggedIn = await customerAuthApi.login(email, password);
-    setCustomer(loggedIn);
-  }
-
-  async function register(input: { name: string; email: string; password: string; phone?: string }) {
-    const created = await customerAuthApi.register(input);
-    setCustomer(created);
-  }
+  const session = useSyncExternalStore(customerSession.subscribe, customerSession.getSnapshot);
+  useEffect(() => { void customerSession.restore(); }, []);
 
   async function logout() {
-    await customerAuthApi.logout();
-    setCustomer(null);
-  }
-
-  async function refreshProfile(updates: { name?: string; phone?: string; address?: string; district?: string }) {
-    const updated = await customerAuthApi.updateProfile(updates);
-    setCustomer(updated);
+    try {
+      await customerSession.logout();
+    } catch {
+      toast.error('স্থানীয়ভাবে লগআউট হয়েছে। সার্ভার লগআউট নিশ্চিত করতে পারেনি।');
+    }
   }
 
   return (
-    <CustomerAuthContext.Provider value={{ customer, isLoading, login, register, logout, refreshProfile }}>
+    <CustomerAuthContext.Provider value={{
+      customer: session.user, isLoading: session.isLoading, generation: session.generation,
+      privateKey: (...key) => privateQueryKey('customer', session, ...key),
+      login: customerAuthApi.login, register: customerAuthApi.register,
+      logout, refreshProfile: customerAuthApi.updateProfile,
+    }}>
       {children}
     </CustomerAuthContext.Provider>
   );

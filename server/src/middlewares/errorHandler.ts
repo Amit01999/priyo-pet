@@ -2,7 +2,6 @@ import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
 import { AppError } from '../errors/AppError.js';
 import { ERROR_CODES } from '../config/constants.js';
-import { isProduction } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -27,15 +26,29 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     return;
   }
 
+  const failure = err as { name?: string; code?: number; type?: string } | null;
+  if (failure?.code === 11000) {
+    res.status(409).json({ success: false, message: 'A record with those details already exists', errorCode: ERROR_CODES.WORKFLOW_CONFLICT });
+    return;
+  }
+  if (failure?.name === 'CastError' || failure?.name === 'ValidationError' || failure?.type === 'entity.parse.failed') {
+    res.status(400).json({ success: false, message: 'Invalid request data', errorCode: ERROR_CODES.VALIDATION_ERROR });
+    return;
+  }
+  if (failure?.type === 'entity.too.large') {
+    res.status(413).json({ success: false, message: 'Request is too large', errorCode: ERROR_CODES.VALIDATION_ERROR });
+    return;
+  }
+
   logger.error('Unhandled error', {
-    path: req.path,
-    message: err instanceof Error ? err.message : String(err),
-    stack: !isProduction && err instanceof Error ? err.stack : undefined,
+    route: req.route?.path,
+    name: failure?.name,
+    code: failure?.code,
   });
 
   res.status(500).json({
     success: false,
-    message: isProduction ? 'Something went wrong' : (err as Error)?.message || 'Something went wrong',
+    message: 'Something went wrong. Please try again.',
     errorCode: ERROR_CODES.INTERNAL_ERROR,
   });
 }

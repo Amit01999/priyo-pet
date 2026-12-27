@@ -3,8 +3,10 @@ import { NotFound, Conflict, BadRequest } from '../errors/httpErrors.js';
 import { ERROR_CODES, PAYMENT_AMOUNT_BDT } from '../config/constants.js';
 import { addMinutes, dhakaDateTimeToUtc } from '../config/timezone.js';
 import { env } from '../config/env.js';
+import { withOperationGuard } from './operationGuard.service.js';
 
 export async function getCampaignBySlug(slug: string): Promise<CampaignDoc> {
+  if (!/^[a-z\d][a-z\d-]{0,159}$/i.test(slug)) throw NotFound('Campaign not found');
   const campaign = await Campaign.findOne({ slug, isActive: true }).lean<CampaignDoc>();
   if (!campaign) throw NotFound('Campaign not found');
   return campaign;
@@ -14,6 +16,14 @@ export async function getCampaignById(id: string): Promise<CampaignDoc> {
   const campaign = await Campaign.findById(id).lean<CampaignDoc>();
   if (!campaign) throw NotFound('Campaign not found');
   return campaign;
+}
+
+export function withCampaignSchedule<T>(campaignId: string, run: (campaign: CampaignDoc) => Promise<T>): Promise<T> {
+  return withOperationGuard(`campaign:${campaignId}`, async () => {
+    const current = await getCampaignById(campaignId);
+    if (!current.isActive) throw NotFound('Campaign not found');
+    return run(current);
+  });
 }
 
 /**
@@ -84,6 +94,9 @@ export function computeSlotTime(campaign: CampaignDoc, date: string, slotNumber:
   const offsetMinutes = (slotNumber - 1) * campaign.slotDurationMinutes;
   const [startHour, startMinute] = campaign.dailyStartTime.split(':').map(Number);
   const totalMinutes = startHour * 60 + startMinute + offsetMinutes;
+  if (totalMinutes + campaign.slotDurationMinutes > 1440 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(campaign.dailyStartTime)) {
+    throw BadRequest('This slot extends beyond the configured campaign date');
+  }
   const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
   const mm = String(totalMinutes % 60).padStart(2, '0');
   const startTime = `${hh}:${mm}`;
@@ -98,7 +111,7 @@ export function computeSlotTime(campaign: CampaignDoc, date: string, slotNumber:
 }
 
 export function assertSlotNumberInRange(campaign: CampaignDoc, slotNumber: number): void {
-  if (slotNumber < 1 || slotNumber > campaign.maxSlotsPerDay) {
+  if (!Number.isInteger(slotNumber) || slotNumber < 1 || slotNumber > campaign.maxSlotsPerDay) {
     throw Conflict('That slot number does not exist for this campaign', ERROR_CODES.SLOT_OUT_OF_RANGE);
   }
 }

@@ -1,0 +1,644 @@
+/* Shared refinements in the standalone preview document. */
+:root {
+  --ink-soft: #4b6270;
+  --muted: var(--ink-soft);
+  --input-line: #788e99;
+  --brand-wash: #e6f5f1;
+  --text-small: 13px;
+  --interactive: 40px;
+  --sticky-offset: calc(var(--header) + 8px);
+}
+html {
+  scroll-padding-top: calc(var(--header) + 14px);
+  scroll-padding-bottom: 20px;
+}
+.portal [hidden],
+.pp-layer [hidden] {
+  display: none !important;
+}
+.portal main,
+.pp-layer {
+  overflow-wrap: anywhere;
+}
+.portal main small,
+.pp-layer small,
+.portal .sub {
+  font-size: var(--text-small);
+  line-height: 1.53;
+}
+:lang(bn-BD) :is(.portal, .pp-layer) :is(small, .status, .navItem, .action, .tabs button) {
+  line-height: 1.72;
+  letter-spacing: 0;
+}
+:is(.portal, .pp-layer)
+  :is(
+    .action,
+    .link,
+    .field,
+    .choice,
+    .task,
+    .line,
+    .detail,
+    .records td,
+    .navItem,
+    select,
+    textarea,
+    input
+  ) {
+  font-size: 14px;
+}
+:is(.portal, .pp-layer)
+  :is(input:not([type='checkbox'], [type='radio'], [type='file']), textarea, select, .find, .command) {
+  border-color: var(--input-line);
+  font-size: 14px;
+}
+:is(.portal, .pp-layer) input::placeholder {
+  color: #526873;
+}
+:is(.portal, .pp-layer) :is(input, select, textarea, button, a, summary):focus-visible,
+.upload:focus-within,
+.find:focus-within {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+.rail :is(button, a):focus-visible {
+  outline-color: #8aebd4;
+  outline-offset: -3px;
+}
+:is(.portal, .pp-layer) .records th {
+  font-size: 13px;
+  letter-spacing: 0.015em;
+}
+:is(.portal, .pp-layer) .status {
+  font-size: 12.75px;
+  white-space: normal;
+  line-height: 1.45;
+  max-width: 100%;
+}
+:is(.portal, .pp-layer) .action {
+  min-height: var(--interactive);
+  font-size: 14px;
+}
+.rail .navItem.current:not([aria-current]) {
+  background: transparent;
+  color: #a1efd9;
+  box-shadow: none;
+}
+.rail .navItem[aria-current='page'] {
+  background: var(--rail-active);
+  color: white;
+  box-shadow: inset 3px 0 #8ce6cf;
+}
+:where(.portal, .pp-layer) .between {
+  gap: 10px;
+}
+:is(.portal, .pp-layer) .link,
+summary {
+  min-height: 28px;
+  cursor: pointer;
+}
+:is(.portal, .pp-layer) .qty button {
+  min-width: 34px;
+  min-height: 34px;
+}
+.pp-layer.drawer {
+  top: var(--visible-top, 0);
+  height: var(--visible-height, 100dvh);
+  overscroll-behavior: contain;
+  scroll-padding: 18px;
+}
+.pp-layer:not(.drawer) {
+  top: calc(var(--visible-top, 0px) + var(--visible-height, 100dvh) / 2);
+  max-height: calc(var(--visible-height, 100dvh) - 24px);
+}
+button.metric {
+  text-align: left !important;
+  transition: background-color var(--speed);
+}
+.metric:hover {
+  background: #08796e0a;
+}
+.darkBand button.metric:hover {
+  background: #ffffff0f;
+}
+button.metric:focus-visible {
+  outline-offset: -3px !important;
+}
+.darkBand button.metric:focus-visible {
+  outline-color: #9df2de !important;
+}
+.comparison,
+.calendarTime {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--copy);
+  margin: 10px 0;
+}
+.comparison b {
+  font-size: 14px;
+}
+.comparison small {
+  text-align: end;
+}
+.trend .recharts-cartesian-axis-tick-value {
+  fill: var(--copy);
+  font-size: 12px;
+}
+.calendarTime {
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+}
+.calendarTime .row {
+  gap: 7px;
+}
+.elapsed,
+.released {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 6px;
+}
+.portal .released {
+  color: var(--critical);
+  text-align: left;
+}
+.calendar .now {
+  background: var(--brand-wash);
+  scroll-margin-top: 25px;
+}
+.calRow.now > span {
+  white-space: nowrap;
+}
+@media (min-width: 761px) {
+  .calRow.now > span {
+    flex-direction: column;
+    gap: 0;
+  }
+}
+.calRow.now > span small {
+  font-weight: 650;
+  color: var(--pressed);
+}
+.agendaRow {
+  width: 100%;
+  text-align: left !important;
+  min-height: 58px;
+  border-bottom: 1px solid var(--edge);
+}
+.agendaRow strong {
+  color: var(--pressed);
+}
+.agendaRow > span:nth-child(2) {
+  flex: 1;
+}
+.agendaRow .status {
+  flex-shrink: 0;
+  max-width: 40%;
+}
+.lotSummary,
+.duePanel,
+.rxSelection {
+  border-radius: 9px;
+  background: var(--brand-wash);
+  padding: 12px 14px;
+  color: var(--pressed);
+}
+.duePanel {
+  margin-bottom: 13px;
+}
+.lotSummary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0 16px;
+}
+.lotSummary strong,
+.duePanel strong {
+  font-size: 16px;
+}
+.portal .line.between,
+.pp-layer button.line,
+.portal .versionLog button {
+  width: 100%;
+}
+.portal .historyEntry {
+  border-bottom: 1px solid var(--rule);
+}
+.historyEntry summary {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 0;
+}
+.historyEntry summary .push {
+  margin-left: auto;
+  text-align: right;
+}
+.historyEntry[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+.historyEntry > div {
+  color: var(--copy);
+  padding: 0 12px 12px 30px;
+}
+.timelineDates {
+  margin: 14px 0;
+}
+.registrationBottom {
+  display: none;
+}
+.registration .field:has([aria-invalid='true']) small,
+.portal .hazard,
+.pp-layer .hazard {
+  color: var(--critical);
+}
+.registration .upload {
+  position: relative;
+}
+.registration .upload input[type='file'] {
+  display: block;
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.registration .split {
+  margin-bottom: 14px;
+}
+.registration .registrationTop {
+  justify-content: flex-end;
+}
+.rxGrid {
+  display: grid;
+  grid-template-columns: minmax(315px, 1fr) minmax(0, 1.85fr);
+  grid-template-rows: auto 1fr;
+  gap: var(--gap);
+  align-items: start;
+}
+.rxMain {
+  grid-row: 1/3;
+  grid-column: 2;
+}
+.rxMain .stack {
+  gap: 13px;
+}
+.rxFields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.rxFields .wide {
+  grid-column: 1/-1;
+}
+.rxFields .field:has(input[type='date']) {
+  grid-column: span 2;
+}
+.rxActions {
+  justify-content: flex-end;
+  padding-top: 14px;
+  border-top: 1px solid var(--edge);
+}
+.rxGrid .patientContext {
+  grid-column: 1;
+  grid-row: 1;
+}
+.rxGrid .versionLog {
+  grid-column: 1;
+}
+.clinicalBar,
+.posSummary {
+  background: white;
+  position: sticky;
+  top: var(--header);
+  z-index: 5;
+  box-shadow: 0 3px 9px #204f511a;
+  border: 1px solid #a4c8c4;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 13px;
+}
+.portal .clinicalBar {
+  display: none;
+}
+.posSummary {
+  margin-bottom: 12px;
+}
+.posSummary strong {
+  font-size: 19px;
+  color: var(--pressed);
+}
+#medicines {
+  max-height: 230px;
+  overflow: auto;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  scroll-padding: 6px;
+}
+.medicineOption {
+  width: 100%;
+  text-align: left !important;
+  padding: 10px 12px;
+  min-height: 44px;
+}
+.medicineOption + button {
+  border-top: 1px solid var(--rule);
+}
+.medicineOption small {
+  text-align: right;
+}
+.portal :is(.medicineOption, .choice):disabled {
+  opacity: 1;
+  background: #f8f9fa;
+  color: var(--copy);
+}
+.portal :is(.medicineOption, .choice):disabled small {
+  color: var(--danger);
+}
+.medicineOption:is(:hover:enabled, [aria-selected='true'], [data-active='true']) {
+  background: var(--brand-wash);
+}
+.medicineOption[data-active='true'],
+#medicines button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -3px;
+}
+.rxSelection {
+  flex-wrap: wrap;
+}
+.billItem .between + .between {
+  flex-wrap: wrap;
+}
+.pp-layer .panel:has(.billItem),
+.pp-layer .panel:has(#paymentInput) {
+  padding: 0;
+  box-shadow: none;
+  border: none;
+}
+.pp-layer .billItem select,
+.portal .billItem select {
+  min-height: 36px;
+}
+.sale .catalog .choice {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sale .catalog .choice .between {
+  margin-top: auto;
+  padding-top: 7px;
+  width: 100%;
+}
+.sale .catalog .choice small {
+  margin-bottom: 4px;
+}
+.portal .tabs,
+.portal .filterStrip,
+.pp-layer .tabs {
+  display: flex;
+  max-width: 100%;
+  width: fit-content;
+  flex-wrap: wrap;
+  gap: 4px;
+  overflow: visible;
+}
+.portal .tabs button,
+.pp-layer .tabs button,
+.portal .filterStrip button {
+  white-space: normal;
+  font-size: 13px;
+  min-height: 35px;
+}
+.portal :is(.records, .panel, .line) .dropTrigger {
+  min-width: 36px;
+  min-height: 36px;
+  display: inline-grid;
+  place-items: center;
+}
+@media (min-width: 1600px) {
+  :root {
+    --text-small: 14px;
+    --gap: 22px;
+    --inset: 24px;
+  }
+  .portal .trend {
+    height: 260px;
+  }
+  .portal .records td,
+  .portal .task,
+  .portal .detail,
+  .portal main .line,
+  .portal .choice {
+    font-size: 15px;
+  }
+  .portal .sale .catalog {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .portal .records td {
+    padding-block: 13px;
+  }
+}
+.rxSide {
+  display: grid;
+  gap: var(--gap);
+  position: sticky;
+  top: var(--sticky-offset);
+}
+.rxSide .versionLog {
+  max-height: 270px;
+  overflow: auto;
+}
+.detail > span:first-child {
+  min-width: min(35%, 9rem);
+  text-align: left;
+}
+.detail > strong {
+  overflow-wrap: anywhere;
+}
+.pp-layer .lotSummary strong {
+  font-size: 15px;
+}
+.portal .noticeToast {
+  pointer-events: none;
+}
+.portal main .action,
+.pp-layer .action {
+  line-height: 1.42;
+}
+@media (max-width: 960px) {
+  .rxSide {
+    display: contents;
+  }
+  .rxGrid .versionLog {
+    order: 3;
+  }
+}
+@media (max-height: 580px) {
+  .rxSide {
+    position: static;
+  }
+}
+@media (max-width: 1100px) {
+  :root {
+    --interactive: 44px;
+    --control: 44px;
+  }
+  .split.sale {
+    grid-template-columns: 1fr;
+  }
+  html:has(.posSummary) {
+    scroll-padding-top: calc(var(--header) + 100px);
+  }
+}
+@media (max-width: 960px) {
+  .rxGrid {
+    display: flex;
+    flex-direction: column;
+  }
+  .rxGrid > * {
+    width: 100%;
+  }
+  .portal .clinicalBar {
+    display: flex;
+    width: 100%;
+    min-height: 46px;
+    margin-bottom: 10px;
+  }
+  .clinicalBar b {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .clinicalBar .hazard {
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  html:has(.rxGrid) {
+    scroll-padding-top: calc(var(--header) + 66px);
+  }
+  .registrationTop.row {
+    display: none;
+  }
+  .registrationBottom.row {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 14px;
+  }
+}
+@media (max-width: 760px) {
+  .rxGrid .clinicalSummary,
+  .pp-layer .clinicalSummary {
+    gap: 6px;
+  }
+  .rxGrid .clinicalSummary .detail {
+    padding: 4px 0;
+  }
+  .rxGrid .patientContext .panel {
+    padding: 13px;
+  }
+  .rxGrid .patientContext .action {
+    display: none;
+  }
+  .rxGrid .footActions {
+    margin-top: 6px;
+  }
+  .portal .rxFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .portal .rxFields .field:has(input[type='date']) {
+    grid-column: auto;
+  }
+  .rxFields .wide {
+    grid-row: 3;
+  }
+  .rxFields small.wide {
+    grid-row: auto;
+  }
+  .rxActions .action:last-child {
+    flex: 1;
+  }
+  .pp-layer.drawer .formGrid:has(#paymentInput) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .portal .calendarTime .row {
+    font-size: 13px;
+  }
+  .portal main .filterStrip button {
+    padding: 7px;
+  }
+  .portal .tabs button,
+  .pp-layer .tabs button,
+  .portal .filterStrip button {
+    min-height: 40px;
+    padding: 7px 10px;
+  }
+  :is(.portal, .pp-layer) .qty button,
+  :is(.portal, .pp-layer) .iconBtn,
+  :is(.portal, .pp-layer) .line .dropTrigger {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .portal .topbar .iconBtn {
+    min-width: 34px;
+  }
+  .portal .topbar .tools {
+    gap: 3px;
+  }
+  .pp-layer .layerTitle h2 {
+    font-size: 18px;
+  }
+  .pp-layer .quantity {
+    gap: 6px;
+  }
+  .portal main .line.between {
+    flex-wrap: wrap;
+  }
+  .records .dropTrigger {
+    background: var(--subtle);
+  }
+  .records td:has(.dropTrigger) {
+    justify-content: flex-end;
+  }
+}
+@media (max-width: 540px) {
+  .portal .prescription .pageHead {
+    gap: 8px;
+  }
+  .rxMain .panelTitle {
+    flex-wrap: wrap;
+  }
+  .medicineOption {
+    gap: 4px;
+  }
+  .pp-layer .billItem small {
+    font-size: 13px;
+  }
+  .portal main .calendarTime {
+    gap: 4px;
+  }
+  .portal .timelineDates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+@media (max-height: 500px) {
+  .topbar,
+  .posSummary,
+  .portal .clinicalBar {
+    position: static;
+  }
+  html {
+    scroll-padding-top: 10px !important;
+  }
+}
+.shortViewport :is(.topbar, .posSummary, .clinicalBar) {
+  position: static;
+}
+.shortViewport {
+  scroll-padding-top: 10px !important;
+}

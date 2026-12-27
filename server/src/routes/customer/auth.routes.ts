@@ -4,6 +4,10 @@ import { loginLimiter } from '../../middlewares/rateLimiters.js';
 import { requireCustomerAuth } from '../../middlewares/requireCustomerAuth.js';
 
 const router = Router();
+router.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  next();
+});
 
 router.post('/register', loginLimiter, register);
 router.post('/login', loginLimiter, login);

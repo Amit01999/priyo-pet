@@ -17,6 +17,9 @@ process.env.CLOUDINARY_API_SECRET = 'test-secret';
 import { beforeAll, afterAll, afterEach } from 'vitest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
+import { StockMovement } from '../src/models/StockMovement.model.js';
+import { ProductImageAsset } from '../src/models/ProductImageAsset.model.js';
+import { OperationGuard } from '../src/models/OperationGuard.model.js';
 import {
   Admin,
   Campaign,
@@ -32,10 +35,10 @@ import {
   ShopSettings,
 } from '../src/models/index.js';
 
-let mongod: MongoMemoryServer;
+let mongod: MongoMemoryServer | undefined;
 
 beforeAll(async () => {
-  mongod = await MongoMemoryServer.create();
+  mongod = await MongoMemoryServer.create({ instance: { storageEngine: 'wiredTiger', launchTimeout: 30_000 } });
   await mongoose.connect(mongod.getUri());
   // See config/db.ts — index creation is async by default and must be awaited explicitly,
   // otherwise concurrency tests race against index creation instead of against each other.
@@ -51,6 +54,9 @@ beforeAll(async () => {
     Product.init(),
     Cart.init(),
     Order.init(),
+    StockMovement.init(),
+    ProductImageAsset.init(),
+    OperationGuard.init(),
     ShopSettings.init(),
   ]);
 }, 60000);
@@ -62,5 +68,5 @@ afterEach(async () => {
 
 afterAll(async () => {
   await mongoose.disconnect();
-  await mongod.stop();
+  await mongod?.stop();
 });

@@ -1,3 +1,4 @@
+import { useAppointmentLocale } from '../appointmentLocale';
 import { useFormContext } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
@@ -6,7 +7,6 @@ import { FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/for
 import { HEAR_ABOUT_OPTIONS } from '@/lib/validation/campaignFormSchema';
 import type { AppointmentFormValues } from '@/lib/validation/campaignFormSchema';
 import { fetchSlotsForDate } from '@/lib/api/publicCampaign.api';
-import { formatBengaliDayMonth, toBengaliDigits } from '@/lib/bengaliDate';
 import SlotGrid from '@/components/campaign/SlotGrid';
 import type { PublicCampaign } from '@/lib/api/types';
 
@@ -15,6 +15,7 @@ interface StepScheduleProps {
 }
 
 const StepSchedule = ({ campaign }: StepScheduleProps) => {
+  const { t, day, number, label, translateError } = useAppointmentLocale();
   const { control, watch, setValue, resetField } = useFormContext<AppointmentFormValues>();
   const selectedDate = watch('appointmentDate');
   const selectedSlot = watch('slotNumber');
@@ -31,14 +32,14 @@ const StepSchedule = ({ campaign }: StepScheduleProps) => {
 
   return (
     <div className="space-y-6">
-      <h3 className="font-serif-display text-xl md:text-2xl text-[#1a3d1a]">সময় নির্বাচন</h3>
+      <h3 className="font-serif-display text-xl md:text-2xl text-[#1a3d1a]">{t('Choose a time','সময় নির্বাচন')}</h3>
 
       <FormField
         control={control}
         name="appointmentDate"
         render={({ field }) => (
           <FormItem>
-            <FormLabel className="text-[#1a3d1a]/80">আপনি কোন দিনে আসতে চান? *</FormLabel>
+            <FormLabel className="text-[#1a3d1a]/80">{t('Which day would you like to visit? *','আপনি কোন দিনে আসতে চান? *')}</FormLabel>
             <RadioGroup
               onValueChange={(value) => {
                 field.onChange(value);
@@ -50,11 +51,11 @@ const StepSchedule = ({ campaign }: StepScheduleProps) => {
               {campaign.dates.map((date) => (
                 <label key={date} className={optionLabelCls}>
                   <RadioGroupItem value={date} className={radioCls} />
-                  <span>{formatBengaliDayMonth(date)}</span>
+                  <span>{day(date)}</span>
                 </label>
               ))}
             </RadioGroup>
-            <FormMessage />
+            <FormMessage translateError={translateError} />
           </FormItem>
         )}
       />
@@ -62,21 +63,21 @@ const StepSchedule = ({ campaign }: StepScheduleProps) => {
       {selectedDate && (
         <div>
           <div className="flex items-center justify-between mb-2">
-            <FormLabel className="text-[#1a3d1a]/80">একটি সময় স্লট নির্বাচন করুন *</FormLabel>
+            <FormLabel className="text-[#1a3d1a]/80">{t('Select a time slot *','একটি সময় স্লট নির্বাচন করুন *')}</FormLabel>
             {data && (
               <span className="text-sm text-[#1a3d1a] font-semibold bg-[#EFFDF0] rounded-full px-3 py-1">
-                {toBengaliDigits(data.remaining)} / {toBengaliDigits(data.total)} স্লট খালি
+                {number(data.remaining)} / {number(data.total)} {t("available","স্লট খালি")}
               </span>
             )}
           </div>
 
           {isLoading && (
             <div className="flex items-center gap-2 text-[#1a3d1a]/50 text-sm py-6 justify-center">
-              <Loader2 className="w-4 h-4 animate-spin" /> স্লট লোড হচ্ছে...
+              <Loader2 className="w-4 h-4 animate-spin" /> {t('Loading slots…','স্লট লোড হচ্ছে...')}
             </div>
           )}
           {isError && (
-            <p className="text-sm text-destructive py-2">স্লট লোড করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।</p>
+            <p className="text-sm text-destructive py-2">{t('Could not load the slots. Please try again.','স্লট লোড করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।')}</p>
           )}
           {data && (
             <SlotGrid
@@ -86,7 +87,7 @@ const StepSchedule = ({ campaign }: StepScheduleProps) => {
               onSelect={(slotNumber) => setValue('slotNumber', slotNumber, { shouldValidate: true })}
             />
           )}
-          <FormField control={control} name="slotNumber" render={() => <FormMessage className="mt-2" />} />
+          <FormField control={control} name="slotNumber" render={() => <FormMessage translateError={translateError} className="mt-2" />} />
         </div>
       )}
 
@@ -95,16 +96,16 @@ const StepSchedule = ({ campaign }: StepScheduleProps) => {
         name="hearAboutCampaign"
         render={({ field }) => (
           <FormItem>
-            <FormLabel className="text-[#1a3d1a]/80">এই ক্যাম্পেইনের খবর কোথা থেকে জেনেছেন? *</FormLabel>
+            <FormLabel className="text-[#1a3d1a]/80">{t('How did you hear about this campaign? *','এই ক্যাম্পেইনের খবর কোথা থেকে জেনেছেন? *')}</FormLabel>
             <RadioGroup onValueChange={field.onChange} value={field.value} className="grid sm:grid-cols-2 gap-2 pt-1">
               {HEAR_ABOUT_OPTIONS.map((option) => (
                 <label key={option.value} className={optionLabelCls}>
                   <RadioGroupItem value={option.value} className={radioCls} />
-                  <span>{option.label}</span>
+                  <span>{label(option)}</span>
                 </label>
               ))}
             </RadioGroup>
-            <FormMessage />
+            <FormMessage translateError={translateError} />
           </FormItem>
         )}
       />

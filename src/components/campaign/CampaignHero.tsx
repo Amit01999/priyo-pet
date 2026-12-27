@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { Calendar, MapPin, Clock, ArrowRight, Sparkles } from 'lucide-react';
 import { formatBengaliDateRange } from '@/lib/bengaliDate';
-import { IS_APPOINTMENT_BOOKING_OPEN } from '@/config/appointmentBooking';
+import { campaignBookingAvailable } from '@/config/appointmentBooking';
 import type { PublicCampaign } from '@/lib/api/types';
 import type { CampaignContent } from '@/content/campaigns/rabies-2026.content';
 
@@ -77,7 +77,7 @@ const CampaignHero = ({ campaign, content }: CampaignHeroProps) => {
             {content.hero.subtitle}
           </p>
           {/* Booking Deadline */}
-          {IS_APPOINTMENT_BOOKING_OPEN && (
+          {campaignBookingAvailable(campaign) && (
             <div className="animate-fade-up delay-750 mt-5 flex justify-center">
               <div className="inline-flex items-center gap-2 rounded-full border border-[#E86A10]/20 bg-[#FFF7F1] px-5 py-2.5 shadow-sm">
                 <Clock className="h-4 w-4 text-[#E86A10]" />
@@ -90,7 +90,7 @@ const CampaignHero = ({ campaign, content }: CampaignHeroProps) => {
               </div>
             </div>
           )}
-          {IS_APPOINTMENT_BOOKING_OPEN && (
+          {campaignBookingAvailable(campaign) && (
             <div className="animate-fade-up delay-800 mt-5">
               <Button
                 size="lg"

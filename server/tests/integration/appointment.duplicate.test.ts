@@ -41,7 +41,7 @@ describe('duplicate appointment prevention', () => {
 
     const first = createAppointmentSchema.parse(validAppointmentPayload({ ...payload, slotNumber: 1 }));
     const created = await createAppointment(campaign, first, { source: 'public' });
-    await updateAppointmentStatus(String(created._id), 'Cancelled');
+    await updateAppointmentStatus(String(campaign._id), String(created._id), 'Cancelled');
 
     const second = createAppointmentSchema.parse(validAppointmentPayload({ ...payload, slotNumber: 2 }));
     const appointment = await createAppointment(campaign, second, { source: 'public' });

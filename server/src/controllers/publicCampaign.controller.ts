@@ -10,6 +10,6 @@ export const getCampaign = asyncHandler(async (req: Request, res: Response) => {
 
 export const getSlots = asyncHandler(async (req: Request, res: Response) => {
   const { date } = slotsQuerySchema.parse(req.query);
-  const result = await getSlotsForDate(req.campaign!, date);
+  const result = await getSlotsForDate(req.campaign!, date, true);
   res.status(200).json({ success: true, data: result });
 });

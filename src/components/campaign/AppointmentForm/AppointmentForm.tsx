@@ -1,7 +1,9 @@
+import { useAppointmentLocale } from '../appointmentLocale';
 import { useState } from 'react';
 import { useForm, FormProvider } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { appointmentSubmissionMessage } from '@/lib/paymentMessages';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { CheckCircle2, ChevronLeft, ChevronRight, Loader2, Calendar, Mail } from 'lucide-react';
@@ -12,7 +14,6 @@ import {
 } from '@/lib/validation/campaignFormSchema';
 import { submitAppointment } from '@/lib/api/publicCampaign.api';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api/client';
-import { formatBengaliDayMonth, formatBengaliTime, toBengaliDigits } from '@/lib/bengaliDate';
 import type { PublicCampaign, SlotsForDateResult } from '@/lib/api/types';
 import type { CampaignContent } from '@/content/campaigns/rabies-2026.content';
 import StepGuardianInfo from './StepGuardianInfo';
@@ -27,19 +28,25 @@ interface AppointmentFormProps {
   content: CampaignContent;
 }
 
-const STEPS: { id: string; title: string; fields: (keyof AppointmentFormValues)[] }[] = [
-  { id: 'guardian', title: 'অভিভাবক', fields: ['guardianName', 'mobileNumber', 'alternateMobileNumber', 'email'] },
-  { id: 'pet', title: 'প্রাণী', fields: ['petName', 'animalType', 'breed', 'gender', 'age', 'weight', 'colorMarkings'] },
-  { id: 'health', title: 'স্বাস্থ্য', fields: ['previousVaccinationInfo', 'currentHealthStatus'] },
-  { id: 'schedule', title: 'সময়', fields: ['appointmentDate', 'slotNumber', 'hearAboutCampaign'] },
-  { id: 'review', title: 'সম্মতি', fields: ['consentAcknowledged'] },
-  { id: 'payment', title: 'পেমেন্ট', fields: ['paymentReference', 'paymentConfirmedByUser'] },
+const STEPS: { id: string; title: string; english: string; fields: (keyof AppointmentFormValues)[] }[] = [
+  { id: 'guardian', english: 'Guardian', title: 'অভিভাবক', fields: ['guardianName', 'mobileNumber', 'alternateMobileNumber', 'email'] },
+  { id: 'pet', english: 'Pet', title: 'প্রাণী', fields: ['petName', 'animalType', 'breed', 'gender', 'age', 'weight', 'colorMarkings'] },
+  { id: 'health', english: 'Health', title: 'স্বাস্থ্য', fields: ['previousVaccinationInfo', 'currentHealthStatus'] },
+  { id: 'schedule', english: 'Time', title: 'সময়', fields: ['appointmentDate', 'slotNumber', 'hearAboutCampaign'] },
+  { id: 'review', english: 'Consent', title: 'সম্মতি', fields: ['consentAcknowledged'] },
+  { id: 'payment', english: 'Payment', title: 'পেমেন্ট', fields: ['paymentReference', 'paymentConfirmedByUser'] },
 ];
 
 const AppointmentForm = ({ campaign, content }: AppointmentFormProps) => {
+  const { locale, t, day, time, number } = useAppointmentLocale();
   const [stepIndex, setStepIndex] = useState(0);
   const [successData, setSuccessData] = useState<{ date: string; time: string; slotNumber: number } | null>(null);
   const queryClient = useQueryClient();
+  const submitted={
+    title:t('Appointment request submitted',appointmentSubmissionMessage.title),
+    body:t('Your appointment is pending payment verification. Your requested time is shown below.',appointmentSubmissionMessage.body),
+    detail:t('The ticket becomes available after payment verification and confirmation. Contact the clinic for your ticket.',appointmentSubmissionMessage.detail),
+  };
 
   const form = useForm<AppointmentFormValues>({
     resolver: zodResolver(appointmentFormSchema),
@@ -79,14 +86,14 @@ const AppointmentForm = ({ campaign, content }: AppointmentFormProps) => {
     },
     onSuccess: (data) => {
       setSuccessData({ date: data.appointmentDate, time: data.appointmentTime, slotNumber: data.slotNumber });
-      toast.success('আপনার অ্যাপয়েন্টমেন্ট সফলভাবে জমা হয়েছে!');
+      toast.success(submitted.title);
     },
     onError: (error) => {
       const errorCode = getApiErrorCode(error);
-      const message = getApiErrorMessage(error, 'অ্যাপয়েন্টমেন্ট জমা দিতে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+      const message = t('Could not submit the request. Please try again.',getApiErrorMessage(error, 'অ্যাপয়েন্টমেন্ট জমা দিতে সমস্যা হয়েছে। আবার চেষ্টা করুন।'));
 
       if (errorCode === 'SLOT_TAKEN' || errorCode === 'SLOT_BLOCKED' || errorCode === 'SLOT_TIME_PASSED') {
-        toast.error(message);
+        toast.error(t('That slot is no longer available. Choose another time.',message));
         form.resetField('slotNumber', { defaultValue: undefined });
         queryClient.invalidateQueries({ queryKey: ['public-slots', campaign.slug, selectedDate] });
         setStepIndex(3);
@@ -109,7 +116,10 @@ const AppointmentForm = ({ campaign, content }: AppointmentFormProps) => {
     setStepIndex((i) => Math.max(i - 1, 0));
   };
 
-  const onSubmit = form.handleSubmit(() => mutation.mutate());
+  const hasPaymentDestination = Boolean(campaign.paymentInfo?.bkashNumber?.trim());
+  const onSubmit = form.handleSubmit(() => {
+    if (hasPaymentDestination && !mutation.isPending) mutation.mutate();
+  });
 
   if (successData) {
     return (
@@ -118,23 +128,21 @@ const AppointmentForm = ({ campaign, content }: AppointmentFormProps) => {
           <CheckCircle2 className="w-9 h-9 text-[#1a3d1a]" />
         </div>
         <h3 className="font-serif-display text-2xl md:text-3xl text-[#1a3d1a] mb-3">
-          অ্যাপয়েন্টমেন্ট নিশ্চিত হয়েছে!
+          {submitted.title}
         </h3>
         <p className="text-[#1a3d1a]/60 mb-7 leading-relaxed">
-          আপনার অ্যাপয়েন্টমেন্ট অনুরোধ গ্রহণ করা হয়েছে। নিচের সময়ে ভেন্যুতে উপস্থিত হন।
+          {submitted.body}
         </p>
         <div className="inline-flex items-center gap-2 bg-[#1a3d1a] text-white rounded-full px-6 py-3 font-semibold shadow-md">
           <Calendar className="w-4 h-4" />
-          {formatBengaliDayMonth(successData.date)}, {formatBengaliTime(successData.time)} (স্লট #
-          {toBengaliDigits(successData.slotNumber)})
+          {day(successData.date)}, {time(successData.time)} ({t("Slot","স্লট")} #
+          {number(successData.slotNumber)})
         </div>
 
         <div className="mt-7 flex items-start gap-3 bg-[#F7FFF8] border border-[#1a3d1a]/[0.08] rounded-[16px] p-4 text-left">
           <Mail className="w-5 h-5 text-[#E86A10] flex-shrink-0 mt-0.5" />
           <p className="text-sm text-[#1a3d1a]/70 leading-relaxed">
-            আপনার ইমেইলে একটি নিশ্চিতকরণ বার্তা পাঠানো হয়েছে, অনুগ্রহ করে ইমেইল চেক করুন। পেমেন্ট যাচাই হওয়ার পর
-            (সাধারণত ২৪ ঘণ্টার মধ্যে) আরেকটি ইমেইলে আপনার অ্যাপয়েন্টমেন্ট টিকিট (PDF) পাঠানো হবে — সেটি ডাউনলোড
-            করে সাথে নিয়ে আসুন।
+            {submitted.detail}
           </p>
         </div>
       </div>
@@ -156,14 +164,14 @@ const AppointmentForm = ({ campaign, content }: AppointmentFormProps) => {
                     : 'bg-[#EFFDF0] text-[#1a3d1a]/40'
               }`}
             >
-              {index < stepIndex ? <CheckCircle2 className="w-4 h-4" /> : toBengaliDigits(index + 1)}
+              {index < stepIndex ? <CheckCircle2 className="w-4 h-4" /> : number(index + 1)}
             </div>
             <span
-              className={`hidden md:inline text-xs ml-2 mr-2 whitespace-nowrap font-medium ${
+              className={`hidden lg:inline text-xs ml-2 mr-2 whitespace-nowrap font-medium ${
                 index <= stepIndex ? 'text-[#1a3d1a]' : 'text-[#1a3d1a]/40'
               }`}
             >
-              {step.title}
+              {t(step.english,step.title)}
             </span>
             {index < STEPS.length - 1 && (
               <div
@@ -193,7 +201,7 @@ const AppointmentForm = ({ campaign, content }: AppointmentFormProps) => {
               disabled={stepIndex === 0 || mutation.isPending}
               className="rounded-full border-[#1a3d1a]/20 text-[#1a3d1a] hover:bg-[#1a3d1a]/5 hover:text-[#1a3d1a] px-5 transition-all duration-300"
             >
-              <ChevronLeft className="w-4 h-4 mr-1" /> পূর্ববর্তী
+              <ChevronLeft className="w-4 h-4 mr-1" /> {t('Previous','পূর্ববর্তী')}
             </Button>
 
             {stepIndex < STEPS.length - 1 ? (
@@ -202,20 +210,20 @@ const AppointmentForm = ({ campaign, content }: AppointmentFormProps) => {
                 onClick={goNext}
                 className="bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full px-6 shadow-md transition-all duration-300 hover:scale-105 hover:shadow-lg"
               >
-                পরবর্তী <ChevronRight className="w-4 h-4 ml-1" />
+                {t('Next','পরবর্তী')} <ChevronRight className="w-4 h-4 ml-1" />
               </Button>
             ) : (
               <Button
                 type="submit"
-                disabled={mutation.isPending}
+                disabled={mutation.isPending || !hasPaymentDestination}
                 className="bg-[#E86A10] hover:bg-[#d45e0d] text-white rounded-full px-7 shadow-lg transition-all duration-300 hover:scale-105 hover:shadow-xl"
               >
                 {mutation.isPending ? (
                   <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" /> জমা হচ্ছে...
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" /> {t('Submitting…','জমা হচ্ছে...')}
                   </>
                 ) : (
-                  'অ্যাপয়েন্টমেন্ট নিশ্চিত করুন'
+                  t('Submit appointment request','অ্যাপয়েন্টমেন্টের অনুরোধ জমা দিন')
                 )}
               </Button>
             )}

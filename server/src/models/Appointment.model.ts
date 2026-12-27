@@ -97,10 +97,12 @@ appointmentSchema.index(
 appointmentSchema.index({ campaignId: 1, appointmentDate: 1 });
 appointmentSchema.index({ campaignId: 1, bookingStatus: 1 });
 appointmentSchema.index({ campaignId: 1, paymentStatus: 1 });
+appointmentSchema.index({ paymentReference: 1 }, { collation: { locale: 'en', strength: 2 } });
 appointmentSchema.index({ guardianName: 'text', petName: 'text', mobileNumber: 'text' });
 
 export interface AppointmentDoc {
   _id: Types.ObjectId;
+  __v?: number;
   campaignId: Types.ObjectId;
   guardianName: string;
   mobileNumber: string;

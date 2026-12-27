@@ -5,6 +5,13 @@ import { Badge } from '@/components/ui/badge';
 import * as shopApi from '@/lib/api/shop.api';
 import { PAYMENT_STATUS_BADGE_CLASSES, ORDER_STATUS_BADGE_CLASSES } from '@/lib/orderStatusBadges';
 import type { OrderStatus } from '@/lib/api/types';
+import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
+import { postgresWorkspace } from '@/lib/api/publicClient';
+import { customerApi } from '@/lib/api/customerClient';
+import WebOrderReturns from '@/components/shop/WebOrderReturns';
+import { Locale } from '@/workspace/ui';
+import { formatBdt,formatDhakaDateTime } from '@/lib/commercialFormat';
+import { accountState,useAccountLocale } from './AccountLocale';
 
 const SectionCard = ({
   icon: Icon,
@@ -27,14 +34,16 @@ const SectionCard = ({
 );
 
 const AccountOrderDetail = () => {
+  const { privateKey } = useCustomerAuth();
+  const {locale,t}=useAccountLocale();
   const { id = '' } = useParams<{ id: string }>();
   const { data: order, isLoading } = useQuery({
-    queryKey: ['my-order', id],
+    queryKey: privateKey('my-order', id),
     queryFn: () => shopApi.getMyOrder(id),
     enabled: Boolean(id),
   });
 
-  if (isLoading || !order) {
+  if (isLoading) {
     return (
       <div className="flex items-center justify-center py-24">
         <Loader2 className="w-8 h-8 animate-spin text-[#1a3d1a]" />
@@ -42,22 +51,24 @@ const AccountOrderDetail = () => {
     );
   }
 
+  if (!order) return <p role="alert" className="py-10 text-center">{t('Could not load the order.','অর্ডারের তথ্য লোড করা যায়নি।')}</p>;
+
   return (
     <div className="space-y-6 max-w-3xl">
       <Link
         to="/account/orders"
         className="inline-flex items-center gap-1.5 text-sm text-[#1a3d1a]/60 hover:text-[#1a3d1a] transition-colors"
       >
-        <ChevronLeft className="w-4 h-4" /> আমার অর্ডারে ফিরে যান
+        <ChevronLeft className="w-4 h-4" /> {t('Back to my orders','আমার অর্ডারে ফিরে যান')}
       </Link>
 
       <div className="flex items-center gap-3 flex-wrap">
         <h1 className="font-serif-display text-2xl text-[#1a3d1a]">{order.orderNumber}</h1>
-        <Badge className={PAYMENT_STATUS_BADGE_CLASSES[order.paymentStatus]}>{order.paymentStatus}</Badge>
-        <Badge className={ORDER_STATUS_BADGE_CLASSES[order.orderStatus]}>{order.orderStatus}</Badge>
+        <Badge className={PAYMENT_STATUS_BADGE_CLASSES[order.paymentStatus]}>{accountState(order.paymentStatus,locale)}</Badge>
+        <Badge className={ORDER_STATUS_BADGE_CLASSES[order.orderStatus]}>{accountState(order.orderStatus,locale)}</Badge>
       </div>
 
-      <SectionCard icon={Package} title="পণ্যসমূহ">
+      <SectionCard icon={Package} title={t('Items','পণ্যসমূহ')}>
         <div className="space-y-3">
           {order.items.map((item, i) => (
             <div key={i} className="flex items-center gap-4">
@@ -69,50 +80,53 @@ const AccountOrderDetail = () => {
               <div className="flex-1">
                 <p className="text-[#1a3d1a] font-medium">{item.name}</p>
                 <p className="text-xs text-[#1a3d1a]/50">
-                  {item.quantity} × ৳{item.unitPriceDiscounted}
+                  {item.quantity.toLocaleString(locale)} × {formatBdt(item.unitPriceDiscounted,locale)}
                 </p>
               </div>
-              <div className="font-semibold text-[#1a3d1a]">৳{item.lineTotal}</div>
+              <div className="font-semibold text-[#1a3d1a]">{formatBdt(item.lineTotal,locale)}</div>
             </div>
           ))}
         </div>
         <div className="border-t border-[#1a3d1a]/[0.08] mt-4 pt-4 space-y-1.5 text-sm">
           <div className="flex justify-between text-[#1a3d1a]/70">
-            <span>সাবটোটাল</span>
-            <span>৳{order.subtotal}</span>
+            <span>{t('Subtotal','সাবটোটাল')}</span>
+            <span>{formatBdt(order.subtotal,locale)}</span>
           </div>
           <div className="flex justify-between text-[#1a3d1a]/70">
-            <span>ডেলিভারি চার্জ</span>
-            <span>৳{order.deliveryCharge}</span>
+            <span>{t('Delivery charge','ডেলিভারি চার্জ')}</span>
+            <span>{formatBdt(order.deliveryCharge,locale)}</span>
           </div>
           <div className="flex justify-between font-serif-display text-lg text-[#1a3d1a] pt-1">
-            <span>মোট</span>
-            <span>৳{order.total}</span>
+            <span>{t('Total','মোট')}</span>
+            <span>{formatBdt(order.total,locale)}</span>
           </div>
         </div>
       </SectionCard>
 
-      <SectionCard icon={Truck} title="শিপিং তথ্য">
+      {postgresWorkspace&&['Delivered','Cancelled'].includes(order.orderStatus)&&
+        <Locale.Provider value={locale}><WebOrderReturns key={id} path={'/customer/orders/'+id+'/returns'} client={customerApi}
+          cacheKey={privateKey('my-order-returns',id)}/></Locale.Provider>}
+      <SectionCard icon={Truck} title={t('Delivery details','শিপিং তথ্য')}>
         <div className="space-y-1.5 text-sm text-[#1a3d1a]/80">
           <p>{order.shippingName}</p>
           <p>{order.shippingPhone}</p>
           <p>
             {order.shippingAddress}, {order.shippingDistrict}
           </p>
-          {order.notes && <p className="text-[#1a3d1a]/50">নোট: {order.notes}</p>}
+          {order.notes && <p className="text-[#1a3d1a]/60">{t('Notes','নোট')} {order.notes}</p>}
         </div>
       </SectionCard>
 
-      <SectionCard icon={Wallet} title="পেমেন্ট তথ্য">
+      <SectionCard icon={Wallet} title={t('Payment details','পেমেন্ট তথ্য')}>
         <div className="space-y-1.5 text-sm text-[#1a3d1a]/80">
-          <p>রেফারেন্স নম্বর: {order.paymentReference}</p>
+          <p>{t('Payment reference','রেফারেন্স নম্বর')} {order.paymentReference}</p>
           {order.paymentRejectionReason && (
-            <p className="text-destructive">প্রত্যাখ্যানের কারণ: {order.paymentRejectionReason}</p>
+            <p className="text-destructive">{t('Rejection reason','প্রত্যাখ্যানের কারণ')} {order.paymentRejectionReason}</p>
           )}
         </div>
       </SectionCard>
 
-      <SectionCard icon={History} title="স্ট্যাটাস টাইমলাইন">
+      <SectionCard icon={History} title={t('Order history','অর্ডারের ইতিহাস')}>
         <div className="space-y-0">
           {order.statusHistory.map((entry, i) => (
             <div key={i} className="flex gap-3 text-sm">
@@ -127,8 +141,8 @@ const AccountOrderDetail = () => {
                 {i < order.statusHistory.length - 1 && <span className="w-px flex-1 bg-[#1a3d1a]/10 my-1" />}
               </div>
               <div className="pb-4">
-                <span className="text-[#1a3d1a] font-medium">{entry.status}</span>
-                <span className="text-[#1a3d1a]/45 ml-2">{new Date(entry.at).toLocaleString()}</span>
+                <span className="text-[#1a3d1a] font-medium">{accountState(entry.status,locale)}</span>
+                <span className="text-[#1a3d1a]/60 ml-2">{formatDhakaDateTime(entry.at,locale)}</span>
               </div>
             </div>
           ))}

@@ -1,5 +1,6 @@
 import { api, type ApiSuccess } from './client';
-import type { Category, Product, Order, OrderStatus, PageResult, ShopSettings, ShopDashboardStats, CustomerUser } from './types';
+import type { Category, Product, Order, OrderStatus, PageResult, ShopSettings, ShopDashboardStats } from './types';
+import type { AdminCustomer, CustomerOrderSummary } from '../../../server/src/domain/adminCustomer';
 
 // --- Products ---
 
@@ -8,6 +9,7 @@ export interface AdminListProductsParams {
   limit?: number;
   search?: string;
   categoryId?: string;
+  sort?: 'newest' | 'oldest' | 'name';
 }
 
 export async function listProductsAdmin(params: AdminListProductsParams = {}): Promise<PageResult<Product>> {
@@ -31,7 +33,9 @@ export interface ProductFormInput {
   priceRegular?: number;
   priceDiscounted?: number;
   stock?: number;
-  variants: { label: string; priceRegular: number; priceDiscounted: number; stock: number }[];
+  inventoryRevision?: number;
+  catalogRevision?: number;
+  variants: { _id?: string; label: string; priceRegular: number; priceDiscounted: number; stock?: number; isEnabled?: boolean }[];
   isEnabled: boolean;
 }
 
@@ -106,15 +110,23 @@ export interface AdminListOrdersParams {
   search?: string;
   orderStatus?: OrderStatus;
   paymentStatus?: string;
+  inventory?: 'Checkout recovery' | 'Restoration pending' | 'Restoration unresolved' | 'Restoration completed';
 }
 
-export async function listOrdersAdmin(params: AdminListOrdersParams = {}): Promise<PageResult<Order>> {
-  const res = await api.get<ApiSuccess<PageResult<Order>>>('/admin/shop/orders', { params });
+export type CheckoutReviewRow = { _id: string; createdAt: string | null; kind: 'checkout-reconciliation'; checkoutState: 'Held'; requiresReview: true };
+
+export async function listOrdersAdmin(params: AdminListOrdersParams = {}): Promise<PageResult<Order | CheckoutReviewRow>> {
+  const res = await api.get<ApiSuccess<PageResult<Order | CheckoutReviewRow>>>('/admin/shop/orders', { params });
   return res.data.data;
 }
 
 export async function getOrderAdmin(id: string): Promise<Order> {
   const res = await api.get<ApiSuccess<Order>>(`/admin/shop/orders/${id}`);
+  return res.data.data;
+}
+
+export async function recoverCheckout(id: string): Promise<Order> {
+  const res = await api.post<ApiSuccess<Order>>(`/admin/shop/orders/${id}/recover-checkout`);
   return res.data.data;
 }
 
@@ -141,20 +153,22 @@ export async function fetchOrderInvoicePdf(id: string): Promise<Blob> {
 // --- Customers ---
 
 export async function listCustomersAdmin(params: { page?: number; limit?: number; search?: string } = {}): Promise<
-  PageResult<CustomerUser>
+  PageResult<AdminCustomer>
 > {
-  const res = await api.get<ApiSuccess<PageResult<CustomerUser>>>('/admin/shop/customers', { params });
+  const res = await api.get<ApiSuccess<PageResult<AdminCustomer>>>('/admin/shop/customers', { params });
   return res.data.data;
 }
 
 export interface CustomerProfileWithStats {
-  customer: CustomerUser;
-  stats: { totalOrders: number; totalSpent: number };
+  customer: AdminCustomer;
+  stats: CustomerOrderSummary;
   recentOrders: Order[];
+  orderPage: number;
+  orderPages: number;
 }
 
-export async function getCustomerAdmin(id: string): Promise<CustomerProfileWithStats> {
-  const res = await api.get<ApiSuccess<CustomerProfileWithStats>>(`/admin/shop/customers/${id}`);
+export async function getCustomerAdmin(id: string, page = 1): Promise<CustomerProfileWithStats> {
+  const res = await api.get<ApiSuccess<CustomerProfileWithStats>>(`/admin/shop/customers/${id}`, { params: { page } });
   return res.data.data;
 }
 

@@ -1,4 +1,7 @@
 import mongoose from 'mongoose';
+import { StockMovement } from '../models/StockMovement.model.js';
+import { OperationGuard } from '../models/OperationGuard.model.js';
+import { ProductImageAsset } from '../models/ProductImageAsset.model.js';
 import { env } from './env.js';
 import { logger } from '../utils/logger.js';
 import {
@@ -38,6 +41,9 @@ export async function connectDB(): Promise<void> {
     Product.init(),
     Cart.init(),
     Order.init(),
+    StockMovement.init(),
+    OperationGuard.init(),
+    ProductImageAsset.init(),
     ShopSettings.init(),
   ]);
   logger.info('MongoDB indexes ready');

@@ -5,7 +5,7 @@
  */
 export function escapeForSpreadsheet(value: unknown): string {
   const str = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@]/.test(str)) return `'${str}`;
+  if (/^\s*[=+\-@＝＋－＠]|^[\t\r\n]/u.test(str)) return `'${str}`;
   return str;
 }
 

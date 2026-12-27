@@ -74,7 +74,7 @@ export async function fetchTicketPdf(slug: string, id: string): Promise<Blob> {
 export async function exportAppointmentsUrl(
   slug: string,
   format: 'csv' | 'xlsx',
-  filters: { status?: BookingStatus; date?: string } = {}
+  filters: Omit<ListAppointmentsParams, 'page' | 'limit'> = {}
 ): Promise<Blob> {
   const res = await api.get(`/admin/campaigns/${slug}/appointments/export`, {
     params: { format, ...filters },

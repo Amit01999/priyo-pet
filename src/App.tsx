@@ -12,6 +12,10 @@ import { AdminAuthProvider } from "./contexts/AdminAuthContext";
 import { CustomerAuthProvider } from "./contexts/CustomerAuthContext";
 import RequireAdminAuth from "./components/auth/RequireAdminAuth";
 import RequireCustomerAuth from "./components/auth/RequireCustomerAuth";
+import { adminSession } from "./lib/api/client";
+import { customerSession } from "./lib/api/customerClient";
+import { bindPrivateCache } from "./lib/privateQueries";
+import { postgresWorkspace } from "./lib/api/publicClient";
 
 const CampaignLanding = lazy(() => import("./pages/CampaignLanding"));
 const AdminLogin = lazy(() => import("./pages/admin/AdminLogin"));
@@ -25,6 +29,7 @@ const AdminShopOrders = lazy(() => import("./pages/admin/AdminShopOrders"));
 const AdminCustomers = lazy(() => import("./pages/admin/AdminCustomers"));
 const AdminShopSettings = lazy(() => import("./pages/admin/AdminShopSettings"));
 const AdminShopDashboard = lazy(() => import("./pages/admin/AdminShopDashboard"));
+const StaffWorkspace = postgresWorkspace ? lazy(() => import("./workspace/StaffWorkspace")) : null;
 
 const Shop = lazy(() => import("./pages/shop/Shop"));
 const ProductDetail = lazy(() => import("./pages/shop/ProductDetail"));
@@ -42,6 +47,8 @@ const AccountOrderDetail = lazy(() => import("./pages/account/AccountOrderDetail
 const AccountProfile = lazy(() => import("./pages/account/AccountProfile"));
 
 const queryClient = new QueryClient();
+bindPrivateCache(queryClient, 'admin', adminSession);
+bindPrivateCache(queryClient, 'customer', customerSession);
 
 const PageLoader = () => (
   <div className="flex min-h-screen items-center justify-center">
@@ -90,8 +97,9 @@ const App = () => (
                 <Route path="/admin" element={<AdminAuthProvider><Outlet /></AdminAuthProvider>}>
                   <Route path="login" element={<AdminLogin />} />
                   <Route element={<RequireAdminAuth />}>
+                    {StaffWorkspace && <Route path="workspace" element={<StaffWorkspace />} />}
                     <Route element={<AdminLayout />}>
-                      <Route index element={<Navigate to="shop-dashboard" replace />} />
+                      <Route index element={<Navigate to={postgresWorkspace ? "workspace" : "shop-dashboard"} replace />} />
                       <Route path="dashboard" element={<AdminDashboard />} />
                       <Route path="appointments" element={<AdminAppointments />} />
                       <Route path="slots" element={<AdminSlots />} />

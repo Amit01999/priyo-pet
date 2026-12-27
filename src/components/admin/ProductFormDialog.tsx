@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useText, useLocale } from '@/workspace/ui';
+import { useEffect, useRef, useState } from 'react';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -22,6 +23,9 @@ import * as adminShopApi from '@/lib/api/adminShop.api';
 import { getApiErrorMessage } from '@/lib/api/client';
 import type { Category, Product } from '@/lib/api/types';
 import ProductImageUpload, { type ProductImageValue } from './ProductImageUpload';
+import { useAdminAuth } from '@/contexts/AdminAuthContext';
+import { productInventoryEdit } from '@/lib/productInventoryEdit';
+import { refreshCatalog } from '@/lib/shopQueries';
 
 const productImageSchema = z.object({
   url: z.string().trim().min(1),
@@ -29,10 +33,12 @@ const productImageSchema = z.object({
 });
 
 const variantSchema = z.object({
+  _id: z.string().optional(),
   label: z.string().trim().min(1, 'Variant label is required'),
   priceRegular: z.coerce.number().min(0),
   priceDiscounted: z.coerce.number().min(0),
   stock: z.coerce.number().int().min(0),
+  isEnabled: z.boolean().optional(),
 });
 
 const productFormSchema = z
@@ -68,8 +74,20 @@ interface ProductFormDialogProps {
 const fieldInputClass = 'h-10 rounded-xl border-[#1a3d1a]/15';
 
 const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductFormDialogProps) => {
+  const t = useText(), locale = useLocale();
+  const saved = useRef(false);
+  const [uploading, setUploading] = useState(false);
+  const { privateKey } = useAdminAuth();
   const queryClient = useQueryClient();
 
+  const translateError = (name:string,message:string) => {
+    if(locale==='en-BD') return message;
+    if(name==='name') return 'পণ্যের নাম লিখুন।';
+    if(name.endsWith('.label')) return 'ধরনের নাম লিখুন।';
+    if(name==='variants') return 'অন্তত একটি ধরন যোগ করুন।';
+    if(name.endsWith('stock')) return 'মজুতের পরিমাণ শূন্য বা তার বেশি পূর্ণসংখ্যায় লিখুন।';
+    return 'সঠিক মূল্য বা তথ্য দিন।';
+  };
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productFormSchema),
     defaultValues: {
@@ -90,20 +108,25 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
 
   useEffect(() => {
     if (open) {
+      saved.current = false;
+      setUploading(false);
       form.reset({
         name: product?.name ?? '',
         description: product?.description ?? '',
         categoryId: product?.categoryId,
-        images: product?.images.map((url, i) => ({ url, publicId: product.imagePublicIds?.[i] ?? '' })) ?? [],
+        images: (product?.imageAssets ?? product?.images.map(url => ({ url, publicId: '' })) ?? [])
+          .map(asset => ({ url: asset.url, publicId: asset.publicId ?? '' })),
         hasVariants: product?.hasVariants ?? false,
         priceRegular: product?.priceRegular,
         priceDiscounted: product?.priceDiscounted,
         stock: product?.stock ?? 0,
         variants: product?.variants.map((v) => ({
+          _id: v._id,
           label: v.label,
           priceRegular: v.priceRegular,
           priceDiscounted: v.priceDiscounted,
           stock: v.stock,
+          isEnabled: v.isEnabled ?? true,
         })) ?? [],
         isEnabled: product?.isEnabled ?? true,
       });
@@ -114,42 +137,45 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
   const hasVariants = form.watch('hasVariants');
 
   const mutation = useMutation({
+    mutationKey: privateKey('ProductFormDialog'),
     mutationFn: (values: ProductFormValues) => {
       const payload = {
         name: values.name,
         description: values.description,
         categoryId: values.categoryId,
         images: values.images.map((img) => img.url),
-        imagePublicIds: values.images.map((img) => img.publicId).filter(Boolean),
         hasVariants: values.hasVariants,
         priceRegular: values.priceRegular,
         priceDiscounted: values.priceDiscounted,
         stock: values.stock,
-        variants: values.variants.map((v) => ({
-          label: v.label,
-          priceRegular: v.priceRegular,
-          priceDiscounted: v.priceDiscounted,
-          stock: v.stock,
+        variants: values.variants.map(variant => ({
+          _id: variant._id, label: variant.label, priceRegular: variant.priceRegular,
+          priceDiscounted: variant.priceDiscounted, stock: variant.stock, isEnabled: variant.isEnabled,
         })),
         isEnabled: values.isEnabled,
       };
-      return product ? adminShopApi.updateProduct(product._id, payload) : adminShopApi.createProduct(payload);
+      return product ? adminShopApi.updateProduct(product._id, productInventoryEdit(product, payload)) : adminShopApi.createProduct(payload);
     },
     onSuccess: () => {
-      toast.success(product ? 'Product updated' : 'Product created');
-      queryClient.invalidateQueries({ queryKey: ['admin-shop-products'] });
+      saved.current = true;
+      toast.success(product ? t('Product updated','পণ্য হালনাগাদ হয়েছে') : t('Product created','পণ্য তৈরি হয়েছে'));
+      queryClient.invalidateQueries({ queryKey: privateKey('admin-shop-products') });
+      queryClient.invalidateQueries({ queryKey: privateKey('admin-shop-dashboard-stats') });
+      refreshCatalog(queryClient);
       onOpenChange(false);
     },
-    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not save product')),
+    onError: (err) => toast.error(getApiErrorMessage(err, t('Could not save product','পণ্য সংরক্ষণ করা যায়নি'))),
   });
 
-  const onSubmit = form.handleSubmit((values) => mutation.mutate(values));
+  const onSubmit = form.handleSubmit(values => {
+    if (!uploading && !mutation.isPending) mutation.mutate(values);
+  });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next => { if (!mutation.isPending) onOpenChange(next); }}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto rounded-[24px] border-[#1a3d1a]/[0.06]">
         <DialogHeader>
-          <DialogTitle className="font-poppins text-[#1a3d1a]">{product ? 'Edit Product' : 'Add Product'}</DialogTitle>
+          <DialogTitle className="font-poppins text-[#1a3d1a]">{product ? t('Edit Product','পণ্য সম্পাদনা') : t('Add Product','পণ্য যোগ করুন')}</DialogTitle>
         </DialogHeader>
 
         <Form {...form}>
@@ -159,11 +185,11 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
               name="name"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-[#1a3d1a]/70">Product Name</FormLabel>
+                  <FormLabel className="text-[#1a3d1a]/70">{t('Product Name','পণ্যের নাম')}</FormLabel>
                   <FormControl>
                     <Input className={fieldInputClass} {...field} />
                   </FormControl>
-                  <FormMessage />
+                  <FormMessage translateError={translateError} />
                 </FormItem>
               )}
             />
@@ -172,11 +198,11 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
               name="description"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-[#1a3d1a]/70">Description</FormLabel>
+                  <FormLabel className="text-[#1a3d1a]/70">{t('Description','বিবরণ')}</FormLabel>
                   <FormControl>
                     <Textarea className="rounded-xl border-[#1a3d1a]/15" {...field} />
                   </FormControl>
-                  <FormMessage />
+                  <FormMessage translateError={translateError} />
                 </FormItem>
               )}
             />
@@ -185,11 +211,11 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
               name="categoryId"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-[#1a3d1a]/70">Category</FormLabel>
+                  <FormLabel className="text-[#1a3d1a]/70">{t('Category','বিভাগ')}</FormLabel>
                   <Select value={field.value} onValueChange={field.onChange}>
                     <FormControl>
                       <SelectTrigger className={fieldInputClass}>
-                        <SelectValue placeholder="Select category" />
+                        <SelectValue placeholder={t('Select category','বিভাগ বাছাই করুন')} />
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
@@ -200,7 +226,7 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                       ))}
                     </SelectContent>
                   </Select>
-                  <FormMessage />
+                  <FormMessage translateError={translateError} />
                 </FormItem>
               )}
             />
@@ -209,18 +235,20 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
               name="images"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-[#1a3d1a]/70">Product Image</FormLabel>
+                  <FormLabel className="text-[#1a3d1a]/70">{t('Product Image','পণ্যের ছবি')}</FormLabel>
                   <FormControl>
                     {/* react-hook-form's Zod-resolver typing loosens nested array-of-object
                        fields to optional properties even though productImageSchema requires
                        both; the actual form state is always fully populated. */}
                     <ProductImageUpload
                       value={field.value as ProductImageValue[]}
-                      onChange={field.onChange}
+                      onChange={update => field.onChange(update(form.getValues('images') as ProductImageValue[]))}
+                      onBusyChange={setUploading}
+                      saved={saved}
                       disabled={mutation.isPending}
                     />
                   </FormControl>
-                  <FormMessage />
+                  <FormMessage translateError={translateError} />
                 </FormItem>
               )}
             />
@@ -233,7 +261,7 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                   <FormControl>
                     <Checkbox checked={field.value} onCheckedChange={(c) => field.onChange(c === true)} />
                   </FormControl>
-                  <FormLabel className="!mt-0 text-[#1a3d1a]/80">This product has variants (e.g. sizes)</FormLabel>
+                  <FormLabel className="!mt-0 text-[#1a3d1a]/80">{t('This product has variants (e.g. sizes)','পণ্যটির একাধিক ধরন আছে (যেমন আকার)')}</FormLabel>
                 </FormItem>
               )}
             />
@@ -245,11 +273,11 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                   name="priceRegular"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-[#1a3d1a]/70">Regular Price</FormLabel>
+                      <FormLabel className="text-[#1a3d1a]/70">{t('Regular Price','নিয়মিত মূল্য')}</FormLabel>
                       <FormControl>
                         <Input type="number" className={fieldInputClass} {...field} value={field.value ?? ''} />
                       </FormControl>
-                      <FormMessage />
+                      <FormMessage translateError={translateError} />
                     </FormItem>
                   )}
                 />
@@ -258,11 +286,11 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                   name="priceDiscounted"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-[#1a3d1a]/70">Discounted Price</FormLabel>
+                      <FormLabel className="text-[#1a3d1a]/70">{t('Discounted Price','ছাড়ের পর মূল্য')}</FormLabel>
                       <FormControl>
                         <Input type="number" className={fieldInputClass} {...field} value={field.value ?? ''} />
                       </FormControl>
-                      <FormMessage />
+                      <FormMessage translateError={translateError} />
                     </FormItem>
                   )}
                 />
@@ -271,18 +299,18 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                   name="stock"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel className="text-[#1a3d1a]/70">Stock</FormLabel>
+                      <FormLabel className="text-[#1a3d1a]/70">{t('Stock','মজুত')}</FormLabel>
                       <FormControl>
                         <Input type="number" className={fieldInputClass} {...field} value={field.value ?? 0} />
                       </FormControl>
-                      <FormMessage />
+                      <FormMessage translateError={translateError} />
                     </FormItem>
                   )}
                 />
               </div>
             ) : (
               <div className="space-y-3">
-                <FormLabel className="text-[#1a3d1a]/70">Variants</FormLabel>
+                <FormLabel className="text-[#1a3d1a]/70">{t('Variants','ধরনগুলো')}</FormLabel>
                 {fields.map((item, index) => (
                   <div
                     key={item.id}
@@ -293,10 +321,11 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                       name={`variants.${index}.label`}
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel className="text-xs text-[#1a3d1a]/60">Label</FormLabel>
+                          <FormLabel className="text-xs text-[#1a3d1a]/60">{t('Label','ধরনের নাম')}</FormLabel>
                           <FormControl>
-                            <Input placeholder="Size 6" className="h-9 rounded-lg border-[#1a3d1a]/15 bg-white" {...field} />
+                            <Input placeholder={t('Size 6','আকার ৬')} className="h-9 rounded-lg border-[#1a3d1a]/15 bg-white" {...field} />
                           </FormControl>
+                          <FormMessage translateError={translateError} />
                         </FormItem>
                       )}
                     />
@@ -305,10 +334,11 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                       name={`variants.${index}.priceRegular`}
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel className="text-xs text-[#1a3d1a]/60">Regular</FormLabel>
+                          <FormLabel className="text-xs text-[#1a3d1a]/60">{t('Regular','নিয়মিত মূল্য')}</FormLabel>
                           <FormControl>
                             <Input type="number" className="h-9 rounded-lg border-[#1a3d1a]/15 bg-white" {...field} />
                           </FormControl>
+                          <FormMessage translateError={translateError} />
                         </FormItem>
                       )}
                     />
@@ -317,10 +347,11 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                       name={`variants.${index}.priceDiscounted`}
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel className="text-xs text-[#1a3d1a]/60">Discounted</FormLabel>
+                          <FormLabel className="text-xs text-[#1a3d1a]/60">{t('Discounted','ছাড়ের পর মূল্য')}</FormLabel>
                           <FormControl>
                             <Input type="number" className="h-9 rounded-lg border-[#1a3d1a]/15 bg-white" {...field} />
                           </FormControl>
+                          <FormMessage translateError={translateError} />
                         </FormItem>
                       )}
                     />
@@ -329,10 +360,11 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                       name={`variants.${index}.stock`}
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel className="text-xs text-[#1a3d1a]/60">Stock</FormLabel>
+                          <FormLabel className="text-xs text-[#1a3d1a]/60">{t('Stock','মজুত')}</FormLabel>
                           <FormControl>
                             <Input type="number" className="h-9 rounded-lg border-[#1a3d1a]/15 bg-white" {...field} />
                           </FormControl>
+                          <FormMessage translateError={translateError} />
                         </FormItem>
                       )}
                     />
@@ -345,6 +377,12 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                     >
                       <Trash2 className="w-4 h-4" />
                     </Button>
+                    <FormField control={form.control} name={`variants.${index}.isEnabled`} render={({ field }) => (
+                      <FormItem className="col-span-full flex items-center gap-2 space-y-0">
+                        <FormControl><Checkbox checked={field.value !== false} onCheckedChange={checked => field.onChange(checked === true)} /></FormControl>
+                        <FormLabel className="text-xs text-[#1a3d1a]/70">{t('Available on storefront','অনলাইন দোকানে পাওয়া যাবে')}</FormLabel>
+                      </FormItem>
+                    )} />
                   </div>
                 ))}
                 <Button
@@ -354,7 +392,7 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                   className="rounded-full border-[#1a3d1a]/15 text-[#1a3d1a] hover:bg-[#1a3d1a]/5"
                   onClick={() => append({ label: '', priceRegular: 0, priceDiscounted: 0, stock: 0 })}
                 >
-                  <Plus className="w-3.5 h-3.5 mr-1.5" /> Add Variant
+                  <Plus className="w-3.5 h-3.5 mr-1.5" /> {t('Add Variant','ধরন যোগ করুন')}
                 </Button>
               </div>
             )}
@@ -367,7 +405,7 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                   <FormControl>
                     <Checkbox checked={field.value} onCheckedChange={(c) => field.onChange(c === true)} />
                   </FormControl>
-                  <FormLabel className="!mt-0 text-[#1a3d1a]/80">Visible on the storefront (enabled)</FormLabel>
+                  <FormLabel className="!mt-0 text-[#1a3d1a]/80">{t('Visible on the storefront (enabled)','অনলাইন দোকানে দেখান')}</FormLabel>
                 </FormItem>
               )}
             />
@@ -375,11 +413,11 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
             <DialogFooter>
               <Button
                 type="submit"
-                disabled={mutation.isPending}
+                disabled={mutation.isPending || uploading}
                 className="bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full shadow-sm transition-all duration-300 hover:scale-[1.02]"
               >
                 {mutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                Save Product
+                {t('Save Product','পণ্য সংরক্ষণ করুন')}
               </Button>
             </DialogFooter>
           </form>

@@ -8,6 +8,7 @@ import {
   assertSlotNumberInRange,
   assertValidCampaignDate,
   computeSlotTime,
+  withCampaignSchedule,
 } from './campaign.service.js';
 import { Conflict, NotFound, BadRequest } from '../errors/httpErrors.js';
 import {
@@ -18,15 +19,10 @@ import {
 } from '../config/constants.js';
 import { buildPageResult, type PageResult } from '../utils/pagination.js';
 import { notificationProvider } from '../notifications/index.js';
+import { notifyAfterCommit } from '../notifications/afterCommit.js';
+import { appointmentStatusActions } from '../domain/paymentWorkflow.js';
 
 const CONSENT_TEXT_VERSION = 1;
-
-const STATUS_TRANSITIONS: Record<BookingStatus, BookingStatus[]> = {
-  Pending: ['Confirmed', 'Cancelled'],
-  Confirmed: ['Completed', 'Cancelled'],
-  Cancelled: ['Pending'],
-  Completed: [],
-};
 
 interface CreateOptions {
   source: AppointmentSource;
@@ -37,6 +33,12 @@ export async function createAppointment(
   input: CreateAppointmentInput,
   options: CreateOptions
 ): Promise<AppointmentDoc> {
+  const saved = await withCampaignSchedule(String(campaign._id), current => insertAppointment(current, input, options));
+  await notifyAfterCommit('appointment received', String(saved._id), () => notificationProvider.sendBookingConfirmation(saved));
+  return saved;
+}
+
+async function insertAppointment(campaign: CampaignDoc, input: CreateAppointmentInput, options: CreateOptions): Promise<AppointmentDoc> {
   assertValidCampaignDate(campaign, input.appointmentDate);
   assertSlotNumberInRange(campaign, input.slotNumber);
 
@@ -95,7 +97,6 @@ export async function createAppointment(
       await Campaign.updateOne({ _id: campaign._id }, { $set: { slotDurationLocked: true } });
     }
 
-    await notificationProvider.sendBookingConfirmation(appointment.toObject() as unknown as AppointmentDoc);
     return appointment.toObject() as unknown as AppointmentDoc;
   } catch (err) {
     throw mapDuplicateKeyError(err);
@@ -125,24 +126,27 @@ function mapDuplicateKeyError(err: unknown): Error {
   return err as Error;
 }
 
-export async function listAppointments(
-  campaignId: string,
-  query: ListAppointmentsQuery
-): Promise<PageResult<AppointmentDoc>> {
+export function buildAppointmentFilter(campaignId: string, query: Pick<ListAppointmentsQuery, 'status' | 'paymentStatus' | 'date' | 'search'>) {
   const filter: Record<string, unknown> = { campaignId };
   if (query.status) filter.bookingStatus = query.status;
   if (query.paymentStatus) filter.paymentStatus = query.paymentStatus;
   if (query.date) filter.appointmentDate = query.date;
   if (query.search) {
-    filter.$or = [
-      { guardianName: { $regex: escapeRegex(query.search), $options: 'i' } },
-      { petName: { $regex: escapeRegex(query.search), $options: 'i' } },
-      { mobileNumber: { $regex: escapeRegex(query.search), $options: 'i' } },
-      { paymentReference: { $regex: escapeRegex(query.search), $options: 'i' } },
-    ];
+    const match = { $regex: escapeRegex(query.search), $options: 'i' };
+    filter.$or = ['guardianName', 'petName', 'mobileNumber', 'alternateMobileNumber', 'email', 'breed', 'animalType', 'paymentReference']
+      .map(field => ({ [field]: match }));
   }
+  return filter;
+}
 
-  const sort: Record<string, 1 | -1> = { [query.sortBy]: query.sortOrder === 'asc' ? 1 : -1 };
+export function appointmentSort(query: Pick<ListAppointmentsQuery, 'sortBy' | 'sortOrder'>): Record<string, 1 | -1> {
+  const direction = query.sortOrder === 'asc' ? 1 : -1;
+  return { [query.sortBy]: direction, _id: direction };
+}
+
+export async function listAppointments(campaignId: string, query: ListAppointmentsQuery): Promise<PageResult<AppointmentDoc>> {
+  const filter = buildAppointmentFilter(campaignId, query);
+  const sort = appointmentSort(query);
   const skip = (query.page - 1) * query.limit;
 
   const [data, total] = await Promise.all([
@@ -157,46 +161,80 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export async function getAppointmentById(id: string): Promise<AppointmentDoc> {
-  const appointment = await Appointment.findById(id).lean<AppointmentDoc>();
+export function appointmentFilter(campaignId: string, id: string) {
+  if (!/^[a-f\d]{24}$/i.test(id)) throw NotFound('Appointment not found');
+  return { campaignId, _id: id };
+}
+
+export async function getAppointmentById(campaignId: string, id: string): Promise<AppointmentDoc> {
+  const appointment = await Appointment.findOne(appointmentFilter(campaignId, id)).lean<AppointmentDoc>();
   if (!appointment) throw NotFound('Appointment not found');
   return appointment;
 }
 
-export async function updateAppointmentStatus(id: string, nextStatus: BookingStatus): Promise<AppointmentDoc> {
-  const current = await Appointment.findById(id);
-  if (!current) throw NotFound('Appointment not found');
-
-  const currentStatus = current.bookingStatus as BookingStatus;
-  const allowed = STATUS_TRANSITIONS[currentStatus] ?? [];
-  if (!allowed.includes(nextStatus)) {
-    throw BadRequest(`Cannot move an appointment from ${currentStatus} to ${nextStatus}`, {
-      bookingStatus: [`Illegal transition: ${currentStatus} -> ${nextStatus}`],
+export async function updateAppointmentStatus(campaignId: string, id: string, nextStatus: BookingStatus): Promise<AppointmentDoc> {
+  const current = await getAppointmentById(campaignId, id);
+  if (!appointmentStatusActions(current).includes(nextStatus)) {
+    throw BadRequest(`Cannot move an appointment from ${current.bookingStatus} to ${nextStatus} with its current payment status`, {
+      bookingStatus: [`Illegal transition: ${current.bookingStatus} -> ${nextStatus}`],
     });
   }
 
-  current.bookingStatus = nextStatus;
-  current.isActive = nextStatus !== 'Cancelled';
-
-  try {
-    await current.save();
-  } catch (err) {
-    // Reopening a cancelled appointment can lose the race if the slot/pet was rebooked meanwhile.
-    throw mapDuplicateKeyError(err);
-  }
-
-  const saved = current.toObject() as unknown as AppointmentDoc;
-  await notificationProvider.sendStatusChange(saved, currentStatus);
+  const update = () => updateAppointmentWorkflow(current, {
+    bookingStatus: nextStatus, isActive: nextStatus !== 'Cancelled',
+  });
+  const saved = current.bookingStatus === 'Cancelled'
+    ? await withCampaignSchedule(campaignId, async campaign => {
+      await assertReopenCapacity(campaign, current);
+      return update();
+    })
+    : await update();
+  await notifyAfterCommit('appointment status change', id, () => notificationProvider.sendStatusChange(saved, current.bookingStatus));
   return saved;
 }
 
-export async function updateAppointmentNotes(id: string, notes: string): Promise<AppointmentDoc> {
-  const appointment = await Appointment.findByIdAndUpdate(id, { $set: { notes } }, { new: true }).lean<AppointmentDoc>();
+async function assertReopenCapacity(campaign: CampaignDoc, appointment: AppointmentDoc): Promise<void> {
+  const { appointmentDate, slotNumber } = appointment;
+  assertValidCampaignDate(campaign, appointmentDate);
+  assertSlotNumberInRange(campaign, slotNumber);
+  assertDayOpen(campaign, appointmentDate);
+  if (computeSlotTime(campaign, appointmentDate, slotNumber).isPast) {
+    throw Conflict('That slot time has already passed', ERROR_CODES.SLOT_TIME_PASSED);
+  }
+  if (await SlotBlock.exists({ campaignId: campaign._id, date: appointmentDate, slotNumber })) {
+    throw Conflict('That slot is currently blocked by the organizers', ERROR_CODES.SLOT_BLOCKED);
+  }
+}
+
+export async function updateAppointmentWorkflow(current: AppointmentDoc, changes: Record<string, unknown>): Promise<AppointmentDoc> {
+  try {
+    const saved = await Appointment.findOneAndUpdate(
+      {
+        ...appointmentFilter(String(current.campaignId), String(current._id)),
+        bookingStatus: current.bookingStatus,
+        paymentStatus: current.paymentStatus ?? { $exists: false },
+        isActive: current.isActive ?? { $exists: false },
+        __v: current.__v ?? { $exists: false },
+      },
+      { $set: changes, $inc: { __v: 1 } },
+      { new: true, runValidators: true }
+    ).lean<AppointmentDoc>();
+    if (!saved) throw Conflict('The appointment changed. Reload it before trying again.', ERROR_CODES.WORKFLOW_CONFLICT);
+    return saved;
+  } catch (err) {
+    throw mapDuplicateKeyError(err);
+  }
+}
+
+export async function updateAppointmentNotes(campaignId: string, id: string, notes: string): Promise<AppointmentDoc> {
+  const appointment = await Appointment.findOneAndUpdate(
+    appointmentFilter(campaignId, id), { $set: { notes } }, { new: true }
+  ).lean<AppointmentDoc>();
   if (!appointment) throw NotFound('Appointment not found');
   return appointment;
 }
 
-export async function deleteAppointment(id: string): Promise<void> {
-  const result = await Appointment.findByIdAndDelete(id);
+export async function deleteAppointment(campaignId: string, id: string): Promise<void> {
+  const result = await Appointment.findOneAndDelete(appointmentFilter(campaignId, id));
   if (!result) throw NotFound('Appointment not found');
 }

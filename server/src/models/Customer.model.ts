@@ -9,6 +9,7 @@ const customerSchema = new Schema(
     address: { type: String, trim: true, default: '' },
     district: { type: String, trim: true, default: '' },
     isActive: { type: Boolean, default: true },
+    sessionGeneration: { type: Number, default: 0, select: false },
   },
   { timestamps: true }
 );
@@ -22,6 +23,7 @@ export interface CustomerDoc {
   address: string;
   district: string;
   isActive: boolean;
+  sessionGeneration?: number;
   createdAt: Date;
   updatedAt: Date;
 }

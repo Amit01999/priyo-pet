@@ -1,0 +1,105 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdtemp, realpath, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import pg from 'pg';
+import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { z } from 'zod';
+import { parseNeonUrl } from '../src/db/postgres/application/neonConfig.js';
+
+function successful(child: ChildProcess) {
+  return new Promise<void>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('exit', code => code === 0 ? resolve() : reject(new Error('Archive tool failed')));
+  });
+}
+
+async function main() {
+  const action = process.argv[2] ?? 'inspect';
+  if (action === 'inspect') {
+    console.info(JSON.stringify({ dryRun: true, needs: ['approved direct Neon reader', 'PostgreSQL client', 'age recipient', 'independent private S3 archive'] }));
+    return;
+  }
+  const settings = z.object({
+    PRIYOPET_RELEASE_PROFILE: z.enum(['staging','production']),
+    PRIYOPET_BACKUP_APPROVED: z.enum(['staging','production']),
+    PRIYOPET_NEON_BACKUP_URL: z.string().min(1),
+    PRIYOPET_NEON_BACKUP_HOST: z.string().min(1),
+    PRIYOPET_BACKUP_DIRECTORY: z.string().min(1),
+    PRIYOPET_BACKUP_PG_DUMP: z.string().min(1),
+    PRIYOPET_BACKUP_AGE: z.string().min(1),
+    PRIYOPET_BACKUP_AGE_RECIPIENT: z.string().regex(/^age1[a-z0-9]{58}$/),
+    PRIYOPET_BACKUP_S3_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{2,61}$/),
+    PRIYOPET_BACKUP_S3_REGION: z.string().regex(/^[a-z0-9-]+$/),
+  }).parse(process.env);
+  const profile = settings.PRIYOPET_RELEASE_PROFILE;
+  const config = parseNeonUrl(settings.PRIYOPET_NEON_BACKUP_URL, 'backup');
+  if (action !== 'backup' || settings.PRIYOPET_BACKUP_APPROVED !== profile || config.host !== settings.PRIYOPET_NEON_BACKUP_HOST ||
+      !settings.PRIYOPET_BACKUP_S3_BUCKET.endsWith('-' + profile + '-backup')) throw new Error('Backup target approval did not match');
+  const client = new pg.Client(config);
+  await client.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const identity = await client.query<{ ok: boolean }>(`SELECT current_database()=$1 AND current_user=$2
+      AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)
+      AND NOT EXISTS(SELECT 1 FROM pg_namespace n WHERE n.nspname LIKE 'priyopet_%' AND pg_has_role(n.nspowner,'MEMBER'))
+      AND NOT EXISTS(SELECT 1 FROM pg_tables t WHERE (t.schemaname LIKE 'priyopet_%' OR t.schemaname IN ('priyopet','drizzle'))
+        AND has_table_privilege(format('%I.%I',t.schemaname,t.tablename),'INSERT, UPDATE, DELETE, TRUNCATE'))
+      AND (SELECT count(*)=1 AND bool_and(profile=$3) FROM priyopet_environment.release_identity) AS ok
+      FROM pg_roles r WHERE r.rolname=current_user`, [config.database,config.user,profile]);
+    if (!identity.rows[0]?.ok) throw new Error('Backup reader or database profile did not match');
+    const {rows:[watermark]} = await client.query<{ snapshot: string; captured_at: Date }>(
+      'SELECT pg_export_snapshot() AS snapshot,transaction_timestamp() AS captured_at');
+    const work = await mkdtemp(join(await realpath(settings.PRIYOPET_BACKUP_DIRECTORY),'priyopet-'));
+    const archive = join(work,'database.dump.age');
+    const dumpExecutable = await realpath(settings.PRIYOPET_BACKUP_PG_DUMP);
+    const encryptionExecutable = await realpath(settings.PRIYOPET_BACKUP_AGE);
+    const processKeys = new Set(['SYSTEMROOT','WINDIR','TEMP','TMP','PATH','LANG','LD_LIBRARY_PATH']);
+    const clean = Object.fromEntries(Object.entries(process.env).filter(([key])=>processKeys.has(key.toUpperCase())));
+    const encrypted = spawn(encryptionExecutable,['--encrypt','--recipient',settings.PRIYOPET_BACKUP_AGE_RECIPIENT,'--output',archive],
+      {windowsHide:true,stdio:['pipe','ignore','ignore'],env:clean});
+    const dump = spawn(dumpExecutable,['--host',config.host,'--username',config.user,'--dbname',config.database,'--no-password',
+      '--format=custom','--no-owner','--no-privileges','--snapshot='+watermark.snapshot,
+      '--schema=priyopet_*','--schema=priyopet','--schema=drizzle'],
+    {windowsHide:true,stdio:['ignore','pipe','ignore'],env:{...clean,PGPASSWORD:config.password,
+      PGPORT:'5432',PGSSLMODE:'verify-full',PGSSLROOTCERT:'system',PGCONNECT_TIMEOUT:'10'}});
+    try {
+      await Promise.all([successful(dump),successful(encrypted),pipeline(dump.stdout, encrypted.stdin)]);
+    } catch(error) {
+      if(dump.exitCode===null)dump.kill();
+      if(encrypted.exitCode===null)encrypted.kill();
+      throw error;
+    }
+    await client.query('COMMIT');
+    const bytes = (await stat(archive)).size;
+    if (!bytes || bytes > 5_000_000_000) throw new Error('Archive requires a separately reviewed multipart backup');
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(archive)) hash.update(chunk);
+    const checksum = hash.digest('base64');
+    const storage = new S3Client({region:settings.PRIYOPET_BACKUP_S3_REGION,maxAttempts:1});
+    const base = { Bucket:settings.PRIYOPET_BACKUP_S3_BUCKET };
+    const key = 'postgres/' + new Date().toISOString().replaceAll(':','-') + '-' + watermark.snapshot + '.dump.age';
+    try {
+      await storage.send(new PutObjectCommand({...base,Key:key,Body:createReadStream(archive),ContentLength:bytes,
+        ContentType:'application/octet-stream',ChecksumSHA256:checksum,IfNoneMatch:'*',ServerSideEncryption:'AES256'}));
+      const copy = await storage.send(new HeadObjectCommand({...base,Key:key,ChecksumMode:'ENABLED'}));
+      if(copy.ContentLength!==bytes||copy.ChecksumSHA256!==checksum)throw new Error('Independent copy failed verification');
+      const manifest = {profile, archive:key,bytes,sha256:Buffer.from(checksum,'base64').toString('hex'),
+        capturedAt:watermark.captured_at.toISOString(),verified:true};
+      await storage.send(new PutObjectCommand({...base,Key:key+'.manifest.json',Body:JSON.stringify(manifest),
+        ContentType:'application/json',IfNoneMatch:'*',ServerSideEncryption:'AES256'}));
+      console.info(JSON.stringify(manifest));
+    } finally {
+      storage.destroy();
+    }
+  } finally {
+    await client.end();
+  }
+}
+
+void main().catch(() => {
+  console.error('Neon backup stopped. Check the approved read-only target, archive clients and independent storage.');
+  process.exitCode = 1;
+});

@@ -1,64 +1,50 @@
-import { Appointment, type AppointmentDoc } from '../models/Appointment.model.js';
-import { updateAppointmentStatus } from './appointment.service.js';
-import { NotFound, Conflict } from '../errors/httpErrors.js';
+import type { AppointmentDoc } from '../models/Appointment.model.js';
+import { getAppointmentById, updateAppointmentWorkflow } from './appointment.service.js';
+import { Conflict, BadRequest } from '../errors/httpErrors.js';
 import { ERROR_CODES } from '../config/constants.js';
 import { notificationProvider } from '../notifications/index.js';
+import { notifyAfterCommit } from '../notifications/afterCommit.js';
+import { canResolveAppointmentPayment } from '../domain/paymentWorkflow.js';
 
-function assertPendingVerification(appointment: Pick<AppointmentDoc, 'paymentStatus'>): void {
+function assertEligible(appointment: AppointmentDoc): void {
   if (appointment.paymentStatus !== 'Pending Verification') {
-    throw Conflict(
-      `Payment has already been marked "${appointment.paymentStatus}" for this appointment.`,
-      ERROR_CODES.PAYMENT_ALREADY_RESOLVED
-    );
+    throw Conflict('Appointment payment is no longer awaiting verification', ERROR_CODES.PAYMENT_ALREADY_RESOLVED);
+  }
+  if (!canResolveAppointmentPayment(appointment)) {
+    throw BadRequest('This booking is no longer eligible for payment review');
   }
 }
 
-export async function verifyPayment(appointmentId: string, adminId: string): Promise<AppointmentDoc> {
-  const current = await Appointment.findById(appointmentId).lean<AppointmentDoc>();
-  if (!current) throw NotFound('Appointment not found');
-  assertPendingVerification(current);
-
-  // Reuses the existing bookingStatus transition-legality + isActive toggling logic instead of
-  // duplicating it — e.g. an already-cancelled appointment correctly rejects this with a 400.
-  await updateAppointmentStatus(appointmentId, 'Confirmed');
-
-  const updated = await Appointment.findByIdAndUpdate(
-    appointmentId,
-    { $set: { paymentStatus: 'Verified', verifiedBy: adminId, verifiedAt: new Date() } },
-    { new: true }
-  ).lean<AppointmentDoc>();
-  if (!updated) throw NotFound('Appointment not found');
-
-  await notificationProvider.sendPaymentVerified(updated);
+export async function verifyPayment(campaignId: string, appointmentId: string, adminId: string): Promise<AppointmentDoc> {
+  const current = await getAppointmentById(campaignId, appointmentId);
+  assertEligible(current);
+  const updated = await updateAppointmentWorkflow(current, {
+    paymentStatus: 'Verified',
+    bookingStatus: 'Confirmed',
+    isActive: true,
+    verifiedBy: adminId,
+    verifiedAt: new Date(),
+  });
+  await notifyAfterCommit('appointment payment verified', appointmentId, () => notificationProvider.sendPaymentVerified(updated));
   return updated;
 }
 
 export async function rejectPayment(
+  campaignId: string,
   appointmentId: string,
   adminId: string,
   reason?: string
 ): Promise<AppointmentDoc> {
-  const current = await Appointment.findById(appointmentId).lean<AppointmentDoc>();
-  if (!current) throw NotFound('Appointment not found');
-  assertPendingVerification(current);
-
-  // 'Cancelled' frees the slot via the same isActive toggle every other cancellation uses.
-  await updateAppointmentStatus(appointmentId, 'Cancelled');
-
-  const updated = await Appointment.findByIdAndUpdate(
-    appointmentId,
-    {
-      $set: {
-        paymentStatus: 'Rejected',
-        paymentRejectionReason: reason ?? '',
-        verifiedBy: adminId,
-        verifiedAt: new Date(),
-      },
-    },
-    { new: true }
-  ).lean<AppointmentDoc>();
-  if (!updated) throw NotFound('Appointment not found');
-
-  await notificationProvider.sendPaymentRejected(updated, reason);
+  const current = await getAppointmentById(campaignId, appointmentId);
+  assertEligible(current);
+  const updated = await updateAppointmentWorkflow(current, {
+    paymentStatus: 'Rejected',
+    bookingStatus: 'Cancelled',
+    isActive: false,
+    paymentRejectionReason: reason ?? '',
+    verifiedBy: adminId,
+    verifiedAt: new Date(),
+  });
+  await notifyAfterCommit('appointment payment rejected', appointmentId, () => notificationProvider.sendPaymentRejected(updated, reason));
   return updated;
 }

@@ -375,6 +375,7 @@ import { ArrowRight, ArrowUpRight, Play, Plus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { SERVICE_HOURS_SHORT, SERVICE_HOURS_TITLE } from '@/config/serviceHours';
+import { featuredCampaignPath } from '@/content/campaigns/registry';
 
 /**
  * Exact image assets from the CozyPaws reference design, per explicit request.
@@ -449,7 +450,7 @@ const ServiceHoursLines = () => (
 
 const HeroSection = () => {
   const navigate = useNavigate();
-  const bookAppointment = () => navigate('/campaigns/rabies-vaccination-2026');
+  const bookAppointment = () => navigate(featuredCampaignPath);
 
   return (
     <section

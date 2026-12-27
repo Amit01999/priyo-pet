@@ -14,10 +14,14 @@ import BookingClosedNotice from '@/components/campaign/BookingClosedNotice';
 import Footer from '@/components/Footer';
 import { fetchCampaign } from '@/lib/api/publicCampaign.api';
 import { getCampaignContent } from '@/content/campaigns/registry';
-import { IS_APPOINTMENT_BOOKING_OPEN } from '@/config/appointmentBooking';
+import { campaignBookingAvailable } from '@/config/appointmentBooking';
 import NotFound from './NotFound';
+import { toBengaliDigits } from '@/lib/bengaliDate';
+import { CommerceLanguage, useCommerceLocale } from '@/pages/account/AccountLocale';
+import { Locale } from '@/workspace/ui';
 
 const CampaignLanding = () => {
+  const { locale, t, changeLocale } = useCommerceLocale();
   const { slug = '' } = useParams<{ slug: string }>();
   const content = getCampaignContent(slug);
 
@@ -46,14 +50,16 @@ const CampaignLanding = () => {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center text-center px-4 bg-[#EFFDF0] font-hero-inter">
         <h1 className="font-serif-display text-2xl md:text-3xl text-[#1a3d1a] mb-3">
-          ক্যাম্পেইন তথ্য লোড করা যায়নি
+          {t('Campaign information is unavailable','ক্যাম্পেইন তথ্য লোড করা যায়নি')}
         </h1>
         <p className="text-[#1a3d1a]/60">
-          অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।
+          {t('Please try again later.','অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।')}
         </p>
       </div>
     );
   }
+
+  const registrationOpen = campaignBookingAvailable(campaign);
 
   return (
     <div className="min-h-screen bg-[#EFFDF0] font-hero-inter">
@@ -83,44 +89,43 @@ const CampaignLanding = () => {
           <div className="text-center mb-5 animate-fade-up">
             <span className="inline-flex items-center gap-1.5 bg-white border border-[#1a3d1a]/10 shadow-sm rounded-full px-4 py-1.5 text-xs font-semibold text-[#1a3d1a] mb-6">
               <CalendarCheck className="w-3.5 h-3.5 text-[#E86A10]" />
-              বুকিং
+              {t('Booking','বুকিং')}
             </span>
             <h2 className="font-serif-display text-[#1a3d1a] tracking-tight leading-[1.12] text-[clamp(28px,4vw,48px)] mb-5">
-              অ্যাপয়েন্টমেন্ট <span className="text-[#E86A10]">বুক করুন</span>
+              {t('Book an','অ্যাপয়েন্টমেন্ট')} <span className="text-[#E86A10]">{t('appointment','বুক করুন')}</span>
             </h2>
             <p className="text-[#1a3d1a]/60 text-base md:text-lg max-w-2xl mx-auto leading-relaxed">
-              {IS_APPOINTMENT_BOOKING_OPEN
-                ? 'নিচের ফর্মটি পূরণ করে আপনার পোষা প্রাণীর জন্য একটি নির্দিষ্ট সময় স্লট বুক করুন।'
-                : 'বর্তমানে অ্যাপয়েন্টমেন্ট বুকিং বন্ধ রয়েছে। পরবর্তী বুকিং সময়সূচি শীঘ্রই জানানো হবে।'}
+              {registrationOpen
+                ? t('Use the form to request a time for your pet.','নিচের ফর্মটি পূরণ করে আপনার পোষা প্রাণীর জন্য একটি নির্দিষ্ট সময় স্লট বুক করুন।')
+                : t('Campaign bookings are currently closed.','বর্তমানে ক্যাম্পেইনের অ্যাপয়েন্টমেন্ট বুকিং বন্ধ রয়েছে।')}
             </p>
           </div>
           <div className=" mb-12 flex justify-center animate-fade-up">
             <div className="inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-full border border-[#1a3d1a]/10 bg-white/80 px-5 py-3 shadow-sm backdrop-blur-sm">
               <span className="font-medium text-[#1a3d1a]/70">
-                সেবা সংক্রান্ত তথ্য
+                {t('Service information','সেবা সংক্রান্ত তথ্য')}
               </span>
 
               <span className="hidden h-4 w-px bg-[#1a3d1a]/15 sm:block" />
 
               <span className="font-semibold text-[#1a3d1a]">
-                ভ্যাকসিন:
-                <span className="ml-1 text-green-700">সম্পূর্ণ বিনামূল্যে</span>
+                {t('Vaccine','ভ্যাকসিন')}
+                <span className="ml-1 text-green-700">{t('Free','সম্পূর্ণ বিনামূল্যে')}</span>
               </span>
 
               <span className="hidden h-4 w-px bg-[#1a3d1a]/15 sm:block" />
 
               <span className="font-semibold text-[#1a3d1a]">
-                ইনজেকশন প্রদান চার্জ:
-                <span className="ml-1 text-[#E86A10]">৳৭০</span>
+                {t('Injection charge','ইনজেকশন প্রদান চার্জ')}
+                <span className="ml-1 text-[#E86A10]">৳{locale==='bn-BD'?toBengaliDigits(campaign.paymentInfo.amountBdt):campaign.paymentInfo.amountBdt}</span>
               </span>
             </div>
           </div>
-          <div className="max-w-2xl mx-auto">
-            {IS_APPOINTMENT_BOOKING_OPEN ? (
-              <AppointmentForm campaign={campaign} content={content} />
-            ) : (
-              <BookingClosedNotice />
-            )}
+          <div className="max-w-2xl mx-auto" lang={locale}>
+            <div className="mb-4 flex justify-end"><CommerceLanguage locale={locale} changeLocale={changeLocale}/></div>
+            <Locale.Provider value={locale}>
+              {registrationOpen ? <AppointmentForm campaign={campaign} content={content} /> : <BookingClosedNotice />}
+            </Locale.Provider>
           </div>
         </div>
       </section>

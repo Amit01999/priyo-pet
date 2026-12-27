@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { listAdminCampaigns, type AdminCampaignSummary } from '@/lib/api/adminSlots.api';
+import { useAdminAuth } from '@/contexts/AdminAuthContext';
 
 interface AdminCampaignContextValue {
   campaigns: AdminCampaignSummary[];
@@ -12,10 +13,11 @@ interface AdminCampaignContextValue {
 const AdminCampaignContext = createContext<AdminCampaignContextValue | null>(null);
 
 export function AdminCampaignProvider({ children }: { children: ReactNode }) {
+  const { privateKey } = useAdminAuth();
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
 
   const { data: campaigns = [], isLoading } = useQuery({
-    queryKey: ['admin-campaigns'],
+    queryKey: privateKey('admin-campaigns'),
     queryFn: listAdminCampaigns,
   });
 

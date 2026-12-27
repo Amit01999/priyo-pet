@@ -1,7 +1,9 @@
 import { Types } from 'mongoose';
-import { Cart, type CartDoc } from '../models/Cart.model.js';
+import { createHash } from 'node:crypto';
+import { Cart, type CartDoc, type CartItem } from '../models/Cart.model.js';
 import { Product, type ProductDoc } from '../models/Product.model.js';
-import { NotFound, BadRequest } from '../errors/httpErrors.js';
+import { NotFound, BadRequest, Conflict } from '../errors/httpErrors.js';
+import { ERROR_CODES } from '../config/constants.js';
 import { resolvePricing } from './product.service.js';
 import { getShopSettings } from './shopSettings.service.js';
 
@@ -18,6 +20,8 @@ export interface CartLineView {
   lineTotal: number;
   availableStock: number;
   isAvailable: boolean;
+  unavailableReason?: string;
+  lineId: string;
 }
 
 export interface CartView {
@@ -25,15 +29,36 @@ export interface CartView {
   subtotal: number;
   deliveryCharge: number;
   total: number;
+  quote: string;
 }
 
 async function getOrCreateCart(customerId: string): Promise<CartDoc> {
-  const cart = await Cart.findOneAndUpdate(
-    { customerId },
-    { $setOnInsert: { customerId, items: [] } },
-    { upsert: true, new: true }
-  ).lean<CartDoc>();
-  return cart!;
+  const existing = await Cart.findOne({ customerId }).lean<CartDoc>();
+  if (existing) return existing;
+  try {
+    return await Cart.findOneAndUpdate({ customerId }, { $setOnInsert: { items: [] } },
+      { upsert: true, new: true }).lean<CartDoc>().orFail();
+  } catch (error) {
+    if ((error as { code?: number }).code !== 11000) throw error;
+    return Cart.findOne({ customerId }).lean<CartDoc>().orFail();
+  }
+}
+
+const newLineId = () => new Types.ObjectId().toString();
+
+async function changeCart(customerId: string, change: (items: CartItem[]) => CartItem[] | undefined): Promise<CartDoc> {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const cart = await getOrCreateCart(customerId);
+    const items = change(cart.items);
+    if (!items) return cart;
+    const updated = await Cart.findOneAndUpdate(
+      { _id: cart._id, revision: cart.revision ?? { $exists: false } },
+      { $set: { items }, $inc: { revision: 1 } },
+      { new: true },
+    ).lean<CartDoc>();
+    if (updated) return updated;
+  }
+  throw Conflict('Your cart is changing. Please retry.', ERROR_CODES.WORKFLOW_CONFLICT);
 }
 
 function sameItem(a: { productId: Types.ObjectId | string; variantId: Types.ObjectId | string | null }, productId: string, variantId: string | null) {
@@ -48,18 +73,14 @@ export async function addItemToCart(
 ): Promise<CartView> {
   const product = await Product.findOne({ _id: productId, isEnabled: true }).lean<ProductDoc>();
   if (!product) throw NotFound('Product not found');
-  resolvePricing(product, variantId); // validates the variant exists if applicable
-
-  const cart = await getOrCreateCart(customerId);
-  const existing = cart.items.find((item) => sameItem(item, productId, variantId));
-
-  if (existing) {
-    existing.quantity += quantity;
-  } else {
-    cart.items.push({ productId: new Types.ObjectId(productId), variantId: variantId ? new Types.ObjectId(variantId) : null, quantity });
-  }
-
-  await Cart.updateOne({ customerId }, { $set: { items: cart.items } });
+  const pricing = resolvePricing(product, variantId);
+  await changeCart(customerId, items => {
+    const existing = items.find(item => sameItem(item, productId, variantId));
+    if ((existing?.quantity ?? 0) + quantity > pricing.stock) throw Conflict('Insufficient stock for this selection', ERROR_CODES.OUT_OF_STOCK);
+    if (existing) existing.quantity += quantity;
+    else items.push({ productId: product._id, variantId: pricing.variantId, quantity, lineId: newLineId() });
+    return items;
+  });
   return getCartView(customerId);
 }
 
@@ -70,27 +91,37 @@ export async function updateCartItemQuantity(
   quantity: number
 ): Promise<CartView> {
   if (quantity < 1) throw BadRequest('Quantity must be at least 1');
-  const cart = await getOrCreateCart(customerId);
-  const item = cart.items.find((i) => sameItem(i, productId, variantId));
-  if (!item) throw NotFound('Item not found in cart');
-  item.quantity = quantity;
-  await Cart.updateOne({ customerId }, { $set: { items: cart.items } });
+  await changeCart(customerId, items => {
+    const item = items.find(i => sameItem(i, productId, variantId));
+    if (!item) throw NotFound('Item not found in cart');
+    if (item.quantity === quantity) return;
+    item.quantity = quantity;
+    item.lineId = newLineId();
+    return items;
+  });
   return getCartView(customerId);
 }
 
 export async function removeCartItem(customerId: string, productId: string, variantId: string | null): Promise<CartView> {
-  const cart = await getOrCreateCart(customerId);
-  cart.items = cart.items.filter((i) => !sameItem(i, productId, variantId));
-  await Cart.updateOne({ customerId }, { $set: { items: cart.items } });
+  await changeCart(customerId, items => items.filter(i => !sameItem(i, productId, variantId)));
   return getCartView(customerId);
 }
 
-export async function clearCart(customerId: string): Promise<void> {
-  await Cart.updateOne({ customerId }, { $set: { items: [] } });
+export async function consumePurchasedCartItems(customerId: string, purchased: { cartLineId?: string; quantity: number }[]) {
+  const quantities = new Map(purchased.map(item => [item.cartLineId, item.quantity]));
+  await changeCart(customerId, items => {
+    if (!items.some(item => item.lineId && quantities.has(item.lineId))) return;
+    return items.flatMap(item => {
+      const quantity = item.lineId ? quantities.get(item.lineId) : undefined;
+      if (quantity === undefined) return [item];
+      return item.quantity > quantity ? [{ ...item, quantity: item.quantity - quantity, lineId: newLineId() }] : [];
+    });
+  });
 }
 
 export async function getCartView(customerId: string): Promise<CartView> {
-  const cart = await getOrCreateCart(customerId);
+  const cart = await changeCart(customerId, items => items.some(item => !item.lineId)
+    ? items.map(item => item.lineId ? item : { ...item, lineId: newLineId() }) : undefined);
   const settings = await getShopSettings();
 
   const productIds = cart.items.map((i) => i.productId);
@@ -100,33 +131,41 @@ export async function getCartView(customerId: string): Promise<CartView> {
   const items: CartLineView[] = [];
   for (const cartItem of cart.items) {
     const product = productMap.get(String(cartItem.productId));
-    if (!product) continue; // product deleted since being added — silently drop from view
-
-    const isEnabled = product.isEnabled;
     let pricing;
-    try {
-      pricing = resolvePricing(product, cartItem.variantId ? String(cartItem.variantId) : null);
-    } catch {
-      continue; // variant no longer exists — drop from view
+    let unavailableReason: string | undefined;
+    if (!product?.isEnabled || product.archivedAt) unavailableReason = 'পণ্যটি আর কেনা যাচ্ছে না';
+    else {
+      try {
+        pricing = resolvePricing(product, cartItem.variantId ? String(cartItem.variantId) : null);
+        if (pricing.stock < cartItem.quantity) unavailableReason = 'চাওয়া পরিমাণ স্টকে নেই';
+      } catch {
+        unavailableReason = 'নির্বাচিত ধরনটি আর কেনা যাচ্ছে না';
+      }
     }
 
     items.push({
-      productId: String(product._id),
-      productSlug: product.slug,
-      name: product.name + (pricing.label ? ` (${pricing.label})` : ''),
-      image: product.images[0] ?? '',
+      lineId: cartItem.lineId!,
+      productId: String(cartItem.productId),
+      productSlug: product?.isEnabled && !product.archivedAt ? product.slug : '',
+      name: (product?.name ?? 'অনুপলব্ধ পণ্য') + (pricing?.label ? ` (${pricing.label})` : ''),
+      image: product?.images[0] ?? '',
       variantId: cartItem.variantId ? String(cartItem.variantId) : null,
-      variantLabel: pricing.label,
-      priceRegular: pricing.priceRegular,
-      priceDiscounted: pricing.priceDiscounted,
+      variantLabel: pricing?.label ?? null,
+      priceRegular: pricing?.priceRegular ?? 0,
+      priceDiscounted: pricing?.priceDiscounted ?? 0,
       quantity: cartItem.quantity,
-      lineTotal: pricing.priceDiscounted * cartItem.quantity,
-      availableStock: pricing.stock,
-      isAvailable: isEnabled && pricing.stock >= cartItem.quantity,
+      lineTotal: (pricing?.priceDiscounted ?? 0) * cartItem.quantity,
+      availableStock: pricing?.stock ?? 0,
+      isAvailable: !unavailableReason,
+      unavailableReason,
     });
   }
 
   const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
   const deliveryCharge = items.length > 0 ? settings.deliveryChargeBdt : 0;
-  return { items, subtotal, deliveryCharge, total: subtotal + deliveryCharge };
+  const quote = createHash('sha256').update(JSON.stringify([
+    String(cart.customerId), cart.revision ?? 0, deliveryCharge,
+    items.map(item => [item.lineId, item.priceRegular, item.priceDiscounted, item.isAvailable]),
+  ])).digest('hex');
+  return { items, subtotal, deliveryCharge, total: subtotal + deliveryCharge, quote };
 }

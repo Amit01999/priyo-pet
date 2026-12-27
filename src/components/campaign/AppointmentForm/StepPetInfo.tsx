@@ -1,3 +1,4 @@
+import { useAppointmentLocale } from '../appointmentLocale';
 import { useFormContext } from 'react-hook-form';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -14,22 +15,23 @@ const radioCls = 'border-[#1a3d1a]/40 text-[#1a3d1a]';
 const optionLabelCls = 'flex items-center gap-2 cursor-pointer text-[#1a3d1a]/75';
 
 const StepPetInfo = () => {
+  const { t, label, translateError } = useAppointmentLocale();
   const { control } = useFormContext<AppointmentFormValues>();
 
   return (
     <div className="space-y-5">
-      <h3 className="font-serif-display text-xl md:text-2xl text-[#1a3d1a]">পোষা প্রাণীর তথ্য</h3>
+      <h3 className="font-serif-display text-xl md:text-2xl text-[#1a3d1a]">{t('Pet details','পোষা প্রাণীর তথ্য')}</h3>
 
       <FormField
         control={control}
         name="petName"
         render={({ field }) => (
           <FormItem>
-            <FormLabel className="text-[#1a3d1a]/80">পোষা প্রাণীর নাম *</FormLabel>
+            <FormLabel className="text-[#1a3d1a]/80">{t('Pet name *','পোষা প্রাণীর নাম *')}</FormLabel>
             <FormControl>
-              <Input placeholder="আপনার পোষা প্রাণীর নাম" className={inputCls} {...field} />
+              <Input placeholder={t('Enter the name','আপনার পোষা প্রাণীর নাম')} className={inputCls} {...field} />
             </FormControl>
-            <FormMessage />
+            <FormMessage translateError={translateError} />
           </FormItem>
         )}
       />
@@ -39,7 +41,7 @@ const StepPetInfo = () => {
         name="animalType"
         render={({ field }) => (
           <FormItem>
-            <FormLabel className="text-[#1a3d1a]/80">প্রাণীর ধরন *</FormLabel>
+            <FormLabel className="text-[#1a3d1a]/80">{t('Animal type *','প্রাণীর ধরন *')}</FormLabel>
             <div className="flex flex-wrap gap-4 pt-1">
               {ANIMAL_TYPE_OPTIONS.map((option) => {
                 const checked = field.value?.includes(option.value) ?? false;
@@ -55,12 +57,12 @@ const StepPetInfo = () => {
                         );
                       }}
                     />
-                    <span>{option.label}</span>
+                    <span>{label(option)}</span>
                   </label>
                 );
               })}
             </div>
-            <FormMessage />
+            <FormMessage translateError={translateError} />
           </FormItem>
         )}
       />
@@ -70,11 +72,11 @@ const StepPetInfo = () => {
         name="breed"
         render={({ field }) => (
           <FormItem>
-            <FormLabel className="text-[#1a3d1a]/80">জাত (Breed)</FormLabel>
+            <FormLabel className="text-[#1a3d1a]/80">{t('Breed','জাত (Breed)')}</FormLabel>
             <FormControl>
-              <Input placeholder="যেমন: দেশি, জার্মান শেফার্ড ইত্যাদি" className={inputCls} {...field} />
+              <Input placeholder={t('For example, local breed or German Shepherd','যেমন: দেশি, জার্মান শেফার্ড ইত্যাদি')} className={inputCls} {...field} />
             </FormControl>
-            <FormMessage />
+            <FormMessage translateError={translateError} />
           </FormItem>
         )}
       />
@@ -84,16 +86,16 @@ const StepPetInfo = () => {
         name="gender"
         render={({ field }) => (
           <FormItem>
-            <FormLabel className="text-[#1a3d1a]/80">লিঙ্গ *</FormLabel>
+            <FormLabel className="text-[#1a3d1a]/80">{t('Sex *','লিঙ্গ *')}</FormLabel>
             <RadioGroup onValueChange={field.onChange} value={field.value} className="flex gap-6 pt-1">
               {GENDER_OPTIONS.map((option) => (
                 <label key={option.value} className={optionLabelCls}>
                   <RadioGroupItem value={option.value} className={radioCls} />
-                  <span>{option.label}</span>
+                  <span>{label(option)}</span>
                 </label>
               ))}
             </RadioGroup>
-            <FormMessage />
+            <FormMessage translateError={translateError} />
           </FormItem>
         )}
       />
@@ -103,16 +105,16 @@ const StepPetInfo = () => {
         name="age"
         render={({ field }) => (
           <FormItem>
-            <FormLabel className="text-[#1a3d1a]/80">বয়স *</FormLabel>
+            <FormLabel className="text-[#1a3d1a]/80">{t('Age *','বয়স *')}</FormLabel>
             <RadioGroup onValueChange={field.onChange} value={field.value} className="grid sm:grid-cols-2 gap-2 pt-1">
               {AGE_OPTIONS.map((option) => (
                 <label key={option.value} className={optionLabelCls}>
                   <RadioGroupItem value={option.value} className={radioCls} />
-                  <span>{option.label}</span>
+                  <span>{label(option)}</span>
                 </label>
               ))}
             </RadioGroup>
-            <FormMessage />
+            <FormMessage translateError={translateError} />
           </FormItem>
         )}
       />
@@ -123,11 +125,11 @@ const StepPetInfo = () => {
           name="weight"
           render={({ field }) => (
             <FormItem>
-              <FormLabel className="text-[#1a3d1a]/80">ওজন (প্রায়) *</FormLabel>
+              <FormLabel className="text-[#1a3d1a]/80">{t('Approximate weight *','ওজন (প্রায়) *')}</FormLabel>
               <FormControl>
-                <Input placeholder="যেমন: ১০ কেজি" className={inputCls} {...field} />
+                <Input placeholder={t('For example, 10 kg','যেমন: ১০ কেজি')} className={inputCls} {...field} />
               </FormControl>
-              <FormMessage />
+              <FormMessage translateError={translateError} />
             </FormItem>
           )}
         />
@@ -137,11 +139,11 @@ const StepPetInfo = () => {
           name="colorMarkings"
           render={({ field }) => (
             <FormItem>
-              <FormLabel className="text-[#1a3d1a]/80">রং/বিশেষ পরিচিতি *</FormLabel>
+              <FormLabel className="text-[#1a3d1a]/80">{t('Colour or markings *','রং/বিশেষ পরিচিতি *')}</FormLabel>
               <FormControl>
-                <Input placeholder="যেমন: সাদা-কালো, লেজে দাগ" className={inputCls} {...field} />
+                <Input placeholder={t('For example, black and white, spot on the tail','যেমন: সাদা-কালো, লেজে দাগ')} className={inputCls} {...field} />
               </FormControl>
-              <FormMessage />
+              <FormMessage translateError={translateError} />
             </FormItem>
           )}
         />

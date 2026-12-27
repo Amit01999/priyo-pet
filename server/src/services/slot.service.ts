@@ -1,7 +1,7 @@
 import { Appointment } from '../models/Appointment.model.js';
 import { SlotBlock } from '../models/SlotBlock.model.js';
 import type { CampaignDoc } from '../models/Campaign.model.js';
-import { computeSlotTime } from './campaign.service.js';
+import { assertValidCampaignDate, computeSlotTime } from './campaign.service.js';
 
 export type SlotStatus = 'available' | 'booked' | 'blocked' | 'past';
 
@@ -23,7 +23,11 @@ export interface SlotsForDateResult {
  * There is no persisted `Slot` collection (see plan) — availability is composed on read from
  * the campaign's config (the virtual grid) merged against active Appointments and SlotBlocks.
  */
-export async function getSlotsForDate(campaign: CampaignDoc, date: string): Promise<SlotsForDateResult> {
+export async function getSlotsForDate(campaign: CampaignDoc, date: string, publicView = false): Promise<SlotsForDateResult> {
+  assertValidCampaignDate(campaign, date);
+  computeSlotTime(campaign, date, campaign.maxSlotsPerDay);
+  const status = campaign.dayStatus instanceof Map ? campaign.dayStatus.get(date) : Object(campaign.dayStatus)[date];
+  const publicClosed = publicView && (status === 'closed' || new Date() < campaign.registrationOpensAt || new Date() > campaign.registrationClosesAt);
   const [bookedAppointments, blocks] = await Promise.all([
     Appointment.find({ campaignId: campaign._id, appointmentDate: date, isActive: true })
       .select('slotNumber')
@@ -43,10 +47,10 @@ export async function getSlotsForDate(campaign: CampaignDoc, date: string): Prom
     if (bookedSet.has(slotNumber)) status = 'booked';
     else if (blockedMap.has(slotNumber)) status = 'blocked';
     else if (isPast) status = 'past';
-    else status = 'available';
+    else status = publicClosed ? 'blocked' : 'available';
 
     if (status === 'available') remaining += 1;
-    slots.push({ slotNumber, startTime, status, blockReason: blockedMap.get(slotNumber) });
+    slots.push({ slotNumber, startTime, status, ...(publicView ? {} : { blockReason: blockedMap.get(slotNumber) }) });
   }
 
   return { date, total: campaign.maxSlotsPerDay, remaining, slots };

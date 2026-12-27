@@ -2,10 +2,11 @@ import { z } from 'zod';
 import type { Request, Response } from 'express';
 import { asyncHandler } from '../middlewares/asyncHandler.js';
 import * as shopSettingsService from '../services/shopSettings.service.js';
+import { numberInput } from '../validators/primitives.js';
 
 const updateSettingsSchema = z.object({
-  deliveryChargeBdt: z.coerce.number().min(0),
-});
+  deliveryChargeBdt: numberInput.pipe(z.number().min(0).max(Number.MAX_SAFE_INTEGER)),
+}).strict();
 
 export const getSettings = asyncHandler(async (_req: Request, res: Response) => {
   const settings = await shopSettingsService.getShopSettings();

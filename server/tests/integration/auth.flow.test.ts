@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
+import { RefreshToken } from '../../src/models/RefreshToken.model.js';
 import { createTestAdmin } from '../helpers/factories.js';
 
 const app = createApp();
@@ -42,6 +43,8 @@ describe('admin auth flow', () => {
 
     const logoutRes = await request(app).post('/api/admin/auth/logout').set('Cookie', rotatedCookie);
     expect(logoutRes.status).toBe(200);
+    await request(app).get('/api/admin/auth/me')
+      .set('Authorization', `Bearer ${refreshRes.body.data.accessToken}`).expect(401);
 
     const refreshAfterLogout = await request(app).post('/api/admin/auth/refresh').set('Cookie', rotatedCookie);
     expect(refreshAfterLogout.status).toBe(401);
@@ -56,6 +59,7 @@ describe('admin auth flow', () => {
     const refreshRes = await request(app).post('/api/admin/auth/refresh').set('Cookie', firstCookie);
     expect(refreshRes.status).toBe(200);
     const secondCookie = extractCookie(refreshRes);
+    await RefreshToken.updateOne({ _id: refreshRes.body.data.sessionId }, { rotatedAt: new Date(0) });
 
     // Reusing the already-rotated-away first token is a theft signal.
     const reuseRes = await request(app).post('/api/admin/auth/refresh').set('Cookie', firstCookie);

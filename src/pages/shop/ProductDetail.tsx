@@ -11,10 +11,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
 import * as shopApi from '@/lib/api/shop.api';
 import { getApiErrorMessage } from '@/lib/api/client';
+import {CommerceLanguage,useCommerceLocale} from '@/pages/account/AccountLocale';
+import {formatBdt} from '@/lib/commercialFormat';
 
 const ProductDetail = () => {
+  const {locale,t,changeLocale}=useCommerceLocale();
   const { slug = '' } = useParams<{ slug: string }>();
-  const { customer } = useCustomerAuth();
+  const { customer, privateKey } = useCustomerAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -41,15 +44,17 @@ const ProductDetail = () => {
   const inStock = stock > 0;
 
   const addToCartMutation = useMutation({
-    mutationFn: () => shopApi.addCartItem(product!._id, product!.hasVariants ? selectedVariantId ?? product!.variants[0]?._id : null, quantity),
+    mutationKey: privateKey('addToCartMutation'),
+    mutationFn: () => shopApi.addCartItem(product!._id, variant?._id ?? null, quantity),
     onSuccess: () => {
-      toast.success('কার্টে যোগ করা হয়েছে');
-      queryClient.invalidateQueries({ queryKey: ['cart'] });
+      toast.success(t('Added to cart','কার্টে যোগ করা হয়েছে'));
+      queryClient.invalidateQueries({ queryKey: privateKey('cart') });
     },
-    onError: (err) => toast.error(getApiErrorMessage(err, 'কার্টে যোগ করা যায়নি')),
+    onError: (err) => toast.error(getApiErrorMessage(err,t('Could not add to the cart.','কার্টে যোগ করা যায়নি।'))),
   });
 
   const handleAddToCart = () => {
+    if (quantity > stock || addToCartMutation.isPending) return;
     if (!customer) {
       navigate('/account/login', { state: { from: location } });
       return;
@@ -68,26 +73,26 @@ const ProductDetail = () => {
   if (!product) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#EFFDF0] px-4 text-center">
-        <p className="text-[#1a3d1a]/60 mb-4">পণ্যটি পাওয়া যায়নি।</p>
+        <p className="text-[#1a3d1a]/60 mb-4">{t('Product unavailable.','পণ্যটি পাওয়া যায়নি।')}</p>
         <Link to="/shop" className="text-[#E86A10] font-semibold hover:underline">
-          শপে ফিরে যান
+          {t('Back to the shop','শপে ফিরে যান')}
         </Link>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#EFFDF0] font-hero-inter">
+    <div lang={locale} className="min-h-screen bg-[#EFFDF0] font-hero-inter">
       <Header />
 
       <section className="pt-28 pb-16 px-4">
         <div className="container mx-auto max-w-6xl">
-          <Link
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><Link
             to="/shop"
-            className="inline-flex items-center gap-1.5 text-sm text-[#1a3d1a]/60 hover:text-[#1a3d1a] mb-6 transition-colors"
+            className="inline-flex items-center gap-1.5 text-sm text-[#1a3d1a]/60 hover:text-[#1a3d1a] transition-colors"
           >
-            <ChevronLeft className="w-4 h-4" /> শপে ফিরে যান
-          </Link>
+            <ChevronLeft className="w-4 h-4" /> {t('Back to the shop','শপে ফিরে যান')}
+          </Link><CommerceLanguage locale={locale} changeLocale={changeLocale}/></div>
 
           <div className="grid md:grid-cols-2 gap-10 bg-white rounded-[32px] border border-[#1a3d1a]/[0.06] shadow-[0_30px_80px_-20px_rgba(26,61,26,0.15)] p-6 md:p-10">
             {/* Gallery */}
@@ -122,15 +127,15 @@ const ProductDetail = () => {
               <p className="text-[#1a3d1a]/60 leading-relaxed mb-5">{product.description}</p>
 
               <div className="flex items-baseline gap-3 mb-5">
-                <span className="font-serif-display text-3xl text-[#E86A10]">৳{priceDiscounted}</span>
+                <span className="font-serif-display text-3xl text-[#E86A10]">{formatBdt(priceDiscounted,locale)}</span>
                 {priceRegular > priceDiscounted && (
-                  <span className="text-lg text-[#1a3d1a]/40 line-through">৳{priceRegular}</span>
+                  <span className="text-lg text-[#1a3d1a]/60 line-through">{formatBdt(priceRegular,locale)}</span>
                 )}
               </div>
 
               {product.hasVariants && (
                 <div className="mb-5">
-                  <label className="text-sm font-semibold text-[#1a3d1a]/80 mb-2 block">সাইজ নির্বাচন করুন</label>
+                  <label className="text-sm font-semibold text-[#1a3d1a]/80 mb-2 block">{t('Select a size','সাইজ নির্বাচন করুন')}</label>
                   <Select
                     value={selectedVariantId ?? product.variants[0]?._id}
                     onValueChange={setSelectedVariantId}
@@ -141,7 +146,7 @@ const ProductDetail = () => {
                     <SelectContent>
                       {product.variants.map((v) => (
                         <SelectItem key={v._id} value={v._id}>
-                          {v.label} — ৳{v.priceDiscounted} ({v.stock > 0 ? `${v.stock} স্টকে আছে` : 'স্টক নেই'})
+                          {v.label} — {formatBdt(v.priceDiscounted,locale)} ({v.stock>0?t(v.stock+' in stock',v.stock.toLocaleString(locale)+' স্টকে আছে'):t('Out of stock','স্টক নেই')})
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -150,11 +155,11 @@ const ProductDetail = () => {
               )}
 
               <p className={`text-sm font-medium mb-5 ${inStock ? 'text-green-700' : 'text-destructive'}`}>
-                {inStock ? `স্টকে আছে (${stock})` : 'স্টক নেই'}
+                {inStock?t('In stock','স্টকে আছে')+' ('+stock.toLocaleString(locale)+')':t('Out of stock','স্টক নেই')}
               </p>
 
               <div className="flex items-center gap-4 mb-6">
-                <label className="text-sm font-semibold text-[#1a3d1a]/80">পরিমাণ</label>
+                <label className="text-sm font-semibold text-[#1a3d1a]/80">{t('Quantity','পরিমাণ')}</label>
                 <div className="flex items-center border border-[#1a3d1a]/15 rounded-full">
                   <button
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
@@ -174,7 +179,7 @@ const ProductDetail = () => {
 
               <Button
                 size="lg"
-                disabled={!inStock || addToCartMutation.isPending}
+                disabled={!inStock || quantity > stock || addToCartMutation.isPending}
                 onClick={handleAddToCart}
                 className="w-full bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full shadow-md transition-all duration-300 hover:scale-[1.02]"
               >
@@ -183,7 +188,7 @@ const ProductDetail = () => {
                 ) : (
                   <ShoppingCart className="w-4 h-4 mr-2" />
                 )}
-                কার্টে যোগ করুন
+                {t('Add to cart','কার্টে যোগ করুন')}
               </Button>
 
               <div className="mt-8 border-t border-[#1a3d1a]/[0.08] pt-6">
@@ -212,7 +217,7 @@ const ProductDetail = () => {
 
           {related.length > 0 && (
             <div className="mt-16">
-              <h2 className="font-serif-display text-2xl text-[#1a3d1a] mb-6">সম্পর্কিত পণ্য</h2>
+              <h2 className="font-serif-display text-2xl text-[#1a3d1a] mb-6">{t('Related products','সম্পর্কিত পণ্য')}</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                 {related.map((p) => (
                   <ProductCard key={p._id} product={p} />

@@ -1,0 +1,16 @@
+.env*
+**/.env*
+postgres.local/**
+**/*.local/**
+**/*.dump
+**/*.backup
+**/*.pgpass
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.key
+**/accounts.json
+**/chromium-review-*/**
+**/browser-profiles/**
+**/*.zip
+**/*.7z

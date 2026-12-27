@@ -1,5 +1,9 @@
 import CartContent from '@/components/shop/CartContent';
+import {useAccountLocale} from './AccountLocale';
 
-const AccountCart = () => <CartContent />;
+function AccountCart() {
+  const {locale}=useAccountLocale();
+  return <CartContent locale={locale}/>;
+}
 
 export default AccountCart;

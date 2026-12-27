@@ -1,97 +1,59 @@
-import jwt from 'jsonwebtoken';
 import { Admin, type AdminDoc } from '../models/Admin.model.js';
 import { RefreshToken } from '../models/RefreshToken.model.js';
-import { env } from '../config/env.js';
+import { ADMIN_ROLES, type AdminRole } from '../config/constants.js';
 import { comparePassword } from '../utils/password.js';
-import { generateOpaqueToken, hashToken } from '../utils/tokens.js';
 import { Unauthorized } from '../errors/httpErrors.js';
+import { createSessionStore, signSessionAccess, verifySessionAccess } from './session.service.js';
 import type { Types } from 'mongoose';
+
+const sessions = createSessionStore(RefreshToken, 'adminId');
 
 export interface AccessTokenPayload {
   sub: string;
   email: string;
-  role: string;
-}
-
-export interface AuthResult {
-  admin: { id: string; name: string; email: string; role: string };
-  accessToken: string;
-  refreshToken: string;
-}
-
-function signAccessToken(admin: { _id: Types.ObjectId; email: string; role: string }): string {
-  const payload: AccessTokenPayload = { sub: String(admin._id), email: admin.email, role: admin.role };
-  const options: jwt.SignOptions = { expiresIn: env.JWT_ACCESS_EXPIRES_IN as jwt.SignOptions['expiresIn'] };
-  return jwt.sign(payload, env.JWT_ACCESS_SECRET, options);
-}
-
-async function issueRefreshToken(adminId: Types.ObjectId, userAgent?: string): Promise<string> {
-  const rawToken = generateOpaqueToken();
-  const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_EXPIRES_IN_DAYS * 24 * 60 * 60 * 1000);
-  await RefreshToken.create({ adminId, tokenHash: hashToken(rawToken), userAgent, expiresAt });
-  return rawToken;
+  role: AdminRole;
 }
 
 function toAuthAdmin(admin: AdminDoc & { _id: Types.ObjectId }) {
-  return { id: String(admin._id), name: admin.name, email: admin.email, role: admin.role };
-}
-
-export async function login(email: string, password: string, userAgent?: string): Promise<AuthResult> {
-  const admin = await Admin.findOne({ email: email.toLowerCase() });
-  if (!admin || !admin.isActive) throw Unauthorized('Invalid email or password');
-
-  const valid = await comparePassword(password, admin.passwordHash);
-  if (!valid) throw Unauthorized('Invalid email or password');
-
-  const accessToken = signAccessToken(admin);
-  const refreshToken = await issueRefreshToken(admin._id, userAgent);
-
-  return { admin: toAuthAdmin(admin), accessToken, refreshToken };
-}
-
-export async function refresh(rawToken: string, userAgent?: string): Promise<AuthResult> {
-  const tokenHash = hashToken(rawToken);
-  const stored = await RefreshToken.findOne({ tokenHash });
-  if (!stored) throw Unauthorized('Session expired, please log in again');
-
-  if (stored.revokedAt) {
-    // Reuse of an already-rotated-away token is a theft signal — kill every session for this admin.
-    await RefreshToken.updateMany(
-      { adminId: stored.adminId, revokedAt: null },
-      { $set: { revokedAt: new Date() } }
-    );
-    throw Unauthorized('Session invalidated for security reasons, please log in again');
+  if (admin.isActive !== true || !ADMIN_ROLES.includes(admin.role as AdminRole)) {
+    throw Unauthorized('Account is no longer active');
   }
-
-  if (stored.expiresAt < new Date()) throw Unauthorized('Session expired, please log in again');
-
-  const admin = await Admin.findById(stored.adminId);
-  if (!admin || !admin.isActive) throw Unauthorized('Account is no longer active');
-
-  stored.revokedAt = new Date();
-  await stored.save();
-
-  const accessToken = signAccessToken(admin);
-  const newRefreshToken = await issueRefreshToken(admin._id, userAgent);
-
-  return { admin: toAuthAdmin(admin), accessToken, refreshToken: newRefreshToken };
+  return { id: String(admin._id), name: admin.name, email: admin.email, role: admin.role as AdminRole };
 }
 
-export async function logout(rawToken: string): Promise<void> {
-  const tokenHash = hashToken(rawToken);
-  await RefreshToken.updateOne({ tokenHash, revokedAt: null }, { $set: { revokedAt: new Date() } });
-}
-
-export function verifyAccessToken(token: string): AccessTokenPayload {
-  try {
-    return jwt.verify(token, env.JWT_ACCESS_SECRET) as unknown as AccessTokenPayload;
-  } catch {
-    throw Unauthorized('Invalid or expired access token');
-  }
+async function loadActiveAdmin(id: string) {
+  const admin = await Admin.findById(id).select('+sessionGeneration').lean();
+  if (!admin) throw Unauthorized('Account is no longer active');
+  return { user: toAuthAdmin(admin), sessionGeneration: admin.sessionGeneration ?? 0 };
 }
 
 export async function getAdminById(id: string) {
-  const admin = await Admin.findById(id).lean();
-  if (!admin || !admin.isActive) throw Unauthorized('Account is no longer active');
-  return toAuthAdmin(admin as AdminDoc & { _id: Types.ObjectId });
+  return (await loadActiveAdmin(id)).user;
+}
+
+export async function login(email: string, password: string, userAgent?: string) {
+  const account = await Admin.findOne({ email: email.toLowerCase(), isActive: true }).select('+sessionGeneration');
+  if (!account || !await comparePassword(password, account.passwordHash)) {
+    throw Unauthorized('Invalid email or password');
+  }
+  const admin = toAuthAdmin(account);
+  const session = await sessions.issue(admin.id, account.sessionGeneration ?? 0, userAgent);
+  return { admin, ...session, accessToken: signSessionAccess('admin', admin.id, session.sessionId) };
+}
+
+export async function refresh(rawToken: unknown, expectedSessionId?: string) {
+  const { user: admin, ...session } = await sessions.rotate(rawToken, expectedSessionId, loadActiveAdmin);
+  return { admin, ...session, accessToken: signSessionAccess('admin', admin.id, session.sessionId) };
+}
+
+export async function logout(rawToken: unknown, expectedSessionId?: string, authorization?: string) {
+  const clearCookie = await sessions.revoke(rawToken, expectedSessionId);
+  await sessions.revokeFromAccess(authorization, 'admin');
+  return clearCookie;
+}
+
+export async function verifyAccessToken(token: string): Promise<AccessTokenPayload> {
+  const { sub, sid } = verifySessionAccess(token, 'admin');
+  const admin = await sessions.authenticate(sid, sub, loadActiveAdmin);
+  return { sub, email: admin.email, role: admin.role };
 }

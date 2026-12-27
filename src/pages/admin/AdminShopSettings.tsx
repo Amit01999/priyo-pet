@@ -8,41 +8,58 @@ import PageHeader from '@/components/admin/PageHeader';
 import SectionCard from '@/components/admin/SectionCard';
 import * as adminShopApi from '@/lib/api/adminShop.api';
 import { getApiErrorMessage } from '@/lib/api/client';
+import { useAdminAuth } from '@/contexts/AdminAuthContext';
+import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
+import { parseDeliveryCharge } from '@/lib/commercialFormat';
+import {useText} from '@/workspace/ui';
 
 const AdminShopSettings = () => {
+  const t=useText();
+  const { privateKey } = useAdminAuth();
+  const { privateKey: customerKey } = useCustomerAuth();
   const queryClient = useQueryClient();
   const [deliveryCharge, setDeliveryCharge] = useState('');
 
-  const { data, isLoading } = useQuery({ queryKey: ['admin-shop-settings'], queryFn: adminShopApi.getShopSettings });
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: privateKey('admin-shop-settings'), queryFn: adminShopApi.getShopSettings });
+  const amount = parseDeliveryCharge(deliveryCharge);
+  const valid = amount !== undefined;
 
   useEffect(() => {
     if (data) setDeliveryCharge(String(data.deliveryChargeBdt));
   }, [data]);
 
   const mutation = useMutation({
-    mutationFn: () => adminShopApi.updateShopSettings(Number(deliveryCharge)),
-    onSuccess: () => {
-      toast.success('Settings updated');
-      queryClient.invalidateQueries({ queryKey: ['admin-shop-settings'] });
+    mutationKey: privateKey('AdminShopSettings'),
+    mutationFn: (charge: number) => adminShopApi.updateShopSettings(charge),
+    onSuccess: (settings) => {
+      toast.success(t('Settings updated','সেটিংস সংরক্ষণ করা হয়েছে'));
+      queryClient.setQueryData(privateKey('admin-shop-settings'), settings);
+      void queryClient.invalidateQueries({ queryKey: ['shop-payment-info'] });
+      void queryClient.invalidateQueries({ queryKey: customerKey('cart') });
     },
-    onError: (err) => toast.error(getApiErrorMessage(err, 'Could not update settings')),
+    onError: (err) => toast.error(t(getApiErrorMessage(err,'Could not update settings'),'সেটিংস সংরক্ষণ করা যায়নি।')),
   });
 
   return (
     <div className="space-y-6 max-w-md">
-      <PageHeader title="Shop Settings" description="Store-wide configuration" />
+      <PageHeader title={t('Shop Settings','দোকানের সেটিংস')} description={t('Store-wide configuration','দোকানের সাধারণ সেটিংস')} />
 
       <SectionCard>
         {isLoading ? (
           <div className="flex items-center justify-center py-6">
             <Loader2 className="w-6 h-6 animate-spin text-[#1a3d1a]" />
           </div>
-        ) : (
+        ) : isError ? <p role="alert">{t('Could not load settings.','সেটিংস লোড করা যায়নি।')}{' '}
+          <Button variant="link" onClick={() => void refetch()}>{t('Retry','আবার চেষ্টা করুন')}</Button></p> : (
           <div className="space-y-4">
             <div>
-              <label className="text-sm font-semibold text-[#1a3d1a]/70 mb-1.5 block">Delivery Charge (BDT)</label>
+              <label htmlFor="delivery-charge" className="text-sm font-semibold text-[#1a3d1a]/70 mb-1.5 block">
+                {t('Delivery charge (BDT)','ডেলিভারি চার্জ (টাকা)')}</label>
               <Input
                 type="number"
+                id="delivery-charge"
+                step="any"
+                aria-invalid={!valid}
                 value={deliveryCharge}
                 onChange={(e) => setDeliveryCharge(e.target.value)}
                 min={0}
@@ -50,12 +67,12 @@ const AdminShopSettings = () => {
               />
             </div>
             <Button
-              disabled={mutation.isPending}
+              disabled={mutation.isPending || !valid || !data}
               className="bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full shadow-sm transition-all duration-300 hover:scale-[1.02]"
-              onClick={() => mutation.mutate()}
+              onClick={() => { if (amount !== undefined) mutation.mutate(amount); }}
             >
               {mutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
-              Save
+              {t('Save','সংরক্ষণ করুন')}
             </Button>
           </div>
         )}

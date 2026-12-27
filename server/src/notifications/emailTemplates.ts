@@ -40,7 +40,7 @@ function detailRow(label: string, value: string): string {
 export function bookingReceivedTemplate(appointment: AppointmentDoc): { subject: string; html: string } {
   const body = `
     <p>Thank you for submitting your appointment request.</p>
-    <p>We have received your application successfully. Our team will verify your payment and application within <strong>24 hours</strong>. After verification, you will receive another confirmation email.</p>
+    <p>Your appointment is pending while our team reviews your payment reference. A confirmation ticket is available once your payment is verified and the appointment is confirmed.</p>
     <table style="margin-top: 16px; border-collapse: collapse;">
       ${detailRow('Applicant Name', appointment.guardianName)}
       ${detailRow('Appointment Date', appointment.appointmentDate)}

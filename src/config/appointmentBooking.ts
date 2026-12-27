@@ -1,19 +1,20 @@
-/**
- * Master switch for the public campaign appointment booking form.
- *
- * Set to `true` to reopen booking — that single change restores the form, the hero's
- * "book appointment" CTA, and the booking-deadline badge. Nothing else needs editing:
- * the form, its validation, the API layer, and all backend/admin logic are untouched
- * and stay fully intact while this is `false`.
- *
- * NOTE: this gates the UI only. The public booking endpoint itself stays open — to close
- * bookings server-side, use the existing admin panel (Slot Management → Close Day, or the
- * campaign's registration window), which is the system's real enforcement mechanism.
- */
-export const IS_APPOINTMENT_BOOKING_OPEN = false;
+// Rehearsal uses synthetic records. The release build mirrors the separately
+// approved API switch. Server-side registration windows and slot rules still apply.
+export const IS_APPOINTMENT_BOOKING_OPEN =
+  (import.meta.env.DEV && import.meta.env.MODE === 'postgres-rehearsal') ||
+  (import.meta.env.PROD && import.meta.env.MODE === 'postgres-release' &&
+    import.meta.env.VITE_PRIYOPET_RELEASE_CAMPAIGN_BOOKING === '1');
+
+export function campaignBookingAvailable(
+  campaign: { registrationOpensAt: string; registrationClosesAt: string },
+  enabled = IS_APPOINTMENT_BOOKING_OPEN,
+  now = Date.now(),
+): boolean {
+  return enabled && now >= Date.parse(campaign.registrationOpensAt) && now <= Date.parse(campaign.registrationClosesAt);
+}
 
 export const BOOKING_CLOSED_TITLE =
-  'Appointment booking is currently closed. Please stay tuned for the next booking schedule.';
+  'Campaign appointment booking is currently closed.';
 
 export const BOOKING_CLOSED_SUBTITLE =
-  'Thank you for your interest. We will announce the next appointment schedule soon.';
+  'Check the campaign information for registration dates.';

@@ -1,37 +1,39 @@
-/**
- * Vercel serverless entry point.
- *
- * Deliberately plain JavaScript importing from the tsc build output (dist/):
- * Vercel's function builder re-type-checks any TypeScript entry with its own
- * compiler settings, which mishandle helmet's dual CJS/ESM types (TS2349).
- * Precompiling via `npm run build` (the project's buildCommand) and bundling
- * the emitted JS sidesteps that entirely.
- *
- * vercel.json rewrites every path to this function while preserving the
- * original URL, so the Express app's /api/... routes match unchanged.
- */
+// The established Vercel rewrite preserves the original URL. Import only the
+// selected application so a Preview invocation never loads MongoDB credentials.
+let application;
 
-// Ensure production mode is set for all downstream env checks.
-process.env.NODE_ENV = process.env.NODE_ENV ?? 'production';
-
-import { connectDB } from '../dist/config/db.js';
-import { createApp } from '../dist/app.js';
-
-// Create the Express app once per warm container — safe because createApp()
-// is pure (no I/O, no DB calls). This is reused across all invocations in
-// the same Vercel sandbox.
-const app = createApp();
-
-// One DB connection (+ unique-index sync) per warm container.
-// Reset on failure so the next invocation retries instead of perpetually
-// serving from a broken connection.
-let dbReady = null;
+async function initialize() {
+  if (process.env.PRIYOPET_VERCEL_DATASTORE === 'postgres') {
+    const { initializeVercelApplication } = await import('../dist/db/postgres/application/vercelRuntime.js');
+    return initializeVercelApplication();
+  }
+  if (process.env.VERCEL_ENV !== 'production' ||
+      ![undefined, 'mongo'].includes(process.env.PRIYOPET_VERCEL_DATASTORE)) {
+    throw new Error('No approved datastore for this deployment');
+  }
+  process.env.NODE_ENV ??= 'production';
+  const [{ connectDB }, { createApp }] = await Promise.all([
+    import('../dist/config/db.js'), import('../dist/app.js'),
+  ]);
+  await connectDB();
+  return createApp();
+}
 
 export default async function handler(req, res) {
-  dbReady ??= connectDB().catch((err) => {
-    dbReady = null;
-    throw err;
+  application ??= initialize().catch(error => {
+    application = undefined;
+    throw error;
   });
-  await dbReady;
+  let app;
+  try {
+    app = await application;
+  } catch {
+    console.error('PriyoPet application initialization failed');
+    res.statusCode = 503;
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ success: false, message: 'Service unavailable', errorCode: 'INTERNAL_ERROR' }));
+    return;
+  }
   app(req, res);
 }

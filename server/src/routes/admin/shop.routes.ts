@@ -7,10 +7,15 @@ import * as orderCtrl from '../../controllers/adminShopOrder.controller.js';
 import * as customerCtrl from '../../controllers/adminCustomer.controller.js';
 import * as settingsCtrl from '../../controllers/adminShopSettings.controller.js';
 import * as dashboardCtrl from '../../controllers/adminShopDashboard.controller.js';
+import { objectId } from '../../validators/primitives.js';
+import { NotFound } from '../../errors/httpErrors.js';
 
 const router = Router();
 
 router.use(requireAuth);
+router.param('id', (_req, _res, next, id: string) => {
+  next(objectId.safeParse(id).success ? undefined : NotFound('Record not found'));
+});
 
 router.get('/products', productCtrl.list);
 router.post('/products', productCtrl.create);
@@ -29,6 +34,7 @@ router.delete('/categories/:id', categoryCtrl.remove);
 
 router.get('/orders', orderCtrl.list);
 router.get('/orders/:id', orderCtrl.getById);
+router.post('/orders/:id/recover-checkout', orderCtrl.recoverCheckout);
 router.patch('/orders/:id/status', orderCtrl.updateStatus);
 router.patch('/orders/:id/verify-payment', orderCtrl.verifyPayment);
 router.patch('/orders/:id/reject-payment', orderCtrl.rejectPayment);

@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react';
+import { useText } from '@/workspace/ui';
+import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import * as adminShopApi from '@/lib/api/adminShop.api';
 import { getApiErrorMessage } from '@/lib/api/client';
+import { queueImageBatch } from '@/lib/orderedUploads';
 
 export interface ProductImageValue {
   url: string;
@@ -22,63 +24,86 @@ const MAX_FILE_SIZE_BYTES = 4 * 1024 * 1024;
 
 interface ProductImageUploadProps {
   value: ProductImageValue[];
-  onChange: (images: ProductImageValue[]) => void;
+  onChange: (update: (images: ProductImageValue[]) => ProductImageValue[]) => void;
+  onBusyChange: (busy: boolean) => void;
+  saved: { current: boolean };
   disabled?: boolean;
 }
 
-const ProductImageUpload = ({ value, onChange, disabled }: ProductImageUploadProps) => {
+const ProductImageUpload = ({ value, onChange, onBusyChange, saved, disabled }: ProductImageUploadProps) => {
+  const t = useText();
   const inputRef = useRef<HTMLInputElement>(null);
   // Only images uploaded *this session* get deleted immediately on remove — an image that was
   // already part of the saved product is left alone here; product.service.ts diffs and cleans
   // those up on save instead, so cancelling the whole dialog never deletes a still-saved image.
   const sessionUploadedPublicIds = useRef<Set<string>>(new Set());
+  const active = useRef(true);
+  const queued = useRef(Promise.resolve());
+  const pendingBatches = useRef(0);
   const [pending, setPending] = useState<PendingUpload[]>([]);
   const [isDragging, setIsDragging] = useState(false);
 
-  const uploadOne = (file: File) => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  useEffect(() => {
+    active.current = true;
+    const drafts = sessionUploadedPublicIds.current;
+    return () => {
+      active.current = false;
+      if (!saved.current) for (const id of drafts) void adminShopApi.deleteProductImage(id).catch(() => undefined);
+      drafts.clear();
+    };
+  }, [saved]);
+
+  const uploadOne = async (file: File) => {
+    const id = window.crypto.randomUUID();
     const previewUrl = URL.createObjectURL(file);
     setPending((prev) => [...prev, { id, previewUrl, progress: 0 }]);
 
-    adminShopApi
-      .uploadProductImage(file, (percent) => {
-        setPending((prev) => prev.map((p) => (p.id === id ? { ...p, progress: percent } : p)));
-      })
-      .then((uploaded) => {
-        sessionUploadedPublicIds.current.add(uploaded.publicId);
-        onChange([...value, uploaded]);
-      })
-      .catch((err) => {
-        toast.error(getApiErrorMessage(err, `Could not upload ${file.name}`));
-      })
-      .finally(() => {
-        setPending((prev) => prev.filter((p) => p.id !== id));
-        URL.revokeObjectURL(previewUrl);
+    try {
+      const uploaded = await adminShopApi.uploadProductImage(file, percent => {
+        if (active.current) setPending(prev => prev.map(p => p.id === id ? { ...p, progress: percent } : p));
       });
+      if (!active.current) {
+        void adminShopApi.deleteProductImage(uploaded.publicId).catch(() => undefined);
+        return;
+      }
+      sessionUploadedPublicIds.current.add(uploaded.publicId);
+      return uploaded;
+    } catch (err) {
+      if (active.current) toast.error(getApiErrorMessage(err, t(`Could not upload ${file.name}`,`${file.name} আপলোড করা যায়নি`)));
+    } finally {
+      if (active.current) setPending(prev => prev.filter(p => p.id !== id));
+      URL.revokeObjectURL(previewUrl);
+    }
   };
 
   const handleFiles = (files: FileList | File[]) => {
-    Array.from(files).forEach((file) => {
+    const uploads = Array.from(files).flatMap((file) => {
       if (!ACCEPTED_MIME_TYPES.includes(file.type)) {
-        toast.error(`${file.name}: only JPG, PNG, and WebP images are allowed.`);
-        return;
+        toast.error(t(`${file.name}: only JPG, PNG, and WebP images are allowed.`,`${file.name} শুধু JPG, PNG বা WebP ছবি দিন।`));
+        return [];
       }
       if (file.size > MAX_FILE_SIZE_BYTES) {
-        toast.error(`${file.name}: image must be smaller than 4MB.`);
-        return;
+        toast.error(t(`${file.name}: image must be smaller than 4MB.`,`${file.name} ছবির আকার ৪ এমবির মধ্যে রাখুন।`));
+        return [];
       }
-      uploadOne(file);
+      return [uploadOne(file)];
+    });
+    if (!uploads.length) return;
+    pendingBatches.current++;
+    onBusyChange(true);
+    queued.current = queueImageBatch(queued.current, uploads, result => {
+      if (active.current && result.length) onChange(previous => [...previous, ...result]);
+      pendingBatches.current--;
+      if (active.current && !pendingBatches.current) onBusyChange(false);
     });
   };
 
   const handleRemove = (index: number) => {
     const image = value[index];
-    onChange(value.filter((_, i) => i !== index));
+    onChange(previous => previous.filter((_, i) => i !== index));
     if (sessionUploadedPublicIds.current.has(image.publicId)) {
-      sessionUploadedPublicIds.current.delete(image.publicId);
-      adminShopApi.deleteProductImage(image.publicId).catch(() => {
-        /* best-effort cleanup only */
-      });
+      void adminShopApi.deleteProductImage(image.publicId).then(() => sessionUploadedPublicIds.current.delete(image.publicId))
+        .catch(error => toast.error(getApiErrorMessage(error, t('Image cleanup is pending.','ছবি অপসারণের কাজ বাকি আছে।'))));
     }
   };
 
@@ -110,7 +135,7 @@ const ProductImageUpload = ({ value, onChange, disabled }: ProductImageUploadPro
               disabled={disabled}
               onClick={() => handleRemove(index)}
               className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity disabled:opacity-0"
-              aria-label="Remove image"
+              aria-label={t('Remove image','ছবি সরান')}
             >
               <X className="w-3 h-3" />
             </button>
@@ -137,7 +162,7 @@ const ProductImageUpload = ({ value, onChange, disabled }: ProductImageUploadPro
           className="flex w-20 h-20 flex-shrink-0 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-[#1a3d1a]/20 text-[#1a3d1a]/50 transition-colors hover:border-[#1a3d1a]/40 hover:bg-[#F7FFF8] hover:text-[#1a3d1a] disabled:opacity-50"
         >
           <ImagePlus className="w-5 h-5" />
-          <span className="text-[10px]">Add Image</span>
+          <span className="text-[10px]">{t('Add Image','ছবি যোগ করুন')}</span>
         </button>
       </div>
 
@@ -154,7 +179,7 @@ const ProductImageUpload = ({ value, onChange, disabled }: ProductImageUploadPro
         }}
       />
 
-      <p className="mt-1.5 text-xs text-[#1a3d1a]/40">JPG, PNG, or WebP. Max 4MB each.</p>
+      <p className="mt-1.5 text-xs text-[#1a3d1a]/40">{t('JPG, PNG, or WebP. Max 4MB each.','JPG, PNG বা WebP। প্রতি ছবি সর্বোচ্চ ৪ এমবি।')}</p>
     </div>
   );
 };

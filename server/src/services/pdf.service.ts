@@ -31,10 +31,11 @@ const LOGO_WIDTH = LOGO_HEIGHT * LOGO_ASPECT_RATIO;
  *  admin manual download. Not a live lookup system — the embedded QR is a visual verification
  *  aid only (encodes the booking id), there is no scan endpoint behind it. */
 export async function generateTicketPdf(
-  appointment: AppointmentDoc,
-  campaign: CampaignDoc
+  appointment: Pick<AppointmentDoc, 'guardianName' | 'mobileNumber' | 'petName' | 'appointmentDate' | 'appointmentTime' | 'bookingStatus'>
+    & { _id: AppointmentDoc['_id'] | string; paymentReference?: string; ticketReference?: string },
+  campaign: Pick<CampaignDoc, 'title' | 'sponsor' | 'organizer' | 'venue'>
 ): Promise<Buffer> {
-  const qrDataUrl = await QRCode.toBuffer(`PRIYOPET-TICKET:${String(appointment._id)}`, {
+  const qrDataUrl = await QRCode.toBuffer(`PRIYOPET-TICKET:${appointment.ticketReference ?? String(appointment._id)}`, {
     margin: 1,
     width: 220,
     color: { dark: BRAND_GREEN, light: '#FFFFFF' },
@@ -96,14 +97,14 @@ export async function generateTicketPdf(
     row('Pet Name', appointment.petName);
     row('Appointment Date', appointment.appointmentDate);
     row('Reporting Time', appointment.appointmentTime);
-    row('Payment Reference (bKash)', appointment.paymentReference);
+    row('Payment Reference (bKash)', appointment.paymentReference ?? '');
 
     // QR code, right-aligned within the details column
     doc.image(qrDataUrl, pageWidth - margin - 120, 140, { width: 120 });
     doc
       .fontSize(8)
       .fillColor('#888888')
-      .text('Scan for verification', pageWidth - margin - 120, 264, { width: 120, align: 'center' });
+      .text('Booking reference QR', pageWidth - margin - 120, 264, { width: 120, align: 'center' });
 
     y += 10;
     doc
@@ -126,7 +127,7 @@ export async function generateTicketPdf(
       'Please arrive at least 10 minutes before your reporting time.',
       'Bring this ticket (printed or on your phone) along with your pet.',
       'Keep your pet on a leash or in a carrier at all times.',
-      'This vaccination service is completely free of charge.',
+      'The vaccine is free. The campaign service fee has been verified.',
     ];
     for (const line of instructions) {
       doc.fontSize(10).fillColor('#333333').text(`•  ${line}`, margin, y, { width: pageWidth - margin * 2 });
@@ -139,7 +140,9 @@ export async function generateTicketPdf(
       .fontSize(12)
       .fillColor(BRAND_GREEN)
       .text(
-        'Your appointment is confirmed. We look forward to seeing you and your pet!',
+        appointment.bookingStatus === 'Completed'
+          ? 'This appointment has been completed.'
+          : 'Your appointment is confirmed. We look forward to seeing you and your pet!',
         margin,
         y,
         { width: pageWidth - margin * 2 }
@@ -151,7 +154,14 @@ export async function generateTicketPdf(
 
 /** Renders a professional invoice PDF for a shop order — email attachment once payment is
  *  verified, or an admin/customer manual download. */
-export async function generateInvoicePdf(order: OrderDoc, customer: CustomerDoc): Promise<Buffer> {
+type InvoiceOrder = Pick<OrderDoc, 'orderNumber' | 'orderStatus' | 'paymentStatus' | 'shippingName' | 'shippingPhone' |
+  'shippingAddress' | 'shippingDistrict' | 'subtotal' | 'deliveryCharge' | 'total'> & {
+  createdAt?: Date | string | null;
+  paymentReference?: string | null;
+  items: Pick<OrderDoc['items'][number], 'name' | 'variantLabel' | 'quantity' | 'unitPriceRegular' | 'unitPriceDiscounted' | 'lineTotal'>[];
+};
+
+export async function generateInvoicePdf(order: InvoiceOrder, customer: { email?: CustomerDoc['email'] | null }): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 0 });
     const chunks: Buffer[] = [];
@@ -172,6 +182,9 @@ export async function generateInvoicePdf(order: OrderDoc, customer: CustomerDoc)
     if (fs.existsSync(LOGO_PATH)) {
       doc.image(LOGO_PATH, margin, (headerHeight - LOGO_HEIGHT) / 2, { height: LOGO_HEIGHT });
     }
+    const orderedAt = order.createdAt ? new Date(order.createdAt) : undefined;
+    const orderDate = orderedAt && !Number.isNaN(orderedAt.getTime())
+      ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dhaka', dateStyle: 'medium' }).format(orderedAt) : '';
     doc
       .font(FONT_BOLD)
       .fillColor('#FFFFFF')
@@ -181,38 +194,28 @@ export async function generateInvoicePdf(order: OrderDoc, customer: CustomerDoc)
       .fontSize(11)
       .fillColor('#D9E8D9')
       .text(`Order #${order.orderNumber}`, textX, 52, { width: pageWidth - margin - textX })
-      .text(`Status: ${order.orderStatus}`, textX, 70, { width: pageWidth - margin - textX });
+      .text(`Order: ${order.orderStatus} | Payment: ${order.paymentStatus}`, textX, 70, { width: pageWidth - margin - textX });
 
     let y = headerHeight + 25;
 
     doc.font(FONT_BOLD).fontSize(12).fillColor(BRAND_GREEN).text('Bill To', margin, y);
     doc.font(FONT_REGULAR).fontSize(10).fillColor('#333333');
     y += 18;
-    doc.text(order.shippingName, margin, y);
-    y += 14;
-    doc.text(order.shippingPhone, margin, y);
-    y += 14;
-    doc.text(`${order.shippingAddress}, ${order.shippingDistrict}`, margin, y, { width: 260 });
-    y += 30;
+    const addressWidth = 260;
+    for (const line of [order.shippingName, order.shippingPhone, `${order.shippingAddress}, ${order.shippingDistrict}`]) {
+      doc.text(line, margin, y, { width: addressWidth });
+      y = doc.y + 2;
+    }
 
-    doc
-      .font(FONT_BOLD)
-      .fontSize(10)
-      .fillColor('#666666')
-      .text(`Order Date: ${new Date(order.createdAt).toLocaleDateString()}`, pageWidth - margin - 200, headerHeight + 25, {
-        width: 200,
-        align: 'right',
-      })
-      .text(`Payment Reference: ${order.paymentReference}`, pageWidth - margin - 200, headerHeight + 40, {
-        width: 200,
-        align: 'right',
-      })
-      .text(`Customer Email: ${customer.email}`, pageWidth - margin - 200, headerHeight + 55, {
-        width: 200,
-        align: 'right',
-      });
+    const metadataWidth = 230;
+    let metadataY = headerHeight + 25;
+    doc.font(FONT_BOLD).fontSize(10).fillColor('#666666');
+    for (const line of [`Order Date: ${orderDate}`, `Payment Reference: ${order.paymentReference ?? ''}`, `Customer Email: ${customer.email ?? ''}`]) {
+      doc.text(line, pageWidth - margin - metadataWidth, metadataY, { width: metadataWidth, align: 'right' });
+      metadataY = doc.y + 4;
+    }
 
-    y += 10;
+    y = Math.max(y, metadataY) + 24;
     doc.moveTo(margin, y).lineTo(pageWidth - margin, y).strokeColor('#DDDDDD').stroke();
     y += 15;
 
@@ -231,10 +234,18 @@ export async function generateInvoicePdf(order: OrderDoc, customer: CustomerDoc)
     for (const item of order.items) {
       const label = item.variantLabel ? `${item.name} (${item.variantLabel})` : item.name;
       doc.text(label, col.name, y, { width: 260 });
+      const nameBottom = doc.y;
       doc.text(String(item.quantity), col.qty, y, { width: 60, align: 'right' });
       doc.text(`৳${item.unitPriceDiscounted}`, col.price, y, { width: 70, align: 'right' });
+      let priceBottom = doc.y;
       doc.text(`৳${item.lineTotal}`, col.total, y, { width: 70, align: 'right' });
-      y += 20;
+      if (item.unitPriceRegular > item.unitPriceDiscounted) {
+        doc.fontSize(8).fillColor('#666666')
+          .text(`Regular ৳${item.unitPriceRegular}`, col.price, priceBottom, { width: 70, align: 'right' });
+        priceBottom = doc.y;
+        doc.fontSize(10).fillColor('#111111');
+      }
+      y = Math.max(y + 20, nameBottom + 6, priceBottom + 6);
     }
 
     y += 10;

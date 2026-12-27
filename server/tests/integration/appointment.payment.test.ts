@@ -47,7 +47,7 @@ describe('bKash payment verification', () => {
     );
     const created = await createAppointment(campaign, input, { source: 'public' });
 
-    const verified = await verifyPayment(String(created._id), String(admin._id));
+    const verified = await verifyPayment(String(campaign._id), String(created._id), String(admin._id));
     expect(verified.paymentStatus).toBe('Verified');
     expect(verified.bookingStatus).toBe('Confirmed');
     expect(String(verified.verifiedBy)).toBe(String(admin._id));
@@ -61,7 +61,7 @@ describe('bKash payment verification', () => {
     const input = createAppointmentSchema.parse(validAppointmentPayload({ appointmentDate: date, slotNumber: 1 }));
     const created = await createAppointment(campaign, input, { source: 'public' });
 
-    const rejected = await rejectPayment(String(created._id), String(admin._id), 'Reference not found in statement');
+    const rejected = await rejectPayment(String(campaign._id), String(created._id), String(admin._id), 'Reference not found in statement');
     expect(rejected.paymentStatus).toBe('Rejected');
     expect(rejected.bookingStatus).toBe('Cancelled');
     expect(rejected.paymentRejectionReason).toBe('Reference not found in statement');
@@ -80,9 +80,9 @@ describe('bKash payment verification', () => {
       validAppointmentPayload({ appointmentDate: campaign.dates[0], slotNumber: 1 })
     );
     const created = await createAppointment(campaign, input, { source: 'public' });
-    await verifyPayment(String(created._id), String(admin._id));
+    await verifyPayment(String(campaign._id), String(created._id), String(admin._id));
 
-    await expect(verifyPayment(String(created._id), String(admin._id))).rejects.toMatchObject({
+    await expect(verifyPayment(String(campaign._id), String(created._id), String(admin._id))).rejects.toMatchObject({
       errorCode: 'PAYMENT_ALREADY_RESOLVED',
     });
   });

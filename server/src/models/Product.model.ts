@@ -6,6 +6,9 @@ const variantSchema = new Schema(
     priceRegular: { type: Number, required: true, min: 0 },
     priceDiscounted: { type: Number, required: true, min: 0 },
     stock: { type: Number, required: true, min: 0, default: 0 },
+    isEnabled: { type: Boolean, default: true },
+    isRetired: { type: Boolean, default: false },
+    previousLabels: { type: [String], default: undefined, select: false },
   },
   { _id: true }
 );
@@ -22,6 +25,7 @@ const productSchema = new Schema(
     // image can be deleted from Cloudinary later (see product.service.ts). Not positionally
     // matched to `images` — it's just the current set of Cloudinary assets this product owns.
     imagePublicIds: { type: [String], default: [] },
+    imageAssets: { type: [new Schema({ url: String, publicId: String }, { _id: false })], default: undefined },
 
     /** When true, pricing/stock live per-entry in `variants`; when false, the top-level
      *  price/stock fields apply. Keeps the common single-SKU case (no variant UI) simple
@@ -33,6 +37,11 @@ const productSchema = new Schema(
     variants: { type: [variantSchema], default: [] },
 
     isEnabled: { type: Boolean, default: true },
+    archivedAt: { type: Date },
+    inventoryRevision: { type: Number, default: 0 },
+    catalogRevision: { type: Number, default: 0 },
+    inventoryOperation: { type: String, select: false },
+    stockRestorationReceipts: { type: [String], select: false, default: undefined },
   },
   { timestamps: true }
 );
@@ -47,6 +56,9 @@ export interface ProductVariant {
   priceRegular: number;
   priceDiscounted: number;
   stock: number;
+  isEnabled?: boolean;
+  isRetired?: boolean;
+  previousLabels?: string[];
 }
 
 export interface ProductDoc {
@@ -57,12 +69,18 @@ export interface ProductDoc {
   categoryId?: Types.ObjectId;
   images: string[];
   imagePublicIds: string[];
+  imageAssets?: { url: string; publicId?: string }[];
   hasVariants: boolean;
   priceRegular?: number;
   priceDiscounted?: number;
   stock?: number;
   variants: ProductVariant[];
   isEnabled: boolean;
+  archivedAt?: Date;
+  inventoryRevision?: number;
+  catalogRevision?: number;
+  inventoryOperation?: string;
+  stockRestorationReceipts?: string[];
   createdAt: Date;
   updatedAt: Date;
 }

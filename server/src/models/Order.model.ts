@@ -4,6 +4,7 @@ import { ORDER_STATUS, PAYMENT_STATUS, PAYMENT_METHODS } from '../config/constan
 const orderItemSchema = new Schema(
   {
     productId: { type: Schema.Types.ObjectId, ref: 'Product', required: true },
+    variantId: { type: Schema.Types.ObjectId },
     name: { type: String, required: true },
     image: { type: String, default: '' },
     variantLabel: { type: String, default: null },
@@ -11,6 +12,7 @@ const orderItemSchema = new Schema(
     unitPriceDiscounted: { type: Number, required: true },
     quantity: { type: Number, required: true, min: 1 },
     lineTotal: { type: Number, required: true },
+    cartLineId: { type: String, select: false },
   },
   { _id: false }
 );
@@ -53,9 +55,16 @@ const orderSchema = new Schema(
     paymentRejectionReason: { type: String, trim: true },
 
     statusHistory: { type: [statusHistoryEntrySchema], default: [] },
+    stockRestorationStatus: { type: String, enum: ['Pending', 'Completed'] },
+    stockRestorationIssue: { type: String },
+    checkoutKey: { type: String, select: false },
+    checkoutFingerprint: { type: String, select: false },
+    checkoutQuote: { type: String, select: false },
+    checkoutState: { type: String, enum: ['Validating', 'Reserving', 'Aborting', 'Aborted', 'Committed', 'Completed'] },
+    checkoutInProgress: { type: Boolean, select: false },
+    checkoutFailure: { type: String },
 
-    /** true unless orderStatus === 'Cancelled' — same isActive/partial-index workaround used
-     *  by Appointment, so a cancelled order's paymentReference can be reused. */
+    /** Active orders and in-progress checkout drafts hold a payment reference claim. */
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }
@@ -72,9 +81,21 @@ orderSchema.index(
 orderSchema.index({ customerId: 1, createdAt: -1 });
 orderSchema.index({ orderStatus: 1 });
 orderSchema.index({ paymentStatus: 1 });
+orderSchema.index({ paymentReference: 1, paymentStatus: 1 }, { collation: { locale: 'en', strength: 2 } });
+orderSchema.index({ customerId: 1, checkoutKey: 1 }, {
+  unique: true, partialFilterExpression: { checkoutKey: { $exists: true } },
+});
+orderSchema.index({ customerId: 1, checkoutInProgress: 1 }, {
+  unique: true, partialFilterExpression: { checkoutInProgress: true },
+});
+orderSchema.index({ stockRestorationStatus: 1, updatedAt: -1 });
+orderSchema.index({ checkoutState: 1, updatedAt: -1 });
+
+export const publishedOrders = { checkoutState: { $nin: ['Validating', 'Reserving', 'Aborting', 'Aborted'] } };
 
 export interface OrderItemSnapshot {
   productId: Types.ObjectId;
+  variantId?: Types.ObjectId | null;
   name: string;
   image: string;
   variantLabel: string | null;
@@ -82,6 +103,7 @@ export interface OrderItemSnapshot {
   unitPriceDiscounted: number;
   quantity: number;
   lineTotal: number;
+  cartLineId?: string;
 }
 
 export interface OrderStatusHistoryEntry {
@@ -113,6 +135,14 @@ export interface OrderDoc {
   verifiedAt?: Date;
   paymentRejectionReason?: string;
   statusHistory: OrderStatusHistoryEntry[];
+  stockRestorationStatus?: 'Pending' | 'Completed';
+  stockRestorationIssue?: string;
+  checkoutKey?: string;
+  checkoutFingerprint?: string;
+  checkoutQuote?: string;
+  checkoutState?: 'Validating' | 'Reserving' | 'Aborting' | 'Aborted' | 'Committed' | 'Completed';
+  checkoutInProgress?: boolean;
+  checkoutFailure?: string;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;

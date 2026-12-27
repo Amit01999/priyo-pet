@@ -1,5 +1,5 @@
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { CLINIC_FACEBOOK, CLINIC_PHONE, CLINIC_TEL } from '@/config/clinicContact';
+
 import { Phone, MapPin, Clock } from 'lucide-react';
 import logo from '../../public/logo1.png';
 import { SERVICE_HOURS } from '@/config/serviceHours';
@@ -15,14 +15,12 @@ const Footer = () => {
   ];
 
   const quickLinks = [
-    'About Us',
-    'Our Services',
-    'Meet Our Vets',
-    'Testimonials',
-    'Book Appointment',
-    'Emergency Care',
+    ['About Us', '/#about'],
+    ['Pet Shop', '/shop'],
+    ['Meet Our Vets', '/#vets'],
+    ['Testimonials', '/#testimonials'],
+    ['Contact the Clinic', '/#contact'],
   ];
-
   return (
     <footer className="relative bg-[#1a3d1a] text-white overflow-hidden">
       <div
@@ -52,7 +50,7 @@ const Footer = () => {
             <div className="space-y-2.5 pt-1">
               <div className="flex items-center gap-2.5 text-sm text-white/70">
                 <Phone className="w-4 h-4 text-[#E86A10] flex-shrink-0" />
-                <span>+8801973968669</span>
+                <a href={CLINIC_TEL}>{CLINIC_PHONE}</a>
               </div>
               <div className="flex items-start gap-2.5 text-sm text-white/70">
                 <MapPin className="w-4 h-4 text-[#E86A10] flex-shrink-0 mt-0.5" />
@@ -82,7 +80,7 @@ const Footer = () => {
               {services.map((service, index) => (
                 <li key={index}>
                   <a
-                    href="#services"
+                    href="/#contact"
                     className="text-white/60 hover:text-[#E86A10] transition-colors duration-200 text-sm"
                   >
                     {service}
@@ -96,50 +94,22 @@ const Footer = () => {
           <div>
             <h4 className="font-serif-display text-lg mb-5">Quick Links</h4>
             <ul className="space-y-2.5">
-              {quickLinks.map((link, index) => (
+              {quickLinks.map(([label, href], index) => (
                 <li key={index}>
                   <a
-                    href={`#${link.toLowerCase().replace(/\s+/g, '-')}`}
+                    href={href}
                     className="text-white/60 hover:text-[#E86A10] transition-colors duration-200 text-sm"
                   >
-                    {link}
+                    {label}
                   </a>
                 </li>
               ))}
             </ul>
           </div>
 
-          {/* Newsletter */}
           <div>
             <h4 className="font-serif-display text-lg mb-5">Stay Connected</h4>
-            <p className="text-white/60 text-sm mb-4">
-              Subscribe to get pet care tips and clinic updates.
-            </p>
-
-            <div className="space-y-3">
-              <Input
-                placeholder="Enter your email"
-                className="bg-white/10 border-white/15 text-white placeholder:text-white/40 rounded-xl h-11 focus-visible:ring-[#E86A10]/40 focus:border-[#E86A10]/50"
-              />
-              <Button className="w-full bg-[#E86A10] hover:bg-[#d45e0d] rounded-full shadow-md transition-all duration-300 hover:scale-[1.02]">
-                Subscribe
-              </Button>
-            </div>
-
-            {/* Social Media */}
-            <div className="mt-7">
-              <p className="text-sm text-white/50 mb-3">Follow us on:</p>
-              <div className="flex gap-3">
-                {['FB', 'IG', 'WA'].map((label) => (
-                  <div
-                    key={label}
-                    className="w-9 h-9 bg-white/10 rounded-full flex items-center justify-center hover:bg-[#E86A10] transition-all duration-300 hover:scale-110 cursor-pointer"
-                  >
-                    <span className="text-xs font-semibold">{label}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <a href={CLINIC_FACEBOOK} className="text-white/60 hover:text-[#E86A10] transition-colors text-sm">Priyo Pet on Facebook</a>
           </div>
         </div>
       </div>
@@ -152,15 +122,7 @@ const Footer = () => {
               © {new Date().getFullYear()} Priyo Pet & Vet Care. All rights reserved.
             </p>
             <div className="flex gap-6 text-sm">
-              <a href="#" className="text-white/50 hover:text-[#E86A10] transition-colors duration-200">
-                Privacy Policy
-              </a>
-              <a href="#" className="text-white/50 hover:text-[#E86A10] transition-colors duration-200">
-                Terms of Service
-              </a>
-              <a href="#" className="text-white/50 hover:text-[#E86A10] transition-colors duration-200">
-                Contact Us
-              </a>
+              <a href="/#contact" className="text-white/50 hover:text-[#E86A10] transition-colors duration-200">Contact Us</a>
             </div>
           </div>
         </div>

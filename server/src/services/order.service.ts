@@ -1,247 +1,167 @@
 import { Types } from 'mongoose';
-import { Order, type OrderDoc } from '../models/Order.model.js';
-import { Product, type ProductDoc } from '../models/Product.model.js';
+import type { CustomerOrderSummary } from '../domain/adminCustomer.js';
+import { Order, publishedOrders, type OrderDoc } from '../models/Order.model.js';
+import { Product } from '../models/Product.model.js';
+import { Appointment } from '../models/Appointment.model.js';
 import { Customer, type CustomerDoc } from '../models/Customer.model.js';
 import { NotFound, Conflict, BadRequest } from '../errors/httpErrors.js';
 import { ERROR_CODES, type OrderStatus } from '../config/constants.js';
 import { buildPageResult, type PageResult } from '../utils/pagination.js';
-import { getCartView, clearCart } from './cart.service.js';
-import { decrementStock, restoreStock } from './product.service.js';
 import * as shopNotifications from '../notifications/shopNotifications.js';
+import { finishStockRestoration } from './orderStock.service.js';
+import { notifyAfterCommit } from '../notifications/afterCommit.js';
+import { canCustomerCancelOrder, canRejectOrderPayment, canVerifyOrderPayment, orderStatusActions } from '../domain/paymentWorkflow.js';
 
-export interface CheckoutInput {
-  shippingName: string;
-  shippingPhone: string;
-  shippingAddress: string;
-  shippingDistrict: string;
-  notes?: string;
-  paymentReference: string;
-  paymentConfirmedByUser: true;
-}
+export { checkout, resumeCheckout } from './checkout.service.js';
 
-const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  Pending: ['Approved', 'Cancelled'],
-  Approved: ['Processing', 'Cancelled'],
-  Processing: ['Shipped', 'Cancelled'],
-  Shipped: ['Delivered'],
-  Delivered: [],
-  Cancelled: [],
-};
-
-function generateOrderNumber(): string {
-  const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const randomPart = Math.random().toString(36).slice(2, 7).toUpperCase();
-  return `PP-${datePart}-${randomPart}`;
-}
-
-function mapDuplicateKeyError(err: unknown): Error {
-  const mongoErr = err as { code?: number; keyPattern?: Record<string, number> };
-  if (mongoErr?.code === 11000 && mongoErr.keyPattern && 'paymentReference' in mongoErr.keyPattern) {
-    return Conflict(
-      'This bKash reference number has already been used on another active order.',
-      ERROR_CODES.DUPLICATE_PAYMENT_REFERENCE
-    );
-  }
-  return err as Error;
-}
-
-export async function checkout(customerId: string, input: CheckoutInput): Promise<OrderDoc> {
-  const cartView = await getCartView(customerId);
-  if (cartView.items.length === 0) throw Conflict('Your cart is empty', ERROR_CODES.CART_EMPTY);
-
-  const unavailable = cartView.items.filter((i) => !i.isAvailable);
-  if (unavailable.length > 0) {
-    throw Conflict(
-      `${unavailable.map((i) => i.name).join(', ')} ${unavailable.length > 1 ? 'are' : 'is'} no longer available in the requested quantity`,
-      ERROR_CODES.OUT_OF_STOCK
-    );
-  }
-
-  // Decrement stock for every line item, atomically per-item (see product.service.ts). This
-  // codebase has no multi-document transactions anywhere (single-node-friendly, matches the
-  // existing slot-booking design), so on a partial failure we manually compensate by restoring
-  // whatever already succeeded rather than leaving stock permanently short.
-  const decremented: { productId: Types.ObjectId; variantId: Types.ObjectId | null; quantity: number }[] = [];
-  try {
-    for (const item of cartView.items) {
-      const productId = new Types.ObjectId(item.productId);
-      const variantId = item.variantId ? new Types.ObjectId(item.variantId) : null;
-      await decrementStock(productId, variantId, item.quantity);
-      decremented.push({ productId, variantId, quantity: item.quantity });
-    }
-  } catch (err) {
-    for (const d of decremented) {
-      await restoreStock(d.productId, d.variantId, d.quantity);
-    }
-    throw err;
-  }
-
-  let order;
-  try {
-    order = await Order.create({
-      orderNumber: generateOrderNumber(),
-      customerId,
-      items: cartView.items.map((i) => ({
-        productId: i.productId,
-        name: i.name,
-        image: i.image,
-        variantLabel: i.variantLabel,
-        unitPriceRegular: i.priceRegular,
-        unitPriceDiscounted: i.priceDiscounted,
-        quantity: i.quantity,
-        lineTotal: i.lineTotal,
-      })),
-      shippingName: input.shippingName,
-      shippingPhone: input.shippingPhone,
-      shippingAddress: input.shippingAddress,
-      shippingDistrict: input.shippingDistrict,
-      notes: input.notes ?? '',
-      subtotal: cartView.subtotal,
-      deliveryCharge: cartView.deliveryCharge,
-      total: cartView.total,
-      orderStatus: 'Pending',
-      paymentMethod: 'bKash',
-      paymentAmount: cartView.total,
-      paymentReference: input.paymentReference,
-      paymentConfirmedByUser: input.paymentConfirmedByUser,
-      paymentStatus: 'Pending Verification',
-      statusHistory: [{ status: 'Pending', at: new Date(), changedBy: 'customer' }],
-      isActive: true,
-    });
-  } catch (err) {
-    for (const d of decremented) {
-      await restoreStock(d.productId, d.variantId, d.quantity);
-    }
-    throw mapDuplicateKeyError(err);
-  }
-
-  await clearCart(customerId);
-
-  const customer = await Customer.findById(customerId).lean<CustomerDoc>();
-  if (customer) {
-    await shopNotifications.sendOrderReceived(order.toObject() as unknown as OrderDoc, customer);
-  }
-
-  return order.toObject() as unknown as OrderDoc;
+export async function getCustomerOrderSummary(customerId: string): Promise<CustomerOrderSummary> {
+  const [totals] = await Order.aggregate<CustomerOrderSummary>([
+    { $match: { customerId: new Types.ObjectId(customerId), ...publishedOrders } },
+    { $group: {
+      _id: null,
+      totalOrders: { $sum: 1 },
+      pendingOrders: { $sum: { $cond: [{ $eq: ['$orderStatus', 'Pending'] }, 1, 0] } },
+      completedOrders: { $sum: { $cond: [{ $eq: ['$orderStatus', 'Delivered'] }, 1, 0] } },
+      totalSpent: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'Verified'] }, { $ifNull: ['$paymentAmount', '$total'] }, 0] } },
+    } },
+  ]);
+  return {
+    totalOrders: totals?.totalOrders ?? 0, totalSpent: totals?.totalSpent ?? 0,
+    pendingOrders: totals?.pendingOrders ?? 0, completedOrders: totals?.completedOrders ?? 0,
+  };
 }
 
 export async function listOrdersForCustomer(
   customerId: string,
   query: { page: number; limit: number }
 ): Promise<PageResult<OrderDoc>> {
-  const filter = { customerId };
+  const filter = { customerId, ...publishedOrders };
   const skip = (query.page - 1) * query.limit;
   const [data, total] = await Promise.all([
-    Order.find(filter).sort({ createdAt: -1 }).skip(skip).limit(query.limit).lean<OrderDoc[]>(),
+    Order.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(query.limit).lean<OrderDoc[]>(),
     Order.countDocuments(filter),
   ]);
   return buildPageResult(data, total, query.page, query.limit);
 }
 
 export async function getOrderById(id: string, ownerCustomerId?: string): Promise<OrderDoc> {
-  const filter: Record<string, unknown> = { _id: id };
+  if (!/^[a-f\d]{24}$/i.test(id)) throw NotFound('Order not found');
+  const filter: Record<string, unknown> = { _id: id, ...publishedOrders };
   if (ownerCustomerId) filter.customerId = ownerCustomerId;
   const order = await Order.findOne(filter).lean<OrderDoc>();
   if (!order) throw NotFound('Order not found');
   return order;
 }
 
-async function restoreStockForOrder(order: OrderDoc): Promise<void> {
-  for (const item of order.items) {
-    const variant = item.variantLabel
-      ? (await Product.findById(item.productId).lean<ProductDoc>())?.variants.find((v) => v.label === item.variantLabel)
-      : undefined;
-    await restoreStock(item.productId, variant?._id ?? null, item.quantity);
-  }
+export async function getOrderForStaffReview(id: string) {
+  const order = await getOrderById(id);
+  if (order.paymentStatus !== 'Pending Verification') return order;
+  const collation = { locale: 'en', strength: 2 as const };
+  const [campaignClaim, verifiedOrder] = await Promise.all([
+    Appointment.exists({ paymentReference: order.paymentReference, $or: [{ isActive: true }, { paymentStatus: 'Verified' }] }).collation(collation),
+    Order.exists({ _id: { $ne: order._id }, paymentReference: order.paymentReference, paymentStatus: 'Verified' }).collation(collation),
+  ]);
+  return { ...order, paymentReferenceNeedsReview: !!(campaignClaim || verifiedOrder) };
+}
+
+async function updateOrderWorkflow(
+  current: OrderDoc,
+  nextStatus: OrderStatus,
+  changedBy: string,
+  changes: Record<string, unknown> = {},
+  at = new Date(),
+  ownerCustomerId?: string
+): Promise<OrderDoc> {
+  const updated = await Order.findOneAndUpdate(
+    {
+      _id: current._id,
+      ...(ownerCustomerId ? { customerId: ownerCustomerId } : {}),
+      orderStatus: current.orderStatus,
+      paymentStatus: current.paymentStatus ?? { $exists: false },
+      isActive: current.isActive ?? { $exists: false },
+    },
+    {
+      $set: {
+        ...changes,
+        orderStatus: nextStatus,
+        isActive: nextStatus !== 'Cancelled',
+        ...(nextStatus === 'Cancelled' ? { stockRestorationStatus: 'Pending' } : {}),
+      },
+      ...(nextStatus !== current.orderStatus ? { $push: { statusHistory: { status: nextStatus, at, changedBy } } } : {}),
+    },
+    { new: true, runValidators: true }
+  ).lean<OrderDoc>();
+  if (!updated) throw Conflict('The order changed. Reload it before trying again.', ERROR_CODES.WORKFLOW_CONFLICT);
+  return updated;
 }
 
 export async function updateOrderStatus(id: string, nextStatus: OrderStatus, changedBy: string): Promise<OrderDoc> {
-  const current = await Order.findById(id);
-  if (!current) throw NotFound('Order not found');
-
-  const currentStatus = current.orderStatus as OrderStatus;
-  const allowed = ORDER_STATUS_TRANSITIONS[currentStatus] ?? [];
-  if (!allowed.includes(nextStatus)) {
-    throw BadRequest(`Cannot move an order from ${currentStatus} to ${nextStatus}`, {
-      orderStatus: [`Illegal transition: ${currentStatus} -> ${nextStatus}`],
-    });
+  const current = await getOrderById(id);
+  if (nextStatus === 'Cancelled' && current.orderStatus === 'Cancelled' && current.stockRestorationStatus === 'Pending') {
+    return finishStockRestoration(current);
+  }
+  if (!orderStatusActions(current).includes(nextStatus)) {
+    throw BadRequest(`Cannot move an order from ${current.orderStatus} to ${nextStatus} with its current payment status`);
   }
 
-  if (nextStatus === 'Cancelled') {
-    await restoreStockForOrder(current.toObject() as unknown as OrderDoc);
-  }
-
-  current.orderStatus = nextStatus;
-  current.isActive = nextStatus !== 'Cancelled';
-  current.statusHistory.push({ status: nextStatus, at: new Date(), changedBy });
-  await current.save();
-
-  return current.toObject() as unknown as OrderDoc;
+  const updated = await updateOrderWorkflow(current, nextStatus, changedBy);
+  return nextStatus === 'Cancelled' ? finishStockRestoration(updated) : updated;
 }
 
 export async function cancelOrderByCustomer(customerId: string, orderId: string): Promise<OrderDoc> {
-  const order = await Order.findOne({ _id: orderId, customerId });
-  if (!order) throw NotFound('Order not found');
-  if (order.orderStatus !== 'Pending') {
-    throw Conflict('This order can no longer be cancelled — it has already been approved', ERROR_CODES.PAYMENT_ALREADY_RESOLVED);
+  const current = await getOrderById(orderId, customerId);
+  const lastChange = current.statusHistory?.at(-1);
+  if (current.orderStatus === 'Cancelled' && current.stockRestorationStatus === 'Pending' &&
+      lastChange?.status === 'Cancelled' && lastChange.changedBy === 'customer') {
+    return finishStockRestoration(current);
   }
-  return updateOrderStatus(orderId, 'Cancelled', 'customer');
+  if (!canCustomerCancelOrder(current)) {
+    throw Conflict('Only your pending order can be cancelled', ERROR_CODES.WORKFLOW_CONFLICT);
+  }
+  const updated = await updateOrderWorkflow(current, 'Cancelled', 'customer', {}, new Date(), customerId);
+  return finishStockRestoration(updated);
 }
 
-function assertPendingVerification(order: Pick<OrderDoc, 'paymentStatus'>): void {
+function assertPendingVerification(order: OrderDoc): void {
   if (order.paymentStatus !== 'Pending Verification') {
-    throw Conflict(
-      `Payment has already been marked "${order.paymentStatus}" for this order.`,
-      ERROR_CODES.PAYMENT_ALREADY_RESOLVED
-    );
+    throw Conflict('Order payment is no longer awaiting verification', ERROR_CODES.PAYMENT_ALREADY_RESOLVED);
   }
 }
 
 export async function verifyOrderPayment(orderId: string, adminId: string): Promise<OrderDoc> {
-  const current = await Order.findById(orderId).lean<OrderDoc>();
-  if (!current) throw NotFound('Order not found');
+  const current = await getOrderById(orderId);
   assertPendingVerification(current);
+  if (!canVerifyOrderPayment(current)) throw BadRequest('This order is no longer eligible for payment approval');
+  const at = new Date();
+  const updated = await updateOrderWorkflow(current, 'Approved', adminId, {
+    paymentStatus: 'Verified', verifiedBy: adminId, verifiedAt: at,
+  }, at);
 
-  await updateOrderStatus(orderId, 'Approved', adminId);
-
-  const updated = await Order.findByIdAndUpdate(
-    orderId,
-    { $set: { paymentStatus: 'Verified', verifiedBy: adminId, verifiedAt: new Date() } },
-    { new: true }
-  ).lean<OrderDoc>();
-  if (!updated) throw NotFound('Order not found');
-
-  const customer = await Customer.findById(updated.customerId).lean<CustomerDoc>();
-  if (customer) await shopNotifications.sendOrderPaymentVerified(updated, customer);
-
+  await notifyAfterCommit('order payment verified', orderId, async () => {
+    const customer = await Customer.findById(updated.customerId).lean<CustomerDoc>();
+    if (customer) await shopNotifications.sendOrderPaymentVerified(updated, customer);
+  });
   return updated;
 }
 
 export async function rejectOrderPayment(orderId: string, adminId: string, reason?: string): Promise<OrderDoc> {
-  const current = await Order.findById(orderId).lean<OrderDoc>();
-  if (!current) throw NotFound('Order not found');
+  const current = await getOrderById(orderId);
+  if (current.orderStatus === 'Cancelled' && current.paymentStatus === 'Rejected' && current.stockRestorationStatus === 'Pending') {
+    return finishStockRestoration(current);
+  }
   assertPendingVerification(current);
+  if (!canRejectOrderPayment(current)) throw BadRequest('This order is no longer eligible for payment rejection');
+  const at = new Date();
+  const updated = await updateOrderWorkflow(current, 'Cancelled', adminId, {
+    paymentStatus: 'Rejected', paymentRejectionReason: reason ?? '', verifiedBy: adminId, verifiedAt: at,
+  }, at);
+  const restored = await finishStockRestoration(updated);
 
-  await updateOrderStatus(orderId, 'Cancelled', adminId); // restores stock
-
-  const updated = await Order.findByIdAndUpdate(
-    orderId,
-    {
-      $set: {
-        paymentStatus: 'Rejected',
-        paymentRejectionReason: reason ?? '',
-        verifiedBy: adminId,
-        verifiedAt: new Date(),
-      },
-    },
-    { new: true }
-  ).lean<OrderDoc>();
-  if (!updated) throw NotFound('Order not found');
-
-  const customer = await Customer.findById(updated.customerId).lean<CustomerDoc>();
-  if (customer) await shopNotifications.sendOrderPaymentRejected(updated, customer, reason);
-
-  return updated;
+  await notifyAfterCommit('order payment rejected', orderId, async () => {
+    const customer = await Customer.findById(updated.customerId).lean<CustomerDoc>();
+    if (customer) await shopNotifications.sendOrderPaymentRejected(updated, customer, reason);
+  });
+  return restored;
 }
 
 // --- Admin listing/dashboard ---
@@ -252,8 +172,12 @@ export async function listOrdersAdmin(query: {
   search?: string;
   orderStatus?: OrderStatus;
   paymentStatus?: string;
+  inventory?: 'Checkout recovery' | 'Restoration pending' | 'Restoration unresolved' | 'Restoration completed';
 }): Promise<PageResult<OrderDoc>> {
-  const filter: Record<string, unknown> = {};
+  const filter: Record<string, unknown> = query.inventory === 'Checkout recovery' ? { checkoutInProgress: true } : { ...publishedOrders };
+  if (query.inventory === 'Restoration pending' || query.inventory === 'Restoration unresolved') filter.stockRestorationStatus = 'Pending';
+  if (query.inventory === 'Restoration unresolved') filter.stockRestorationIssue = { $exists: true };
+  if (query.inventory === 'Restoration completed') filter.stockRestorationStatus = 'Completed';
   if (query.orderStatus) filter.orderStatus = query.orderStatus;
   if (query.paymentStatus) filter.paymentStatus = query.paymentStatus;
   if (query.search) {
@@ -277,19 +201,19 @@ export async function listOrdersAdmin(query: {
 export async function getShopDashboardStats() {
   const [totalProducts, totalOrders, statusCounts, paymentStatusCounts, revenueAgg, lowStockProducts, newCustomers] =
     await Promise.all([
-      Product.countDocuments({}),
-      Order.countDocuments({}),
-      Order.aggregate([{ $group: { _id: '$orderStatus', count: { $sum: 1 } } }]),
-      Order.aggregate([{ $group: { _id: '$paymentStatus', count: { $sum: 1 } } }]),
+      Product.countDocuments({ archivedAt: { $exists: false } }),
+      Order.countDocuments(publishedOrders),
+      Order.aggregate([{ $match: publishedOrders }, { $group: { _id: '$orderStatus', count: { $sum: 1 } } }]),
+      Order.aggregate([{ $match: publishedOrders }, { $group: { _id: '$paymentStatus', count: { $sum: 1 } } }]),
       Order.aggregate([
-        { $match: { paymentStatus: 'Verified' } },
-        { $group: { _id: null, total: { $sum: '$total' } } },
+        { $match: { ...publishedOrders, paymentStatus: 'Verified' } },
+        { $group: { _id: null, total: { $sum: { $ifNull: ['$paymentAmount', '$total'] } } } },
       ]),
       Product.countDocuments({
         isEnabled: true,
         $or: [
           { hasVariants: false, stock: { $lte: 5 } },
-          { hasVariants: true, variants: { $elemMatch: { stock: { $lte: 5 } } } },
+          { hasVariants: true, variants: { $elemMatch: { stock: { $lte: 5 }, isEnabled: { $ne: false }, isRetired: { $ne: true } } } },
         ],
       }),
       Customer.countDocuments({

@@ -1,0 +1,942 @@
+{
+  "id": "a23bdfd8-55b6-462c-8307-6dba7310b843",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "priyopet_identity.accounts": {
+      "name": "accounts",
+      "schema": "priyopet_identity",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "realm": {
+          "name": "realm",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "staff_role": {
+          "name": "staff_role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "public_id": {
+          "name": "public_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legacy_id": {
+          "name": "legacy_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "address": {
+          "name": "address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "district": {
+          "name": "district",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "preferred_locale": {
+          "name": "preferred_locale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "generation": {
+          "name": "generation",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "mfa_required": {
+          "name": "mfa_required",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "mfa_failures": {
+          "name": "mfa_failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "mfa_window_ends_at": {
+          "name": "mfa_window_ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "identity_realm_email_ux": {
+          "name": "identity_realm_email_ux",
+          "columns": [
+            {
+              "expression": "realm",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "identity_realm_public_ux": {
+          "name": "identity_realm_public_ux",
+          "columns": [
+            {
+              "expression": "realm",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "public_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "identity_realm_legacy_ux": {
+          "name": "identity_realm_legacy_ux",
+          "columns": [
+            {
+              "expression": "realm",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "legacy_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_identity\".\"accounts\".\"legacy_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "accounts_created_by_accounts_id_fk": {
+          "name": "accounts_created_by_accounts_id_fk",
+          "tableFrom": "accounts",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "identity_realm_role_ck": {
+          "name": "identity_realm_role_ck",
+          "value": "(\"priyopet_identity\".\"accounts\".\"realm\" = 'customer' AND \"priyopet_identity\".\"accounts\".\"staff_role\" IS NULL AND NOT \"priyopet_identity\".\"accounts\".\"mfa_required\") OR\n      (\"priyopet_identity\".\"accounts\".\"realm\" = 'staff' AND \"priyopet_identity\".\"accounts\".\"staff_role\" IS NOT NULL AND \"priyopet_identity\".\"accounts\".\"staff_role\" IN ('admin','superadmin','doctor','receptionist','manager'))"
+        },
+        "identity_public_format_ck": {
+          "name": "identity_public_format_ck",
+          "value": "\"priyopet_identity\".\"accounts\".\"public_id\" ~ '^[a-f0-9]{24}$' AND (\"priyopet_identity\".\"accounts\".\"legacy_id\" IS NULL OR \"priyopet_identity\".\"accounts\".\"legacy_id\" = \"priyopet_identity\".\"accounts\".\"public_id\")"
+        },
+        "identity_canonical_email_ck": {
+          "name": "identity_canonical_email_ck",
+          "value": "\"priyopet_identity\".\"accounts\".\"email\" = lower(btrim(\"priyopet_identity\".\"accounts\".\"email\")) AND length(\"priyopet_identity\".\"accounts\".\"email\") BETWEEN 1 AND 254"
+        },
+        "identity_account_state_ck": {
+          "name": "identity_account_state_ck",
+          "value": "\"priyopet_identity\".\"accounts\".\"generation\" >= 0 AND \"priyopet_identity\".\"accounts\".\"mfa_failures\" >= 0 AND (\"priyopet_identity\".\"accounts\".\"archived_at\" IS NULL OR NOT \"priyopet_identity\".\"accounts\".\"active\")"
+        },
+        "identity_locale_ck": {
+          "name": "identity_locale_ck",
+          "value": "\"priyopet_identity\".\"accounts\".\"preferred_locale\" IS NULL OR \"priyopet_identity\".\"accounts\".\"preferred_locale\" IN ('en-BD','bn-BD')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_identity.security_events": {
+      "name": "security_events",
+      "schema": "priyopet_identity",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "realm": {
+          "name": "realm",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_kind": {
+          "name": "actor_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event": {
+          "name": "event",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "identity_audit_subject_idx": {
+          "name": "identity_audit_subject_idx",
+          "columns": [
+            {
+              "expression": "subject_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "security_events_subject_id_accounts_id_fk": {
+          "name": "security_events_subject_id_accounts_id_fk",
+          "tableFrom": "security_events",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "subject_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "security_events_actor_id_accounts_id_fk": {
+          "name": "security_events_actor_id_accounts_id_fk",
+          "tableFrom": "security_events",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "actor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "identity_audit_actor_ck": {
+          "name": "identity_audit_actor_ck",
+          "value": "\"priyopet_identity\".\"security_events\".\"realm\" IN ('staff','customer') AND (\n      (\"priyopet_identity\".\"security_events\".\"actor_kind\" IN ('staff','self') AND \"priyopet_identity\".\"security_events\".\"actor_id\" IS NOT NULL) OR\n      (\"priyopet_identity\".\"security_events\".\"actor_kind\" IN ('anonymous','system') AND \"priyopet_identity\".\"security_events\".\"actor_id\" IS NULL))"
+        },
+        "identity_audit_event_ck": {
+          "name": "identity_audit_event_ck",
+          "value": "\"priyopet_identity\".\"security_events\".\"event\" IN ('account.created','account.activated','account.deactivated',\n      'login.succeeded','login.failed','session.revoked','sessions.invalidated','session.replayed','password.changed',\n      'mfa.pending','mfa.activated','mfa.reset','mfa.failed','mfa.recovery_used')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_identity.mfa_challenges": {
+      "name": "mfa_challenges",
+      "schema": "priyopet_identity",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "factor_id": {
+          "name": "factor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "generation": {
+          "name": "generation",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "consumed_at": {
+          "name": "consumed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "identity_challenge_account_idx": {
+          "name": "identity_challenge_account_idx",
+          "columns": [
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "identity_challenge_expiry_idx": {
+          "name": "identity_challenge_expiry_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "mfa_challenges_account_id_accounts_id_fk": {
+          "name": "mfa_challenges_account_id_accounts_id_fk",
+          "tableFrom": "mfa_challenges",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "mfa_challenges_factor_id_mfa_factors_id_fk": {
+          "name": "mfa_challenges_factor_id_mfa_factors_id_fk",
+          "tableFrom": "mfa_challenges",
+          "tableTo": "mfa_factors",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "factor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "identity_challenge_digest_ck": {
+          "name": "identity_challenge_digest_ck",
+          "value": "\"priyopet_identity\".\"mfa_challenges\".\"id\" ~ '^[a-f0-9]{64}$' AND \"priyopet_identity\".\"mfa_challenges\".\"generation\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_identity.password_credentials": {
+      "name": "password_credentials",
+      "schema": "priyopet_identity",
+      "columns": {
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "hash": {
+          "name": "hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "password_credentials_account_id_accounts_id_fk": {
+          "name": "password_credentials_account_id_accounts_id_fk",
+          "tableFrom": "password_credentials",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "password_credentials_created_by_accounts_id_fk": {
+          "name": "password_credentials_created_by_accounts_id_fk",
+          "tableFrom": "password_credentials",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "identity_bcrypt_ck": {
+          "name": "identity_bcrypt_ck",
+          "value": "\"priyopet_identity\".\"password_credentials\".\"hash\" ~ '^[$]2[aby][$](0[4-9]|1[0-6])[$][./A-Za-z0-9]{53}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_identity.mfa_factors": {
+      "name": "mfa_factors",
+      "schema": "priyopet_identity",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "generation": {
+          "name": "generation",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sealed_secret": {
+          "name": "sealed_secret",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enrollment_hash": {
+          "name": "enrollment_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enrollment_expires_at": {
+          "name": "enrollment_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_step": {
+          "name": "last_step",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "identity_current_factor_ux": {
+          "name": "identity_current_factor_ux",
+          "columns": [
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_identity\".\"mfa_factors\".\"status\" <> 'revoked'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "mfa_factors_account_id_accounts_id_fk": {
+          "name": "mfa_factors_account_id_accounts_id_fk",
+          "tableFrom": "mfa_factors",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "mfa_factors_created_by_accounts_id_fk": {
+          "name": "mfa_factors_created_by_accounts_id_fk",
+          "tableFrom": "mfa_factors",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "identity_factor_state_ck": {
+          "name": "identity_factor_state_ck",
+          "value": "\n      (\"priyopet_identity\".\"mfa_factors\".\"status\" = 'pending' AND \"priyopet_identity\".\"mfa_factors\".\"sealed_secret\" IS NOT NULL AND \"priyopet_identity\".\"mfa_factors\".\"enrollment_hash\" IS NOT NULL AND \"priyopet_identity\".\"mfa_factors\".\"enrollment_expires_at\" IS NOT NULL) OR\n      (\"priyopet_identity\".\"mfa_factors\".\"status\" = 'active' AND \"priyopet_identity\".\"mfa_factors\".\"sealed_secret\" IS NOT NULL AND \"priyopet_identity\".\"mfa_factors\".\"enrollment_hash\" IS NULL AND \"priyopet_identity\".\"mfa_factors\".\"enrollment_expires_at\" IS NULL AND \"priyopet_identity\".\"mfa_factors\".\"last_step\" IS NOT NULL) OR\n      (\"priyopet_identity\".\"mfa_factors\".\"status\" = 'revoked' AND \"priyopet_identity\".\"mfa_factors\".\"sealed_secret\" IS NULL AND \"priyopet_identity\".\"mfa_factors\".\"enrollment_hash\" IS NULL AND \"priyopet_identity\".\"mfa_factors\".\"enrollment_expires_at\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_identity.mfa_recovery_codes": {
+      "name": "mfa_recovery_codes",
+      "schema": "priyopet_identity",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "factor_id": {
+          "name": "factor_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "digest": {
+          "name": "digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "identity_recovery_factor_digest_ux": {
+          "name": "identity_recovery_factor_digest_ux",
+          "columns": [
+            {
+              "expression": "factor_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "digest",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "mfa_recovery_codes_factor_id_mfa_factors_id_fk": {
+          "name": "mfa_recovery_codes_factor_id_mfa_factors_id_fk",
+          "tableFrom": "mfa_recovery_codes",
+          "tableTo": "mfa_factors",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "factor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "identity_recovery_digest_ck": {
+          "name": "identity_recovery_digest_ck",
+          "value": "\"priyopet_identity\".\"mfa_recovery_codes\".\"digest\" ~ '^[a-f0-9]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_identity.sessions": {
+      "name": "sessions",
+      "schema": "priyopet_identity",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "generation": {
+          "name": "generation",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "retired": {
+          "name": "retired",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mfa_verified": {
+          "name": "mfa_verified",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "identity_sessions_live_idx": {
+          "name": "identity_sessions_live_idx",
+          "columns": [
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"priyopet_identity\".\"sessions\".\"revoked_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "identity_sessions_expiry_idx": {
+          "name": "identity_sessions_expiry_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sessions_account_id_accounts_id_fk": {
+          "name": "sessions_account_id_accounts_id_fk",
+          "tableFrom": "sessions",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "identity_session_state_ck": {
+          "name": "identity_session_state_ck",
+          "value": "\"priyopet_identity\".\"sessions\".\"id\" ~ '^[a-f0-9]{24}$' AND \"priyopet_identity\".\"sessions\".\"generation\" >= 0 AND\n      \"priyopet_identity\".\"sessions\".\"token_hash\" ~ '^[a-f0-9]{64}$' AND jsonb_typeof(\"priyopet_identity\".\"sessions\".\"retired\") = 'array' AND jsonb_array_length(\"priyopet_identity\".\"sessions\".\"retired\") <= 32"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "priyopet_identity": "priyopet_identity"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

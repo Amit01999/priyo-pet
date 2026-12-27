@@ -6,6 +6,8 @@ import { ShoppingCart, Eye, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
+import {useCommerceLocale} from '@/pages/account/AccountLocale';
+import {formatBdt} from '@/lib/commercialFormat';
 import * as shopApi from '@/lib/api/shop.api';
 import { getApiErrorMessage } from '@/lib/api/client';
 import type { Product } from '@/lib/api/types';
@@ -15,7 +17,8 @@ interface ProductCardProps {
 }
 
 const ProductCard = ({ product }: ProductCardProps) => {
-  const { customer } = useCustomerAuth();
+  const { customer, privateKey } = useCustomerAuth();
+  const {locale,t}=useCommerceLocale();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -34,12 +37,13 @@ const ProductCard = ({ product }: ProductCardProps) => {
   const lowStock = inStock && stock <= 5;
 
   const addToCartMutation = useMutation({
-    mutationFn: () => shopApi.addCartItem(product._id, selectedVariantId ?? null, 1),
+    mutationKey: privateKey('addToCartMutation'),
+    mutationFn: () => shopApi.addCartItem(product._id, selectedVariant?._id ?? null, 1),
     onSuccess: () => {
-      toast.success('কার্টে যোগ করা হয়েছে');
-      queryClient.invalidateQueries({ queryKey: ['cart'] });
+      toast.success(t('Added to cart','কার্টে যোগ করা হয়েছে'));
+      queryClient.invalidateQueries({ queryKey: privateKey('cart') });
     },
-    onError: (err) => toast.error(getApiErrorMessage(err, 'কার্টে যোগ করা যায়নি')),
+    onError: (err) => toast.error(getApiErrorMessage(err,t('Could not add to the cart.','কার্টে যোগ করা যায়নি।'))),
   });
 
   const handleAddToCart = () => {
@@ -66,12 +70,12 @@ const ProductCard = ({ product }: ProductCardProps) => {
         <div className="absolute top-2.5 left-2.5 flex flex-col gap-1.5 items-start">
           {discountPercent > 0 && (
             <span className="bg-[#E86A10] text-white text-xs font-bold rounded-full px-2.5 py-1 shadow-[0_4px_12px_rgba(232,106,16,0.45)]">
-              {discountPercent}% ছাড়
+              {discountPercent.toLocaleString(locale)}% {t('off','ছাড়')}
             </span>
           )}
           {lowStock && (
             <span className="bg-white/95 backdrop-blur-sm text-red-600 text-[10px] font-semibold rounded-full px-2.5 py-1 shadow-sm border border-red-100">
-              মাত্র {stock}টি বাকি
+              {t('Only '+stock+' left','মাত্র '+stock.toLocaleString(locale)+'টি বাকি')}
             </span>
           )}
         </div>
@@ -84,7 +88,7 @@ const ProductCard = ({ product }: ProductCardProps) => {
         {!inStock && (
           <span className="absolute inset-0 flex items-center justify-center bg-[#1a3d1a]/50 backdrop-blur-[1px]">
             <span className="bg-white text-[#1a3d1a] text-xs font-bold rounded-full px-4 py-1.5 shadow-md">
-              স্টক নেই
+              {t('Out of stock','স্টক নেই')}
             </span>
           </span>
         )}
@@ -99,21 +103,21 @@ const ProductCard = ({ product }: ProductCardProps) => {
         </Link>
 
         <div className="flex items-center flex-wrap gap-x-2 gap-y-1 mb-2.5">
-          <span className="font-serif-display text-lg text-[#1a3d1a]">৳{priceDiscounted}</span>
+          <span className="font-serif-display text-lg text-[#1a3d1a]">{formatBdt(priceDiscounted,locale)}</span>
           {priceRegular > priceDiscounted && (
-            <span className="text-sm text-[#1a3d1a]/35 line-through">৳{priceRegular}</span>
+            <span className="text-sm text-[#1a3d1a]/60 line-through">{formatBdt(priceRegular,locale)}</span>
           )}
         </div>
 
         {product.hasVariants && (
           <Select value={selectedVariantId} onValueChange={setSelectedVariantId}>
             <SelectTrigger className="mb-2.5 h-9 rounded-lg border-[#1a3d1a]/15 text-sm">
-              <SelectValue placeholder="Size নির্বাচন করুন" />
+              <SelectValue placeholder={t('Select a size','সাইজ নির্বাচন করুন')} />
             </SelectTrigger>
             <SelectContent>
               {product.variants.map((v) => (
                 <SelectItem key={v._id} value={v._id}>
-                  {v.label} — ৳{v.priceDiscounted}
+                  {v.label} — {formatBdt(v.priceDiscounted,locale)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -123,7 +127,7 @@ const ProductCard = ({ product }: ProductCardProps) => {
         <div className="flex items-center gap-1.5 mb-3">
           <span className={`w-1.5 h-1.5 rounded-full ${inStock ? 'bg-green-600' : 'bg-destructive'}`} />
           <p className={`text-xs font-medium ${inStock ? 'text-green-700' : 'text-destructive'}`}>
-            {inStock ? 'স্টকে আছে' : 'স্টক নেই'}
+            {inStock?t('In stock','স্টকে আছে'):t('Out of stock','স্টক নেই')}
           </p>
         </div>
 
@@ -136,7 +140,7 @@ const ProductCard = ({ product }: ProductCardProps) => {
             <Loader2 className="w-4 h-4 animate-spin" />
           ) : (
             <>
-              <ShoppingCart className="w-4 h-4 mr-2" /> কার্টে যোগ করুন
+              <ShoppingCart className="w-4 h-4 mr-2" /> {t('Add to cart','কার্টে যোগ করুন')}
             </>
           )}
         </Button>

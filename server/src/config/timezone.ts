@@ -34,3 +34,7 @@ export function formatDhakaTime(date: Date): string {
   const displayHour = hours % 12 === 0 ? 12 : hours % 12;
   return `${displayHour}:${String(minutes).padStart(2, '0')} ${period}`;
 }
+
+export function formatDhakaDateTime(date: Date): string {
+  return new Date(date.getTime() + BD_UTC_OFFSET_MINUTES * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+}

@@ -1,0 +1,1054 @@
+{
+  "id": "0981be6e-9a08-4eb5-8ed6-d051733c4b48",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "priyopet_commerce.stock_balances": {
+      "name": "stock_balances",
+      "schema": "priyopet_commerce",
+      "columns": {
+        "sku_id": {
+          "name": "sku_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "on_hand": {
+          "name": "on_hand",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "stock_balances_sku_id_skus_id_fk": {
+          "name": "stock_balances_sku_id_skus_id_fk",
+          "tableFrom": "stock_balances",
+          "tableTo": "skus",
+          "schemaTo": "priyopet_commerce",
+          "columnsFrom": [
+            "sku_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "commerce_balance_quantity_ck": {
+          "name": "commerce_balance_quantity_ck",
+          "value": "\"priyopet_commerce\".\"stock_balances\".\"on_hand\" BETWEEN 0 AND 9007199254740991"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_commerce.cart_lines": {
+      "name": "cart_lines",
+      "schema": "priyopet_commerce",
+      "columns": {
+        "cart_id": {
+          "name": "cart_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sku_id": {
+          "name": "sku_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "line_id": {
+          "name": "line_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "cart_lines_cart_id_carts_id_fk": {
+          "name": "cart_lines_cart_id_carts_id_fk",
+          "tableFrom": "cart_lines",
+          "tableTo": "carts",
+          "schemaTo": "priyopet_commerce",
+          "columnsFrom": [
+            "cart_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "commerce_cart_product_sku_fk": {
+          "name": "commerce_cart_product_sku_fk",
+          "tableFrom": "cart_lines",
+          "tableTo": "skus",
+          "schemaTo": "priyopet_commerce",
+          "columnsFrom": [
+            "product_id",
+            "sku_id"
+          ],
+          "columnsTo": [
+            "product_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "cart_lines_cart_id_sku_id_pk": {
+          "name": "cart_lines_cart_id_sku_id_pk",
+          "columns": [
+            "cart_id",
+            "sku_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "cart_lines_line_id_unique": {
+          "name": "cart_lines_line_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "line_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "commerce_line_qty_ck": {
+          "name": "commerce_line_qty_ck",
+          "value": "\"priyopet_commerce\".\"cart_lines\".\"quantity\" BETWEEN 1 AND 9007199254740991 AND length(\"priyopet_commerce\".\"cart_lines\".\"line_id\") BETWEEN 1 AND 128"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_commerce.carts": {
+      "name": "carts",
+      "schema": "priyopet_commerce",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "public_id": {
+          "name": "public_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legacy_id": {
+          "name": "legacy_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_realm": {
+          "name": "account_realm",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'customer'"
+        },
+        "revision": {
+          "name": "revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "commerce_cart_customer_fk": {
+          "name": "commerce_cart_customer_fk",
+          "tableFrom": "carts",
+          "tableTo": "accounts",
+          "schemaTo": "priyopet_identity",
+          "columnsFrom": [
+            "account_id",
+            "account_realm"
+          ],
+          "columnsTo": [
+            "id",
+            "realm"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "carts_public_id_unique": {
+          "name": "carts_public_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "public_id"
+          ]
+        },
+        "carts_account_id_unique": {
+          "name": "carts_account_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "account_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "commerce_cart_identity_ck": {
+          "name": "commerce_cart_identity_ck",
+          "value": "\"priyopet_commerce\".\"carts\".\"account_realm\" = 'customer' AND \"priyopet_commerce\".\"carts\".\"public_id\" ~ '^[a-f0-9]{24}$'\n      AND (\"priyopet_commerce\".\"carts\".\"legacy_id\" IS NULL OR \"priyopet_commerce\".\"carts\".\"legacy_id\" = \"priyopet_commerce\".\"carts\".\"public_id\") AND \"priyopet_commerce\".\"carts\".\"revision\" BETWEEN 0 AND 9007199254740991"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_commerce.categories": {
+      "name": "categories",
+      "schema": "priyopet_commerce",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "public_id": {
+          "name": "public_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legacy_id": {
+          "name": "legacy_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "commerce_category_slug_live_ux": {
+          "name": "commerce_category_slug_live_ux",
+          "columns": [
+            {
+              "expression": "slug",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_commerce\".\"categories\".\"archived_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "commerce_category_name_trgm_idx": {
+          "name": "commerce_category_name_trgm_idx",
+          "columns": [
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "categories_public_id_unique": {
+          "name": "categories_public_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "public_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "commerce_category_identity_ck": {
+          "name": "commerce_category_identity_ck",
+          "value": "\"priyopet_commerce\".\"categories\".\"public_id\" ~ '^[a-f0-9]{24}$' AND\n      (\"priyopet_commerce\".\"categories\".\"legacy_id\" IS NULL OR \"priyopet_commerce\".\"categories\".\"legacy_id\" = \"priyopet_commerce\".\"categories\".\"public_id\") AND length(\"priyopet_commerce\".\"categories\".\"name\") > 0\n      AND length(\"priyopet_commerce\".\"categories\".\"slug\") > 0 AND (\"priyopet_commerce\".\"categories\".\"archived_at\" IS NULL OR NOT \"priyopet_commerce\".\"categories\".\"active\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_commerce.product_images": {
+      "name": "product_images",
+      "schema": "priyopet_commerce",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_public_id": {
+          "name": "provider_public_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "registry_confirmed": {
+          "name": "registry_confirmed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "detached_at": {
+          "name": "detached_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "commerce_image_position_live_ux": {
+          "name": "commerce_image_position_live_ux",
+          "columns": [
+            {
+              "expression": "product_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_commerce\".\"product_images\".\"detached_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "commerce_image_provider_idx": {
+          "name": "commerce_image_provider_idx",
+          "columns": [
+            {
+              "expression": "provider_public_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "product_images_product_id_products_id_fk": {
+          "name": "product_images_product_id_products_id_fk",
+          "tableFrom": "product_images",
+          "tableTo": "products",
+          "schemaTo": "priyopet_commerce",
+          "columnsFrom": [
+            "product_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "commerce_image_state_ck": {
+          "name": "commerce_image_state_ck",
+          "value": "\"priyopet_commerce\".\"product_images\".\"position\" >= 0 AND length(\"priyopet_commerce\".\"product_images\".\"url\") > 0\n      AND (NOT \"priyopet_commerce\".\"product_images\".\"registry_confirmed\" OR \"priyopet_commerce\".\"product_images\".\"provider_public_id\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_commerce.products": {
+      "name": "products",
+      "schema": "priyopet_commerce",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "public_id": {
+          "name": "public_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legacy_id": {
+          "name": "legacy_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "category_id": {
+          "name": "category_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "brand": {
+          "name": "brand",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attributes": {
+          "name": "attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "has_variants": {
+          "name": "has_variants",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "featured": {
+          "name": "featured",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "catalog_revision": {
+          "name": "catalog_revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "inventory_revision": {
+          "name": "inventory_revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "commerce_product_slug_live_ux": {
+          "name": "commerce_product_slug_live_ux",
+          "columns": [
+            {
+              "expression": "slug",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_commerce\".\"products\".\"archived_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "commerce_product_category_idx": {
+          "name": "commerce_product_category_idx",
+          "columns": [
+            {
+              "expression": "category_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "commerce_product_page_idx": {
+          "name": "commerce_product_page_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "public_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"priyopet_commerce\".\"products\".\"archived_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "commerce_product_name_trgm_idx": {
+          "name": "commerce_product_name_trgm_idx",
+          "columns": [
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "commerce_product_description_trgm_idx": {
+          "name": "commerce_product_description_trgm_idx",
+          "columns": [
+            {
+              "expression": "description",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "products_category_id_categories_id_fk": {
+          "name": "products_category_id_categories_id_fk",
+          "tableFrom": "products",
+          "tableTo": "categories",
+          "schemaTo": "priyopet_commerce",
+          "columnsFrom": [
+            "category_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "products_public_id_unique": {
+          "name": "products_public_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "public_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "commerce_product_identity_ck": {
+          "name": "commerce_product_identity_ck",
+          "value": "\"priyopet_commerce\".\"products\".\"public_id\" ~ '^[a-f0-9]{24}$' AND\n      (\"priyopet_commerce\".\"products\".\"legacy_id\" IS NULL OR \"priyopet_commerce\".\"products\".\"legacy_id\" = \"priyopet_commerce\".\"products\".\"public_id\") AND length(\"priyopet_commerce\".\"products\".\"name\") > 0 AND length(\"priyopet_commerce\".\"products\".\"slug\") > 0\n      AND (\"priyopet_commerce\".\"products\".\"archived_at\" IS NULL OR NOT \"priyopet_commerce\".\"products\".\"enabled\") AND \"priyopet_commerce\".\"products\".\"catalog_revision\" BETWEEN 0 AND 9007199254740991\n      AND \"priyopet_commerce\".\"products\".\"inventory_revision\" BETWEEN 0 AND 9007199254740991"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_commerce.shop_settings": {
+      "name": "shop_settings",
+      "schema": "priyopet_commerce",
+      "columns": {
+        "slot": {
+          "name": "slot",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "default": 1
+        },
+        "public_id": {
+          "name": "public_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legacy_id": {
+          "name": "legacy_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivery_minor": {
+          "name": "delivery_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "shop_settings_public_id_unique": {
+          "name": "shop_settings_public_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "public_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "commerce_settings_singleton_ck": {
+          "name": "commerce_settings_singleton_ck",
+          "value": "\"priyopet_commerce\".\"shop_settings\".\"slot\" = 1 AND \"priyopet_commerce\".\"shop_settings\".\"public_id\" ~ '^[a-f0-9]{24}$'\n    AND (\"priyopet_commerce\".\"shop_settings\".\"legacy_id\" IS NULL OR \"priyopet_commerce\".\"shop_settings\".\"legacy_id\" = \"priyopet_commerce\".\"shop_settings\".\"public_id\")\n    AND \"priyopet_commerce\".\"shop_settings\".\"delivery_minor\" BETWEEN 0 AND 7036874417766399 AND \"priyopet_commerce\".\"shop_settings\".\"revision\" BETWEEN 0 AND 9007199254740991"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "priyopet_commerce.skus": {
+      "name": "skus",
+      "schema": "priyopet_commerce",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "variant_id": {
+          "name": "variant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "legacy_variant_id": {
+          "name": "legacy_variant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous_labels": {
+          "name": "previous_labels",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "attributes": {
+          "name": "attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "regular_minor": {
+          "name": "regular_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "selling_minor": {
+          "name": "selling_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "retired": {
+          "name": "retired",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "retired_at": {
+          "name": "retired_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "commerce_sku_base_ux": {
+          "name": "commerce_sku_base_ux",
+          "columns": [
+            {
+              "expression": "product_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_commerce\".\"skus\".\"variant_id\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "commerce_sku_variant_ux": {
+          "name": "commerce_sku_variant_ux",
+          "columns": [
+            {
+              "expression": "product_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "variant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"priyopet_commerce\".\"skus\".\"variant_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "commerce_sku_selling_idx": {
+          "name": "commerce_sku_selling_idx",
+          "columns": [
+            {
+              "expression": "product_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "selling_minor",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"priyopet_commerce\".\"skus\".\"enabled\" AND NOT \"priyopet_commerce\".\"skus\".\"retired\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "skus_product_id_products_id_fk": {
+          "name": "skus_product_id_products_id_fk",
+          "tableFrom": "skus",
+          "tableTo": "products",
+          "schemaTo": "priyopet_commerce",
+          "columnsFrom": [
+            "product_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "commerce_sku_product_id_uq": {
+          "name": "commerce_sku_product_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "product_id",
+            "id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "commerce_sku_identity_ck": {
+          "name": "commerce_sku_identity_ck",
+          "value": "((\"priyopet_commerce\".\"skus\".\"variant_id\" IS NULL AND \"priyopet_commerce\".\"skus\".\"label\" IS NULL) OR\n      (\"priyopet_commerce\".\"skus\".\"variant_id\" IS NOT NULL AND \"priyopet_commerce\".\"skus\".\"variant_id\" ~ '^[a-f0-9]{24}$' AND \"priyopet_commerce\".\"skus\".\"label\" IS NOT NULL AND length(\"priyopet_commerce\".\"skus\".\"label\") > 0))\n      AND (\"priyopet_commerce\".\"skus\".\"legacy_variant_id\" IS NULL OR (\"priyopet_commerce\".\"skus\".\"variant_id\" IS NOT NULL AND \"priyopet_commerce\".\"skus\".\"legacy_variant_id\" = \"priyopet_commerce\".\"skus\".\"variant_id\"))\n      AND (\"priyopet_commerce\".\"skus\".\"retired_at\" IS NULL OR \"priyopet_commerce\".\"skus\".\"retired\") AND (NOT \"priyopet_commerce\".\"skus\".\"retired\" OR NOT \"priyopet_commerce\".\"skus\".\"enabled\") AND \"priyopet_commerce\".\"skus\".\"position\" >= 0"
+        },
+        "commerce_sku_price_ck": {
+          "name": "commerce_sku_price_ck",
+          "value": "(\"priyopet_commerce\".\"skus\".\"variant_id\" IS NULL OR\n      (\"priyopet_commerce\".\"skus\".\"regular_minor\" IS NOT NULL AND \"priyopet_commerce\".\"skus\".\"selling_minor\" IS NOT NULL))\n      AND \"priyopet_commerce\".\"skus\".\"regular_minor\" BETWEEN 0 AND 7036874417766399 AND \"priyopet_commerce\".\"skus\".\"selling_minor\" BETWEEN 0 AND 7036874417766399"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "priyopet_commerce": "priyopet_commerce"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

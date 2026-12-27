@@ -1,3 +1,5 @@
+import { useText, useLocale } from '@/workspace/ui';
+import { accountState } from '@/pages/account/AccountLocale';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -5,13 +7,7 @@ import { Loader2, Search, Download } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationNext,
-  PaginationPrevious,
-} from '@/components/ui/pagination';
+import ListPager from '@/components/ListPager';
 import PageHeader from '@/components/admin/PageHeader';
 import SectionCard from '@/components/admin/SectionCard';
 import AppointmentsTable from '@/components/admin/AppointmentsTable';
@@ -20,11 +16,14 @@ import { useAdminCampaign } from '@/contexts/AdminCampaignContext';
 import * as appointmentsApi from '@/lib/api/adminAppointments.api';
 import type { Appointment, BookingStatus, PaymentStatus } from '@/lib/api/types';
 import { getApiErrorMessage } from '@/lib/api/client';
+import { useAdminAuth } from '@/contexts/AdminAuthContext';
 
 const STATUS_FILTERS: (BookingStatus | 'all')[] = ['all', 'Pending', 'Confirmed', 'Cancelled', 'Completed'];
 const PAYMENT_STATUS_FILTERS: (PaymentStatus | 'all')[] = ['all', 'Pending Verification', 'Verified', 'Rejected'];
 
 const AdminAppointments = () => {
+  const t = useText(), locale = useLocale();
+  const { privateKey } = useAdminAuth();
   const { selectedSlug } = useAdminCampaign();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -35,17 +34,16 @@ const AdminAppointments = () => {
   const [exporting, setExporting] = useState(false);
   const queryClient = useQueryClient();
 
-  const params = {
-    page,
-    limit: 20,
+  const filters = {
     search: search || undefined,
     status: status === 'all' ? undefined : status,
     paymentStatus: paymentStatus === 'all' ? undefined : paymentStatus,
     date: dateFilter || undefined,
   };
+  const params = { ...filters, page, limit: 20 };
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['admin-appointments', selectedSlug, params],
+  const { data, isLoading, isError } = useQuery({
+    queryKey: privateKey('admin-appointments', selectedSlug, params),
     queryFn: () => appointmentsApi.listAppointments(selectedSlug as string, params),
     enabled: Boolean(selectedSlug),
   });
@@ -54,10 +52,7 @@ const AdminAppointments = () => {
     if (!selectedSlug) return;
     setExporting(true);
     try {
-      const blob = await appointmentsApi.exportAppointmentsUrl(selectedSlug, format, {
-        status: status === 'all' ? undefined : status,
-        date: dateFilter || undefined,
-      });
+      const blob = await appointmentsApi.exportAppointmentsUrl(selectedSlug, format, filters);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -65,7 +60,7 @@ const AdminAppointments = () => {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Export failed'));
+      toast.error(getApiErrorMessage(err, t('Export failed','ফাইল রপ্তানি করা যায়নি')));
     } finally {
       setExporting(false);
     }
@@ -74,8 +69,8 @@ const AdminAppointments = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Applications"
-        description="Review and manage campaign appointment submissions"
+        title={t('Applications','আবেদন')}
+        description={t('Review and manage campaign appointment submissions','ক্যাম্পেইনের অ্যাপয়েন্টমেন্টের আবেদন দেখুন ও পরিচালনা করুন')}
         actions={
           <>
             <Button
@@ -104,7 +99,7 @@ const AdminAppointments = () => {
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#1a3d1a]/40" />
           <Input
-            placeholder="Search by name, phone, pet, or payment reference..."
+            placeholder={t('Search by name, phone, pet, or payment reference...','নাম, ফোন, পোষা প্রাণী বা পেমেন্ট রেফারেন্স…')}
             className="pl-9 h-10 rounded-xl border-[#1a3d1a]/15"
             value={search}
             onChange={(e) => {
@@ -126,7 +121,7 @@ const AdminAppointments = () => {
           <SelectContent>
             {STATUS_FILTERS.map((s) => (
               <SelectItem key={s} value={s}>
-                {s === 'all' ? 'All statuses' : s}
+                {s === 'all' ? t('All statuses','সব অবস্থা') : accountState(s,locale)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -144,7 +139,7 @@ const AdminAppointments = () => {
           <SelectContent>
             {PAYMENT_STATUS_FILTERS.map((s) => (
               <SelectItem key={s} value={s}>
-                {s === 'all' ? 'All payment statuses' : s}
+                {s === 'all' ? t('All payment statuses','পেমেন্টের সব অবস্থা') : accountState(s,locale)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -161,45 +156,14 @@ const AdminAppointments = () => {
       </SectionCard>
 
       <SectionCard>
-        {isLoading ? (
+        {isError ? <p role="alert">{t('Could not load appointments.','অ্যাপয়েন্টমেন্ট পাওয়া যায়নি।')}</p> : isLoading ? (
           <div className="flex items-center justify-center py-16">
             <Loader2 className="w-8 h-8 animate-spin text-[#1a3d1a]" />
           </div>
         ) : (
           <>
             <AppointmentsTable appointments={data?.data ?? []} onView={setSelectedAppointment} />
-
-            {data && data.totalPages > 1 && (
-              <Pagination className="mt-4">
-                <PaginationContent>
-                  <PaginationItem>
-                    <PaginationPrevious
-                      href="#"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setPage((p) => Math.max(1, p - 1));
-                      }}
-                      className={page <= 1 ? 'pointer-events-none opacity-50' : ''}
-                    />
-                  </PaginationItem>
-                  <PaginationItem>
-                    <span className="px-4 text-sm text-[#1a3d1a]/60">
-                      Page {data.page} of {data.totalPages}
-                    </span>
-                  </PaginationItem>
-                  <PaginationItem>
-                    <PaginationNext
-                      href="#"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setPage((p) => Math.min(data.totalPages, p + 1));
-                      }}
-                      className={page >= data.totalPages ? 'pointer-events-none opacity-50' : ''}
-                    />
-                  </PaginationItem>
-                </PaginationContent>
-              </Pagination>
-            )}
+            {data && <ListPager page={data.page} pages={data.totalPages} onPage={setPage} bengali={locale==='bn-BD'} />}
           </>
         )}
       </SectionCard>
@@ -210,7 +174,7 @@ const AdminAppointments = () => {
           appointment={selectedAppointment}
           onClose={() => {
             setSelectedAppointment(null);
-            queryClient.invalidateQueries({ queryKey: ['admin-appointments', selectedSlug] });
+            queryClient.invalidateQueries({ queryKey: privateKey('admin-appointments', selectedSlug) });
           }}
         />
       )}

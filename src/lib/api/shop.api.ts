@@ -1,6 +1,8 @@
-import { api, type ApiSuccess } from './client';
+import type { ApiSuccess } from './client';
+import { publicApi as api } from './publicClient';
 import { customerApi } from './customerClient';
 import type { Category, Product, CartView, Order, PageResult } from './types';
+import type { CustomerOrderSummary } from '../../../server/src/domain/adminCustomer';
 
 // --- Public browsing (no auth) ---
 
@@ -12,6 +14,7 @@ export interface ListProductsParams {
   minPrice?: number;
   maxPrice?: number;
   inStockOnly?: boolean;
+  sort?: 'newest' | 'oldest' | 'name';
 }
 
 export async function listProducts(params: ListProductsParams = {}): Promise<PageResult<Product>> {
@@ -74,15 +77,27 @@ export interface CheckoutPayload {
   notes?: string;
   paymentReference: string;
   paymentConfirmedByUser: true;
+  checkoutKey: string;
+  quote: string;
 }
 
 export async function checkout(payload: CheckoutPayload): Promise<Order> {
-  const res = await customerApi.post<ApiSuccess<Order>>('/customer/orders', payload);
+  const res = await customerApi.post<ApiSuccess<Order>>('/customer/orders', payload, { timeout: 30_000 });
+  return res.data.data;
+}
+
+export async function recoverCheckout(checkoutKey?: string): Promise<Order> {
+  const res = await customerApi.post<ApiSuccess<Order>>('/customer/orders/checkout/recover', checkoutKey ? { checkoutKey } : {}, { timeout: 30_000 });
   return res.data.data;
 }
 
 export async function listMyOrders(params: { page?: number; limit?: number } = {}): Promise<PageResult<Order>> {
   const res = await customerApi.get<ApiSuccess<PageResult<Order>>>('/customer/orders', { params });
+  return res.data.data;
+}
+
+export async function getMyOrderSummary(): Promise<CustomerOrderSummary> {
+  const res = await customerApi.get<ApiSuccess<CustomerOrderSummary>>('/customer/orders/summary');
   return res.data.data;
 }
 

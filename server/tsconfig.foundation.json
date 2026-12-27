@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "rootDir": "." },
+  "include": [
+    "src/db/postgres/**/*.ts",
+    "src/localization/**/*.ts",
+    "src/types/express.d.ts",
+    "scripts/*.ts",
+    "tests/postgres/*.ts",
+    "tests/round08/*.ts",
+    "vitest.round08.config.ts",
+    "postgres/bootstrap.ts",
+    "drizzle.config.ts",
+    "drizzle.identity.config.ts",
+    "drizzle.commerce.config.ts",
+    "drizzle.sales.config.ts",
+    "drizzle.campaign.config.ts",
+    "vitest.postgres.config.ts"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

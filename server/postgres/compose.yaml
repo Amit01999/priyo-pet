@@ -1,0 +1,50 @@
+name: priyopet-postgres
+
+services:
+  dev:
+    image: postgres:18
+    profiles: [dev]
+    environment:
+      POSTGRES_DB: priyopet_dev
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-BD"
+      POSTGRES_PASSWORD: ${POSTGRES_DEV_ADMIN_PASSWORD:-priyopet-dev-bootstrap-only}
+      PRIYOPET_PG_TARGET: dev
+      PRIYOPET_PG_APP_ROLE: priyopet_dev_app
+      PRIYOPET_PG_APP_PASSWORD: ${POSTGRES_DEV_PASSWORD:-priyopet-dev-only}
+    ports:
+      - "127.0.0.1:${POSTGRES_DEV_PORT:-55432}:5432"
+    volumes:
+      - dev-data:/var/lib/postgresql
+      - ./initialize.sql:/docker-entrypoint-initdb.d/01-priyopet.sql:ro
+      - ./bootstrap.sql:/opt/priyopet/bootstrap.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "priyopet_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  test:
+    image: postgres:18
+    profiles: [test]
+    environment:
+      POSTGRES_DB: priyopet_test
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-BD"
+      POSTGRES_PASSWORD: ${POSTGRES_TEST_ADMIN_PASSWORD:-priyopet-test-bootstrap-only}
+      PRIYOPET_PG_TARGET: test
+      PRIYOPET_PG_APP_ROLE: priyopet_test_app
+      PRIYOPET_PG_APP_PASSWORD: ${POSTGRES_TEST_PASSWORD:-priyopet-test-only}
+    ports:
+      - "127.0.0.1:${POSTGRES_TEST_PORT:-55433}:5432"
+    tmpfs:
+      - /var/lib/postgresql
+    volumes:
+      - ./initialize.sql:/docker-entrypoint-initdb.d/01-priyopet.sql:ro
+      - ./bootstrap.sql:/opt/priyopet/bootstrap.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "priyopet_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  dev-data:

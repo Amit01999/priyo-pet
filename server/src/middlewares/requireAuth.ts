@@ -2,7 +2,8 @@ import type { NextFunction, Request, Response } from 'express';
 import { verifyAccessToken } from '../services/auth.service.js';
 import { Unauthorized } from '../errors/httpErrors.js';
 
-export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
+export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+  res.setHeader('Cache-Control', 'private, no-store');
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) {
     next(Unauthorized('Missing access token'));
@@ -10,7 +11,7 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
   }
   const token = header.slice('Bearer '.length);
   try {
-    req.admin = verifyAccessToken(token);
+    req.admin = await verifyAccessToken(token);
     next();
   } catch (err) {
     next(err);

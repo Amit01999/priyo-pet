@@ -1,0 +1,609 @@
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import type { Express } from 'express';
+import request from 'supertest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { openPostgres } from '../../src/db/postgres/client.js';
+import { migrateIdentity } from '../../src/db/postgres/identity/migrate.js';
+import { migrateCommerce } from '../../src/db/postgres/commerce/migrate.js';
+import { migrateSales } from '../../src/db/postgres/sales/migrate.js';
+import { migrateCampaign } from '../../src/db/postgres/campaign/migrate.js';
+import { migrateWorkspace } from '../../src/db/postgres/workspaceMigrations.js';
+import { createPostgresIdentityRepository } from '../../src/db/postgres/identity/repository.js';
+import { createIdentityService } from '../../src/db/postgres/identity/service.js';
+import { postgresCommerceRepository } from '../../src/db/postgres/commerce/repository.js';
+import { createPostgresApplication } from '../../src/db/postgres/application/app.js';
+import { dispatchWorkspaceJob, type MessageTransport } from '../../src/db/postgres/application/business.js';
+import { recordWhatsAppCallback } from '../../src/db/postgres/application/messageTransports.js';
+import { dispatchInventoryDigest, queueInventoryDigests } from '../../src/db/postgres/application/inventoryDigest.js';
+import { reconcileExpiredClaims } from '../../src/db/postgres/application/communicationQueue.js';
+import { submission } from '../postgres/salesFixture.js';
+import { serverlessMaintenance } from '../../src/db/postgres/application/serverlessMaintenance.js';
+
+// These switches apply only to the Vitest worker after the dedicated database
+// identity has been checked. No process is started with a live provider.
+const policies = ['STOCK_POSTING','FINANCE_POSTING','CASH_POLICY','DISCOUNT_POLICY','REFUND_POLICY',
+  'REFUND_ALLOCATION','RETURN_DISPOSITION','PRESCRIPTION_DISPENSE','DOSE_POLICY','ALERT_POLICY',
+  'REGIMEN_POLICY','REMINDER_POLICY','TEMPLATE_POLICY','SHARED_STOCK','WEB_RETURNS'];
+const run = randomUUID().slice(0,8);
+const password = randomBytes(24).toString('hex')+'Aa9!';
+const origin='http://127.0.0.1:5176';
+const day=(offset=0)=>new Date(Date.now()+offset*86400000+21600000).toISOString().slice(0,10);
+const interval=(start:string,end:string)=>({startsAt:day()+'T'+start+':00+06:00',endsAt:day()+'T'+end+':00+06:00'});
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJX0AAAAASUVORK5CYII=','base64');
+type Role='superadmin'|'admin'|'doctor'|'reviewer'|'manager'|'receptionist'|'desk'|'customer';
+const tokens=new Map<Role,string>();
+let app:Express;
+let httpsApp:Express;
+let connection:Awaited<ReturnType<typeof openPostgres>>;
+let repo:ReturnType<typeof postgresCommerceRepository>;
+let doctorId:string,reviewerId:string,clientId:string,petId:string,visitId:string,medicineId:string,rxId:string;
+let invoiceId:string,earlyLot:string,lateLot:string,receiptId:string;
+const workspace='/api/workspace';
+const shop='/api/admin/shop';
+const orders='/api/customer/orders';
+const call=(role:Role,method:'get'|'post'|'patch'|'delete',path:string,body?:object)=>{
+  const req=request(app)[method](path.startsWith('/api/')?path:workspace+path)
+    .set('Authorization','Bearer '+tokens.get(role)).set('Origin',origin);
+  return body?req.send(body):req;
+};
+async function data(role:Role,method:'get'|'post'|'patch',path:string,body?:object,status=method==='post'?201:200){
+  const res=await call(role,method,path,body);
+  expect(res.status,method+' '+path+' '+res.body?.message).toEqual(status);
+  return res.body.data;
+}
+beforeAll(async()=>{
+  connection=await openPostgres('test');
+  const {pool}=connection;
+  // Never run policy fixtures against a shared or previously populated database.
+  const check=await pool.query("SELECT current_setting('port') AS port,to_regclass('priyopet_workspace.clients') AS prior,to_regclass('round08_fixture.runs') AS marker");
+  if(check.rows[0].port!=='55434'||(check.rows[0].prior&&!check.rows[0].marker))throw new Error('Use the dedicated Round 8 integration cluster on 55434');
+  await pool.query('CREATE SCHEMA IF NOT EXISTS round08_fixture');
+  await pool.query('CREATE TABLE IF NOT EXISTS round08_fixture.runs(id text PRIMARY KEY)');
+  await pool.query('INSERT INTO round08_fixture.runs(id) VALUES($1)',[run]);
+  await migrate(connection.db,{migrationsFolder:fileURLToPath(new URL('../../drizzle/',import.meta.url))});
+  await migrateIdentity(pool);
+  await migrateCommerce(pool);
+  await migrateSales(pool);
+  await migrateCampaign(pool);
+  await migrateWorkspace(pool);
+  await migrateWorkspace(pool);
+  expect((await pool.query('SELECT count(*)::int AS count FROM priyopet_workspace.schema_versions')).rows[0].count).toBeGreaterThanOrEqual(32);
+  for(const policy of policies)vi.stubEnv('PRIYOPET_SQL_'+policy+'_APPROVED','1');
+  vi.stubEnv('PRIYOPET_SQL_QR_AUDIENCE','minimal-public');
+  vi.stubEnv('PRIYOPET_SQL_COMMISSION_BASIS','issued_service_net');
+  vi.stubEnv('PRIYOPET_SQL_DOCUMENT_POLICY',JSON.stringify({laboratory:{maxBytes:20000,types:['application/pdf']}}));
+  const repository=createPostgresIdentityRepository(pool);
+  const auth=createIdentityService(repository,{accessKey:randomBytes(32),mfaEncryptionKey:randomBytes(32)},{workspaceStaff:true});
+  repo=postgresCommerceRepository(pool);
+  app=createPostgresApplication({identity:{auth,repository},repository:repo,origin,ready:async()=>true,merchant:'01700000000',documentation:{}});
+  httpsApp=createPostgresApplication({identity:{auth,repository},repository:repo,origin:'https://clinic.example.org',
+    ready:async()=>true,httpsProxy:true});
+  const email=(role:Role)=>role+'.'+run+'@example.test';
+  async function login(role:Role){
+    const realm=role==='customer'?'customer':'admin';
+    const res=await request(app).post('/api/'+realm+'/auth/login').send({email:email(role),password}).expect(200);
+    tokens.set(role,res.body.data.accessToken);
+    return res.body.data[realm].id;
+  }
+  await auth.provisionStaff({name:'Fixture Superadmin',email:email('superadmin'),password,role:'superadmin'});
+  await login('superadmin');
+  for(const role of ['admin','manager','doctor','reviewer','receptionist','desk'] as const){
+    const assigned=role==='reviewer'?'doctor':role==='desk'?'receptionist':role;
+    await data('superadmin','post','/staff',{name:'Fixture '+role,email:email(role),password,role:assigned});
+    const id=await login(role);
+    if(role==='doctor')doctorId=id;
+    if(role==='reviewer')reviewerId=id;
+  }
+  await auth.registerCustomer({name:'Fixture Customer',email:email('customer'),password});
+  await login('customer');
+},120000);
+afterAll(async()=>{
+  vi.unstubAllEnvs();
+  await connection?.close();
+});
+
+it('keeps customer, staff and origin boundaries and denies financial reports and costs to reception',async()=>{
+  await call('customer','get','/clients').expect(401);
+  await call('doctor','get','/clients').expect(403);
+  await call('manager','get',shop+'/products').expect(403);
+  await call('admin','get','/api/customer/cart').expect(401);
+  await call('receptionist','get','/lots').expect(403);
+  await call('receptionist','get','/reports/daily-finance?from='+day()+'&to='+day()).expect(403);
+  await request(app).get('/api/health').set('Origin','https://untrusted.example.test').expect(403);
+  await request(app).get('/api/health').expect('X-Content-Type-Options','nosniff').expect(200);
+  await call('admin','get','/audit/1').expect(403);
+});
+
+it('requires HTTPS at the reverse-proxy boundary and scopes the released refresh cookie',async()=>{
+  await request(httpsApp).get('/api/health').expect(400);
+  await request(httpsApp).get('/api/health').set('X-Forwarded-Proto','https').expect(200);
+  await request(httpsApp).get('/api/docs').set('X-Forwarded-Proto','https').expect(404);
+  const headers={Origin:'https://clinic.example.org','X-Forwarded-Proto':'https'};
+  const res=await request(httpsApp).post('/api/customer/auth/login').set(headers)
+    .send({email:'customer.'+run+'@example.test',password}).expect(200);
+  const cookies=res.headers['set-cookie'] as unknown as string[];
+  expect(cookies).toHaveLength(1);
+  expect(cookies[0]).toMatch(/^__Secure-priyoPgCustomerRefresh=.*Path=\/api\/customer\/auth;.*HttpOnly; Secure; SameSite=Lax$/);
+});
+
+it('documents successful responses for every mounted operation and preserves campaign export filters',async()=>{
+  const {body:spec}=await request(app).get('/api/openapi.json').expect(200);
+  const coverage=spec['x-priyopet-contract-coverage'];
+  expect(coverage.operations).toBeGreaterThanOrEqual(247);
+  expect(coverage.explicitResponses).toBe(coverage.operations);
+  expect(coverage.inventoryOnly).toBe(0);
+
+  const campaignExport=spec.paths['/api/admin/campaigns/{slug}/appointments/export'].get;
+  expect(campaignExport.parameters).toEqual(expect.arrayContaining([
+    expect.objectContaining({name:'slug',in:'path',required:true}),
+    expect.objectContaining({name:'format',in:'query',schema:expect.objectContaining({enum:['csv','xlsx']})}),
+    expect.objectContaining({name:'search',in:'query'}),
+  ]));
+  expect(Object.keys(campaignExport.responses['200'].content).sort()).toEqual([
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/csv',
+  ]);
+  expect(campaignExport.responses['200'].headers['Content-Disposition'].schema.type).toBe('string');
+  expect(spec.paths['/api/admin/shop/customers/{id}'].get.responses['200'].content['application/json'].schema.properties.data.required)
+    .toEqual(expect.arrayContaining(['customer','stats','recentOrders','orderPage','orderPages']));
+});
+
+it('registers a family, warns on normalized duplicates and protects the private photo lifecycle',async()=>{
+  const phone='0179'+String(Math.floor(Math.random()*1e7)).padStart(7,'0');
+  const client=await data('receptionist','post','/clients',{name:'পরীক্ষা পরিবার '+run,phone,email:'guardian.'+run+'@example.test',
+    pet:{name:'মিনি '+run,species:'Synthetic species',sex:'unknown',color:'Grey',intakeWarning:'Guardian-reported synthetic concern'}});
+  clientId=client.id;
+  petId=client.pet.id;
+  const second=await data('receptionist','post','/clients/'+clientId+'/pets',{name:'Second pet',species:'Synthetic species',sex:'female'});
+  expect(second.id).not.toBe(petId);
+  const duplicate=await data('desk','post','/clients',{name:'Other household '+run,phone:'+88'+phone});
+  expect(duplicate.duplicatePhone).toBe(true);
+  expect(duplicate.id).not.toBe(clientId);
+  const profile=await data('receptionist','get','/clients/'+clientId);
+  expect(profile.pets).toHaveLength(2);
+  expect(profile.pets.find((p:{id:string})=>p.id===petId).intake_warning).toBe('Guardian-reported synthetic concern');
+  await call('receptionist','patch','/pets/'+petId,{revision:0,intakeWarning:'Alter this report'}).expect(400);
+  const path='/pets/'+petId+'/files';
+  const upload=(content:Buffer,type='image/png')=>call('receptionist','post',path).field('kind','pet_photo')
+    .field('caption','Synthetic photo').field('capturedOn',day()).attach('file',content,{filename:'sample.png',contentType:type});
+  const photo=(await upload(png).expect(201)).body.data;
+  await upload(png,'image/jpeg').expect(400);
+  await upload(Buffer.alloc(5*1024*1024+1)).expect(400);
+  await call('reviewer','get',path).expect(404);
+  const file='/files/'+photo.id;
+  const grant=await data('receptionist','post',file+'/grant',{},200);
+  await call('desk','post',file+'/download',{token:grant.token}).expect(404);
+  const res=await call('receptionist','post',file+'/download',{token:grant.token}).expect(200);
+  expect(res.body).toEqual(png);
+  await call('receptionist','post',file+'/download',{token:grant.token}).expect(404);
+  expect(await data('receptionist','get',path)).toHaveLength(1);
+});
+
+it('serializes two receptionists, protects rescheduling and restricts clinical history to the assigned doctor',async()=>{
+  const schedule=await data('manager','post','/schedules',{doctorId,...interval('08:00','11:00')});
+  const input={scheduleId:schedule.id,petId,...interval('08:00','08:30'),reason:'Synthetic consultation'};
+  const results=await Promise.all([call('desk','post','/appointments',input),call('receptionist','post','/appointments',input)]);
+  expect(results.map(row=>row.status).sort()).toEqual([201,409]);
+  const id=results.find(row=>row.status===201)!.body.data.id;
+  const path='/appointments/'+id;
+  const move={scheduleId:schedule.id,...interval('09:00','09:30'),revision:0};
+  await call('receptionist','patch',path+'/reschedule',move).expect(200);
+  await call('desk','patch',path+'/reschedule',move).expect(409);
+  await call('doctor','post',path+'/visit',{}).expect(409);
+  await call('receptionist','patch',path+'/status',{status:'checked_in',revision:1}).expect(200);
+  visitId=(await data('doctor','post',path+'/visit',{})).id;
+  const visit='/visits/'+visitId;
+  expect((await data('doctor','get',visit)).visit.intake_warning).toBe('Guardian-reported synthetic concern');
+  await call('reviewer','get',visit).expect(404);
+  await call('receptionist','get',visit).expect(403);
+  const alert='/pets/'+petId+'/alerts';
+  await call('receptionist','post',alert,{category:'allergy',severity:'critical',body:'Synthetic'}).expect(403);
+  await data('doctor','post',alert,{category:'allergy',severity:'critical',body:'Synthetic clinical alert'});
+  expect((await data('receptionist','get',alert))[0]).toMatchObject({severity:'critical',body:null});
+  const lab=await call('doctor','post',visit+'/files').field('kind','laboratory')
+    .attach('file',Buffer.from('%PDF-1.4\n%%EOF'),{filename:'fixture.pdf',contentType:'application/pdf'}).expect(201);
+  await call('receptionist','post','/files/'+lab.body.data.id+'/grant',{}).expect(400);
+  for(const category of ['vaccination','deworming','checkup']){
+    const regimen=await data('manager','post','/preventive/regimens',{category,name:'Test '+category+' '+run,interval:7,unit:'day'});
+    const event=await data('doctor','post',visit+'/preventive',{category,label:'Synthetic event',regimenId:regimen.id,administeredOn:day()});
+    expect(event.due_on).toBe(day(7));
+  }
+  await data('doctor','post',visit+'/preventive',{category:'follow_up',label:'Review',dueOn:day(2)});
+  await call('doctor','patch',visit,{symptoms:'Fixture',diagnosis:'Synthetic diagnosis',notes:'No clinical advice',revision:0,finalize:true}).expect(200);
+  await call('doctor','patch',visit,{symptoms:'',diagnosis:'',notes:'changed',revision:1,finalize:true}).expect(409);
+  expect((await data('doctor','get',visit)).preventiveHistory).toHaveLength(4);
+});
+
+it('reviews a synthetic calculation independently and preserves both issued versions with minimal QR status',async()=>{
+  for(const id of [doctorId,reviewerId])await data('admin','patch','/doctors/'+id+'/profile',{registration:'TEST-'+id});
+  medicineId=(await data('manager','post','/medicines',{name:'পরীক্ষা '+run,sku:'R8-'+run,unit:'fixture',price:'20',lowUnits:9})).id;
+  const rule=await data('doctor','post','/prescribing/rules',{medicineId,species:'Synthetic species',protocol:'Arithmetic fixture only',
+    rate:'2',minWeight:'1',maxWeight:'9',maxAmount:'20'});
+  const decision={approved:true,evidence:'Independent synthetic arithmetic check'};
+  await call('doctor','post','/prescribing/rules/'+rule.id+'/decision',decision).expect(403);
+  await call('reviewer','post','/prescribing/rules/'+rule.id+'/decision',decision).expect(200);
+  // The first consultation is finalized. Use a new encounter for new measurements.
+  const schedule=await data('manager','post','/schedules',{doctorId,...interval('12:00','14:00')});
+  const booked=await data('desk','post','/appointments',{scheduleId:schedule.id,petId,reason:'Synthetic review',...interval('12:00','12:30')});
+  await call('desk','patch','/appointments/'+booked.id+'/status',{status:'checked_in',revision:0}).expect(200);
+  visitId=(await data('doctor','post','/appointments/'+booked.id+'/visit',{})).id;
+  const visit='/visits/'+visitId;
+  const measurement=await data('doctor','post',visit+'/measurements',{weight:'3.50'});
+  const calculation=await data('doctor','post',visit+'/dose-review',{ruleId:rule.id,measurementId:measurement.id,confirmed:true},200);
+  expect(calculation.amount).toBe('7');
+  const line={medicineId,medicine:'Arithmetic fixture',dose:'No treatment',strength:'Test',duration:'Test',frequency:'Test'};
+  const template=await data('doctor','post','/prescription-templates',{name:'Synthetic template',items:[line]});
+  const first=await data('doctor','post',visit+'/prescriptions',{templateId:template.id});
+  await call('doctor','post','/prescriptions/'+first.id+'/issue',{confirmed:true}).expect(200);
+  const next=await data('doctor','post',visit+'/prescriptions',{items:[{...line,doseReviewId:calculation.id}]});
+  rxId=next.id;
+  await call('doctor','post','/prescriptions/'+rxId+'/issue',{confirmed:true}).expect(200);
+  const versions=await data('doctor','get',visit+'/prescriptions');
+  expect(versions.map((v:{version:number})=>v.version)).toEqual([2,1]);
+  expect((await data('doctor','get','/prescriptions/'+rxId)).items[0].dose).toBe('7 mg');
+  const refs=await connection.pool.query('SELECT reference,prescription_id FROM priyopet_workspace.document_verifications WHERE prescription_id=ANY($1::uuid[])',[[first.id,rxId]]);
+  expect(refs.rows).toHaveLength(2);
+  for(const row of refs.rows){
+    const res=await request(app).get('/api/document-verification/'+row.reference).expect(200);
+    expect(res.body.data).toEqual({status:row.prescription_id===rxId?'valid':'no_longer_current'});
+  }
+  const pdf=await call('doctor','get','/prescriptions/'+rxId+'/pdf').expect(200);
+  expect(pdf.body.toString('latin1')).toContain('NotoSansBengali');
+  await call('desk','get','/prescriptions/'+rxId+'/pdf').expect(403);
+  await call('doctor','patch',visit,{symptoms:'Synthetic',diagnosis:'Fixture',notes:'No treatment',revision:0,finalize:true}).expect(200);
+  expect(await data('doctor','get',visit+'/history')).toHaveLength(2);
+});
+
+it('posts a single mixed invoice with FEFO and an independently reconciled service commission',async()=>{
+  const supplier=await data('manager','post','/suppliers',{name:'Test supplier '+run});
+  const line={medicineId,packages:1,purchaseUnit:'box',unitBaseCost:'7'};
+  const purchase={supplierId:supplier.id,reference:'P-'+run,purchasedOn:day(-12),lines:[
+    {...line,lot:'Later',expiresOn:day(90),unitsPerPurchase:10},
+    {...line,lot:'Early',expiresOn:day(15),unitsPerPurchase:4},
+    {...line,lot:'Expired',expiresOn:day(-1),unitsPerPurchase:12},
+  ]};
+  const receipt=await data('manager','post','/purchases',purchase);
+  expect((await data('manager','post','/purchases',purchase)).id).toBe(receipt.id);
+  const details=await data('manager','get','/purchases/'+receipt.id);
+  expect(details.lots).toHaveLength(3);
+  const lot=(name:string)=>details.lots.find((row:{lot_number:string})=>row.lot_number===name);
+  earlyLot=lot('Early').id;
+  lateLot=lot('Later').id;
+  expect(lot('Early')).toMatchObject({state:'quarantine',received:4,original_cost_minor:'2800'});
+  await call('manager','post','/lots/'+lot('Expired').id+'/release',{inspected:true}).expect(409);
+  for(const id of [earlyLot,lateLot])await call('manager','post','/lots/'+id+'/release',{inspected:true}).expect(200);
+  const serviceCode='SRV-'+run;
+  const service=await data('manager','post','/services',{code:serviceCode,label:'Synthetic service',price:'100'});
+  await data('manager','post','/commission-rates',{doctorId,serviceCode,basisPoints:1000,effectiveOn:day()});
+  const item={kind:'prescribed',prescriptionId:rxId,position:1,quantity:6};
+  const input={key:randomUUID(),clientId,visitId,lines:[{kind:'service',serviceId:service.id,quantity:1},item]};
+  invoiceId=(await data('receptionist','post','/invoices',input)).id;
+  expect((await data('receptionist','post','/invoices',input)).id).toBe(invoiceId);
+  const path='/invoices/'+invoiceId;
+  const draft=await data('receptionist','get',path);
+  expect(draft.invoice.total_minor).toBe('22000');
+  await call('desk','get',path).expect(404);
+  await call('receptionist','get',path+'/pdf').expect(404);
+  const discount={lineId:draft.lines[0].id,discount:'10',reason:'Test discount',revision:0};
+  await call('receptionist','patch',path+'/discount',discount).expect(403);
+  await call('manager','patch',path+'/discount',discount).expect(200);
+  await call('manager','patch',path+'/discount',discount).expect(409);
+  const issue={confirmed:true,revision:1};
+  await call('receptionist','post',path+'/issue',{...issue,revision:0}).expect(409);
+  const issued=await Promise.all([data('receptionist','post',path+'/issue',issue,200),data('receptionist','post',path+'/issue',issue,200)]);
+  expect(issued[0].number).toBe(issued[1].number);
+  await call('receptionist','post','/invoices',{...input,key:randomUUID()}).expect(404);
+  const lots=await data('manager','get','/purchases/'+receipt.id);
+  expect(lots.lots.map((x:{lot_number:string;on_hand:number})=>[x.lot_number,x.on_hand]).sort()).toEqual([['Early',0],['Expired',12],['Later',8]]);
+  const report=await data('manager','get','/reports/commissions?from='+day()+'&to='+day()+'&serviceCode='+serviceCode);
+  expect(report).toMatchObject([{basis:'9000',commission:'900',visits:'1'}]);
+  const inventory=await data('manager','get','/reports/inventory?from='+day()+'&to='+day());
+  expect(inventory.find((x:{id:string})=>x.id===medicineId)).toMatchObject({available:'8',expired:'12',purchase_priority:'reorder'});
+  const catalogue=await data('receptionist','get','/medicines?search=R8-'+run);
+  expect(catalogue[0]).not.toHaveProperty('cost_minor');
+  for(const format of ['a4','thermal']){
+    const pdf=await call('receptionist','get',path+'/pdf?format='+format).expect(200);
+    expect(pdf.body.toString('latin1')).toContain('NotoSansBengali');
+  }
+  await call('desk','get',path+'/pdf').expect(404);
+  await call('receptionist','get','/reports/commissions?from='+day()+'&to='+day()).expect(403);
+});
+
+it('records partial payment once, scopes positive balances, settles and closes the actual drawer',async()=>{
+  const drawer=await data('receptionist','post','/cash',{opening:'50'});
+  const path='/invoices/'+invoiceId+'/receipts';
+  const payment={key:randomUUID(),tender:'cash',amount:'80'};
+  receiptId=(await data('receptionist','post',path,payment)).id;
+  expect((await data('receptionist','post',path,payment)).id).toBe(receiptId);
+  await call('receptionist','post',path,{...payment,amount:'81'}).expect(409);
+  await call('receptionist','post',path,{...payment,key:randomUUID(),amount:'131'}).expect(409);
+  for(const role of ['manager','receptionist'] as const){
+    const rows=await data(role,'get','/billing/outstanding');
+    expect(rows.find((row:{id:string})=>row.id===clientId)).toMatchObject({invoice_count:1,outstanding_minor:'13000'});
+  }
+  expect(await data('desk','get','/billing/outstanding')).not.toContainEqual(expect.objectContaining({id:clientId}));
+  await call('doctor','get','/billing/outstanding').expect(403);
+  await data('receptionist','post',path,{...payment,key:randomUUID(),amount:'130'});
+  expect(await data('receptionist','get',path)).toHaveLength(2);
+  expect(await data('manager','get','/billing/outstanding')).not.toContainEqual(expect.objectContaining({id:clientId}));
+  const closing=await data('receptionist','post','/cash/'+drawer.id+'/close',{counted:'260',note:'Synthetic close'},200);
+  expect(closing).toMatchObject({expected:'26000',counted:'26000',variance:'0'});
+  await call('receptionist','post','/cash/'+drawer.id+'/close',{counted:'260',note:'Repeated'}).expect(409);
+});
+
+it('bounds a returned lot and separates a settled refund from the original sale and payment',async()=>{
+  const eligible=await data('receptionist','get','/invoices/'+invoiceId+'/returnable');
+  const line=eligible.find((row:{lot_id:string})=>row.lot_id===earlyLot);
+  expect(line.eligible_units).toBe(4);
+  const intake={key:randomUUID(),lotId:earlyLot,lineId:line.line_id,quantity:1,reason:'Synthetic return'};
+  const returned=await data('receptionist','post','/product-returns',intake);
+  await call('receptionist','post','/product-returns',{...intake,key:randomUUID(),quantity:4}).expect(400);
+  await call('manager','post','/product-returns/'+returned.id+'/decision',{decision:'quarantine',reason:'Test review'}).expect(200);
+  const refund=await data('manager','post','/refunds',{receiptId,amount:'10',reason:'Test refund'});
+  const path='/refunds/'+refund.id;
+  await call('manager','post',path+'/authorize',{detail:'Self approval'}).expect(403);
+  await call('admin','post',path+'/authorize',{detail:'Independent approval'}).expect(200);
+  const drawer=await data('admin','post','/cash',{opening:'20'});
+  const settlement={approved:true,detail:'Synthetic settlement',proof:'TEST-'+run};
+  await call('admin','post',path+'/decision',settlement).expect(200);
+  await call('admin','post',path+'/decision',settlement).expect(409);
+  await call('manager','post','/product-returns/'+returned.id+'/refund-allocation',{settlementId:refund.id,amount:'10',reason:'Fixture allocation'}).expect(201);
+  const close=await data('admin','post','/cash/'+drawer.id+'/close',{counted:'10',note:'Test close'},200);
+  expect(close.expected).toBe('1000');
+  const reports=await data('manager','get','/reports/products?from='+day()+'&to='+day()+'&channel=pharmacy');
+  expect(reports.find((row:{sku_key:string})=>row.sku_key===medicineId)).toMatchObject({
+    units:'6',gross_minor:'12000',cogs_minor:'4200',gross_margin_minor:'7800',return_intake:'1',
+    settled_refunds_minor:'1000',after_allocations_minor:'11000',
+  });
+  const daily=await data('manager','get','/reports/daily-finance?from='+day()+'&to='+day());
+  const actual=await connection.pool.query(`SELECT coalesce(sum(i.total_minor),0)::text AS issued
+    FROM priyopet_workspace.invoices i WHERE i.status='issued' AND (i.issued_at AT TIME ZONE 'Asia/Dhaka')::date=$1`,[day()]);
+  expect(daily[0].issued_minor).toEqual(actual.rows[0].issued);
+  expect((await data('manager','get','/invoices/'+invoiceId)).invoice.total_minor).toBe('21000');
+});
+
+it('reconciles historical missing allocations and a linked sale without inventing costs or double deductions',async()=>{
+  const product=await data('admin','post',shop+'/products',{name:'Linked fixture '+run,priceRegular:25,priceDiscounted:20,stock:9});
+  const purchase=async()=>{
+    await call('customer','post','/api/customer/cart/items',{productId:product._id,quantity:1}).expect(200);
+    const order=await data('customer','post',orders,submission());
+    const path=shop+'/orders/'+order._id;
+    await call('admin','patch',path+'/verify-payment',{}).expect(200);
+    for(const orderStatus of ['Processing','Shipped','Delivered'])await call('admin','patch',path+'/status',{orderStatus}).expect(200);
+    return order;
+  };
+  const earlier=await purchase();
+  const link=await data('manager','post','/inventory/link-review',{productId:product._id,medicineId,quantity:8,evidence:'Test count',unitsMatch:true});
+  const decision={decision:'linked',reviewed:true};
+  await call('manager','post','/inventory/link-review/'+link.id+'/decision',decision).expect(409);
+  await call('admin','post','/inventory/link-review/'+link.id+'/decision',decision).expect(200);
+  const current=await purchase();
+  const evidence=await data('manager','get','/inventory/lot-evidence');
+  const first=evidence.find((x:{order_number:string})=>x.order_number===earlier.orderNumber);
+  const second=evidence.find((x:{order_number:string})=>x.order_number===current.orderNumber);
+  expect(first).toMatchObject({allocated:'0',evidence:'missing',lots:[]});
+  expect(second).toMatchObject({allocated:'1',evidence:'matched',lots:[{id:lateLot,units:1,cost_minor:'700'}]});
+  const missing=await data('manager','get','/inventory/lot-evidence?missing=true');
+  expect(missing).toContainEqual(first);
+  expect(missing).not.toContainEqual(second);
+  const productReport=await data('manager','get','/reports/products?from='+day()+'&to='+day()+'&channel=web-verified&search='+run);
+  expect(productReport).toContainEqual(expect.objectContaining({units:'2',cogs_minor:null,gross_margin_minor:null}));
+  const path=orders+'/'+current._id+'/returns';
+  const lines=await data('customer','get',path);
+  const requested=await data('customer','post',path,{key:randomUUID(),lineId:lines.lines[0].id,units:1,reason:'Synthetic return'});
+  const review=shop+'/orders/'+current._id+'/returns/'+requested.id;
+  await call('admin','post',review,{action:'intake',outcome:'received',note:'Synthetic'}).expect(200);
+  await call('superadmin','post',review,{action:'disposition',outcome:'quarantine',note:'Synthetic'}).expect(200);
+  await call('superadmin','post',review,{action:'authorize',outcome:'credit_adjustment',amount:'5',note:'Synthetic credit'}).expect(200);
+  await call('admin','post',review,{action:'post',proof:'TEST-'+run}).expect(200);
+  await call('customer','get',orders+'/'+current._id+'/invoice.pdf').expect(200);
+  const products=await data('manager','get','/reports/products?from='+day()+'&to='+day()+'&channel=web-verified&search='+run);
+  expect(products).toContainEqual(expect.objectContaining({credit_minor:'500',return_intake:'1',after_allocations_minor:'3500'}));
+  expect((await data('admin','get',shop+'/products/'+product._id)).stock).toBe(7);
+});
+
+it('queues preventive reminders once and blocks dispatch without opt-in',async()=>{
+  const code='R8-'+run;
+  const template={code,channel:'sms',locale:'bn-BD',body:'Synthetic reminder',approve:true};
+  await data('manager','post','/comms/templates',template);
+  const input={channel:'sms',template:code};
+  expect((await data('manager','post','/comms/reminders',input)).queued).toBeGreaterThanOrEqual(6);
+  expect((await data('manager','post','/comms/reminders',input)).queued).toBe(0);
+  const jobs=await connection.pool.query(`SELECT r.category,r.due_on-(j.due_at AT TIME ZONE 'Asia/Dhaka')::date AS offset_days,
+    to_char(j.due_at AT TIME ZONE 'Asia/Dhaka','HH24:MI') AS scheduled FROM priyopet_workspace.message_jobs j
+    JOIN priyopet_workspace.preventive_records r ON r.id=j.preventive_id
+    WHERE j.client_id=$1 AND j.template_code=$2 AND r.category<>'follow_up' ORDER BY r.category,offset_days`,[clientId,code]);
+  expect(jobs.rows.map(row=>row.offset_days)).toEqual([1,7,1,7,1,7]);
+  expect(jobs.rows.every(row=>row.scheduled==='09:00')).toBe(true);
+  const send=vi.fn<Parameters<MessageTransport['send']>,ReturnType<MessageTransport['send']>>(
+    async()=>({status:'sent',reference:'mock-'+run}));
+  await connection.pool.query(`UPDATE priyopet_workspace.message_jobs SET due_at=(
+    SELECT least(min(due_at),now())-interval '1 day' FROM priyopet_workspace.message_jobs WHERE status='queued')
+    WHERE client_id=$1 AND template_code=$2`,[clientId,code]);
+  await dispatchWorkspaceJob(repo,{send},{channels:['sms']});
+  expect(send).not.toHaveBeenCalled();
+  await data('receptionist','post','/clients/'+clientId+'/consent',{channel:'sms',purpose:'care_reminder',allowed:true});
+  await dispatchWorkspaceJob(repo,{send},{channels:['sms']});
+  expect(send).toHaveBeenCalledTimes(1);
+  await data('receptionist','post','/clients/'+clientId+'/consent',{channel:'sms',purpose:'care_reminder',allowed:false});
+  await dispatchWorkspaceJob(repo,{send},{channels:['sms']});
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('uses a local provider double for consent, fallback, callbacks, STOP and ambiguous delivery',async()=>{
+  const code='fallback-'+run;
+  const {client}=await data('receptionist','get','/clients/'+clientId);
+  const consent=(channel:string)=>data('receptionist','post','/clients/'+clientId+'/consent',{channel,purpose:'care_reminder',allowed:true});
+  for(const channel of ['sms','whatsapp']){
+    await consent(channel);
+    await data('admin','post','/comms/templates',{code,channel,locale:'bn-BD',body:'Synthetic provider check',approve:true,
+      ...(channel==='whatsapp'?{providerTemplate:'demo_only'}:{})});
+  }
+  await data('manager','post','/comms/reminders',{channel:'whatsapp',template:code});
+  const pending=await connection.pool.query(`SELECT id FROM priyopet_workspace.message_jobs
+    WHERE client_id=$1 AND template_code=$2 ORDER BY id`,[clientId,code]);
+  expect(pending.rows.length).toBeGreaterThanOrEqual(3);
+  const prioritize=(id:string)=>connection.pool.query(`UPDATE priyopet_workspace.message_jobs SET due_at=(
+    SELECT least(min(due_at),now())-interval '1 day' FROM priyopet_workspace.message_jobs WHERE status='queued') WHERE id=$1`,[id]);
+  const setDue=(index:number)=>prioritize(pending.rows[index].id);
+  const secret=randomBytes(32).toString('hex');
+  const phoneId='123456789';
+  const callback=async(value:object)=>{
+    const body=Buffer.from(JSON.stringify({entry:[{changes:[{value:{metadata:{phone_number_id:phoneId},...value}}]}]}));
+    const signature='sha256='+createHmac('sha256',secret).update(body).digest('hex');
+    return recordWhatsAppCallback(repo,{body,signature,configuredPhoneId:phoneId,webhookSecret:secret});
+  };
+  const send=vi.fn<Parameters<MessageTransport['send']>,ReturnType<MessageTransport['send']>>();
+  send.mockResolvedValueOnce({status:'failed'}).mockResolvedValueOnce({status:'sent',reference:'mock-sms-'+run})
+    .mockResolvedValueOnce({status:'sent',reference:'mock-wa-'+run}).mockResolvedValueOnce({status:'uncertain'});
+  await setDue(0);
+  await dispatchWorkspaceJob(repo,{send},{channels:['whatsapp'],fallbackOrder:['sms']});
+  const fallback=await connection.pool.query("SELECT id FROM priyopet_workspace.message_jobs WHERE fallback_root=$1 AND channel='sms'",[pending.rows[0].id]);
+  expect(fallback.rows).toHaveLength(1);
+  await prioritize(fallback.rows[0].id);
+  await dispatchWorkspaceJob(repo,{send},{channels:['sms']});
+  await setDue(1);
+  await dispatchWorkspaceJob(repo,{send},{channels:['whatsapp']});
+  const delivered={statuses:[{id:'mock-wa-'+run,status:'delivered'}]};
+  expect(await callback(delivered)).toBe(true);
+  expect(await callback(delivered)).toBe(true);
+  expect((await connection.pool.query('SELECT status FROM priyopet_workspace.message_jobs WHERE id=$1',[pending.rows[1].id])).rows[0].status).toBe('confirmed');
+  await setDue(2);
+  await dispatchWorkspaceJob(repo,{send},{channels:['whatsapp'],fallbackOrder:['sms']});
+  expect((await connection.pool.query('SELECT status FROM priyopet_workspace.message_jobs WHERE id=$1',[pending.rows[2].id])).rows[0].status).toBe('uncertain');
+  await callback({messages:[{type:'text',from:client.phone.slice(1),text:{body:'STOP'}}]});
+  await setDue(3);
+  await dispatchWorkspaceJob(repo,{send},{channels:['whatsapp'],fallbackOrder:['sms']});
+  expect(send).toHaveBeenCalledTimes(4);
+  expect((await connection.pool.query('SELECT status FROM priyopet_workspace.message_jobs WHERE id=$1',[pending.rows[3].id])).rows[0].status).toBe('blocked');
+  await connection.pool.query("UPDATE priyopet_workspace.message_jobs SET status='working',claim_until=now()-interval '1 minute' WHERE id=$1",[pending.rows[4].id]);
+  expect(await repo.transact(reconcileExpiredClaims)).toBeGreaterThanOrEqual(1);
+  expect(await repo.transact(reconcileExpiredClaims)).toBe(0);
+});
+
+it('subscribes only the manager to an inventory digest and checks the local alert content',async()=>{
+  vi.stubEnv('PRIYOPET_SQL_INVENTORY_DIGEST_APPROVED','1');
+  vi.stubEnv('PRIYOPET_SQL_OUTBOUND_DISPATCH_APPROVED','1');
+  await call('receptionist','patch','/inventory/digest',{subscribed:true}).expect(403);
+  await call('manager','patch','/inventory/digest',{subscribed:true}).expect(200);
+  await repo.transact(queueInventoryDigests);
+  const actor=await connection.pool.query('SELECT id FROM priyopet_identity.accounts WHERE email=$1',['manager.'+run+'@example.test']);
+  await connection.pool.query(`UPDATE priyopet_workspace.inventory_digest_jobs SET due_at=(
+    SELECT least(min(due_at),now())-interval '1 day' FROM priyopet_workspace.inventory_digest_jobs WHERE status='queued')
+    WHERE manager_id=$1`,[actor.rows[0].id]);
+  const send=vi.fn<Parameters<MessageTransport['send']>,ReturnType<MessageTransport['send']>>(async()=>({status:'sent'}));
+  await dispatchInventoryDigest(repo,{send});
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0].channel).toBe('email');
+  expect(send.mock.calls[0][0].body).toContain('R8-'+run.toUpperCase());
+  await call('manager','patch','/inventory/digest',{subscribed:false}).expect(200);
+});
+
+it('dispatches authorized invoice and prescription attachments only to the verified private recipient',async()=>{
+  const template='document-'+run;
+  vi.stubEnv('PRIYOPET_SQL_DOCUMENT_DELIVERY_APPROVED','1');
+  vi.stubEnv('PRIYOPET_SQL_DOCUMENT_DELIVERY_TTL_MINUTES','10');
+  vi.stubEnv('PRIYOPET_SQL_INVOICE_DELIVERY_TEMPLATE',template);
+  vi.stubEnv('PRIYOPET_SQL_PRESCRIPTION_DELIVERY_TEMPLATE',template);
+  await data('admin','post','/comms/templates',{code:template,channel:'email',locale:'bn-BD',body:'Synthetic private file',approve:true});
+  const invoice='/invoices/'+invoiceId+'/delivery';
+  const document='/prescriptions/'+rxId+'/delivery';
+  const request={channel:'email',verifiedRecipient:true};
+  await call('receptionist','post',invoice,request).expect(403);
+  await data('receptionist','post','/clients/'+clientId+'/consent',{channel:'email',purpose:'operational',allowed:true});
+  await call('desk','post',invoice,request).expect(404);
+  await call('receptionist','post',document,request).expect(403);
+  const queued=await data('receptionist','post',invoice,request,202);
+  const prescription=await data('doctor','post',document,request,202);
+  expect((await data('doctor','post',document,request,202)).id).toBe(prescription.id);
+  const send=vi.fn<Parameters<MessageTransport['send']>,ReturnType<MessageTransport['send']>>(async()=>({status:'sent'}));
+  await connection.pool.query(`UPDATE priyopet_workspace.message_jobs SET due_at=(
+    SELECT least(min(due_at),now())-interval '1 day' FROM priyopet_workspace.message_jobs WHERE status='queued')
+    WHERE id=ANY($1::uuid[])`,[[queued.id,prescription.id]]);
+  for(let i=0;i<2;i++)await dispatchWorkspaceJob(repo,{send},{channels:['email']});
+  expect(send.mock.calls.map(([message])=>message.document?.filename).sort()).toEqual(['invoice.pdf','prescription.pdf']);
+  for(const [message] of send.mock.calls){
+    expect(message.destination).toBe('guardian.'+run+'@example.test');
+    expect(message.document?.content.subarray(0,4).toString()).toBe('%PDF');
+  }
+  const consumed=await connection.pool.query('SELECT count(*)::int AS count FROM priyopet_workspace.document_delivery_payloads WHERE job_id=ANY($1::uuid[])',[[queued.id,prescription.id]]);
+  expect(consumed.rows[0].count).toBe(0);
+});
+
+it('enforces the configured HTTPS origin on hosted cookie mutations', async () => {
+  const repository = createPostgresIdentityRepository(connection.pool);
+  const auth = createIdentityService(repository, { accessKey: randomBytes(32), mfaEncryptionKey: randomBytes(32) }, { workspaceStaff: true });
+  const hostedOrigin = 'https://clinic-preview.vercel.app';
+  const hosted = createPostgresApplication({ identity:{auth,repository},repository:repo,origin:hostedOrigin,ready:async()=>true,vercel:true });
+  const credentials = { email:'receptionist.'+run+'@example.test', password };
+  await request(hosted).post('/api/admin/auth/login').send(credentials).expect(400);
+  await request(hosted).post('/api/admin/auth/login').set('X-Forwarded-Proto','https').send(credentials).expect(403);
+  const response = await request(hosted).post('/api/admin/auth/login').set('X-Forwarded-Proto','https')
+    .set('Origin',hostedOrigin).send(credentials).expect(200);
+  const cookie = (response.headers['set-cookie'] as unknown as string[])[0];
+  expect(cookie).toContain('__Secure-priyoPgStaffRefresh=');
+  expect(cookie).toContain('Path=/api/admin/auth');
+  expect(cookie).toContain('SameSite=Lax');
+  expect(cookie).not.toContain('Domain=');
+  const refresh = () => request(hosted).post('/api/admin/auth/refresh').set('X-Forwarded-Proto','https').set('Cookie',cookie.split(';')[0]);
+  await refresh().set('Origin','https://unrelated-preview.vercel.app').expect(403);
+  await refresh().set('Origin',hostedOrigin).expect(200);
+});
+
+it('admits one authenticated scheduled request at a time and resumes after an expired claim', async () => {
+  const secret = randomBytes(25).toString('hex');
+  const task = 'round08-' + run;
+  const repository = createPostgresIdentityRepository(connection.pool);
+  const auth = createIdentityService(repository, { accessKey: randomBytes(32), mfaEncryptionKey: randomBytes(32) }, { workspaceStaff: true });
+  let started!: () => void;
+  let complete!: () => void;
+  const firstEntered = new Promise<void>(resolve => { started = resolve; });
+  const firstBarrier = new Promise<void>(resolve => { complete = resolve; });
+  const scheduled = vi.fn(async () => {
+    started();
+    await firstBarrier;
+    return [{ task, failed:false, processed:1 }];
+  });
+  const hosted = createPostgresApplication({identity:{repository,auth},
+    repository:repo, origin, ready:async()=>true, scheduled:serverlessMaintenance(repo,secret,scheduled,task)});
+  const start = () => request(hosted).get('/api/internal/maintenance').set('Authorization','Bearer '+secret);
+  await request(hosted).get('/api/internal/maintenance').expect(401);
+  await connection.pool.query("INSERT INTO priyopet_workspace.automation_leases VALUES($1,$2,now()-interval '1 minute')",[task,randomUUID()]);
+  const original = start().expect(200).then(result => result);
+  try {
+    await Promise.race([firstEntered,original.then(()=>{throw new Error('The scheduled task did not enter its claimed execution');})]);
+    const other = await start().expect(202);
+    expect(other.body.data.status).toBe('running');
+  } finally {
+    complete();
+  }
+  await original;
+  expect(scheduled).toHaveBeenCalledTimes(1);
+  await start().expect(200);
+  expect(scheduled).toHaveBeenCalledTimes(2);
+});
+
+it('gates private direct uploads by staff and record and completes a signed intent exactly once', async () => {
+  const repository = createPostgresIdentityRepository(connection.pool);
+  const auth = createIdentityService(repository, { accessKey: randomBytes(32), mfaEncryptionKey: randomBytes(32) }, { workspaceStaff: true });
+  const read = vi.fn(async()=>png);
+  const hosted = createPostgresApplication({identity:{repository,auth},repository:repo,origin,ready:async()=>true,
+    privateUploads:{grant:async()=>({url:'https://storage.example.test/fixture',headers:{}}),read} });
+  const login = async (role: 'receptionist'|'desk') => (await request(hosted).post('/api/admin/auth/login')
+    .send({email:role+'.'+run+'@example.test',password}).expect(200)).body.data.accessToken as string;
+  const token = await login('receptionist');
+  const other = await login('desk');
+  const route = workspace+'/pets/'+petId+'/files/upload-intent';
+  const identityHeader = (access: string) => 'Bearer '+access;
+  const input = {kind:'pet_photo',mediaType:'image/png',bytes:png.length,checksum:createHash('sha256').update(png).digest('hex')};
+  await request(hosted).post(route).set('Authorization',identityHeader(token)).send({...input,bytes:5*1024*1024+1}).expect(400);
+  const grant = await request(hosted).post(route).set('Authorization',identityHeader(token)).send(input).expect(201);
+  const id = grant.body.data.id;
+  const finish = route+'/'+id+'/complete';
+  await request(hosted).post(finish).set('Authorization',identityHeader(other)).expect(404);
+  await Promise.all([1,2].map(()=>request(hosted).post(finish).set('Authorization',identityHeader(token)).expect(201)));
+  expect(read).toHaveBeenCalledTimes(1);
+  expect((await connection.pool.query('SELECT bytes FROM priyopet_workspace.private_files WHERE id=$1',[id])).rows)
+    .toEqual([{bytes:png.length}]);
+});
