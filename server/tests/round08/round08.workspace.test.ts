@@ -43,6 +43,7 @@ let invoiceId:string,earlyLot:string,lateLot:string,receiptId:string;
 const workspace='/api/workspace';
 const shop='/api/admin/shop';
 const orders='/api/customer/orders';
+const locale='/api/customer/preferences/locale';
 const call=(role:Role,method:'get'|'post'|'patch'|'delete',path:string,body?:object)=>{
   const req=request(app)[method](path.startsWith('/api/')?path:workspace+path)
     .set('Authorization','Bearer '+tokens.get(role)).set('Origin',origin);
@@ -53,6 +54,20 @@ async function data(role:Role,method:'get'|'post'|'patch',path:string,body?:obje
   expect(res.status,method+' '+path+' '+res.body?.message).toEqual(status);
   return res.body.data;
 }
+
+it('persists a customer language across sessions without sharing it with staff or another account', async()=>{
+  const credentials={email:`locale.${run}@example.test`,password};
+  const registration=await request(app).post('/api/customer/auth/register').send({name:'Locale Fixture',...credentials}).expect(201);
+  const first=registration.body.data.accessToken;
+  await request(app).get(locale).set('Authorization',`Bearer ${first}`).expect(200).expect(({body})=>expect(body.data.locale).toBeNull());
+  await request(app).patch(locale).set('Authorization',`Bearer ${first}`).send({locale:'en-BD'}).expect(200);
+  await request(app).patch(locale).set('Authorization',`Bearer ${first}`).send({locale:'invalid'}).expect(400);
+  const login=await request(app).post('/api/customer/auth/login').send(credentials).expect(200);
+  await request(app).get(locale).set('Authorization',`Bearer ${login.body.data.accessToken}`).expect(200)
+    .expect(({body})=>expect(body.data.locale).toBe('en-BD'));
+  await call('customer','get',locale).expect(200).expect(({body})=>expect(body.data.locale).toBeNull());
+  await call('admin','get',locale).expect(401);
+});
 beforeAll(async()=>{
   connection=await openPostgres('test');
   const {pool}=connection;

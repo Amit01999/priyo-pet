@@ -2,7 +2,7 @@
 
 ## Current hosted staging handoff
 
-The subsequent [Round 9.2 checkpoint](round-09-02-hosted-preview/README.md) records the verified Neon staging database, synthetic data, the protected Preview proxy and the Vercel project access blocker. Resume there for staging deployment. The entries below record the earlier local release preparation.
+The current [Round 9.2B BePro checkpoint](round-09-02b-bepro-preview/README.md) records the new protected projects, reviewed commit, actual Preview configuration and hosted verification gates. The subsequent BePro approach replaces the project ownership dependency recorded in the [original Round 9.2 checkpoint](round-09-02-hosted-preview/README.md). The entries below record the earlier local release preparation.
 
 The operational MongoDB application remains authoritative. The isolated review app uses 5176, 4406 and 55432. The separate test database uses 55433. No live data, provider dispatch, payments or deployment are authorized.
 

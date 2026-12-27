@@ -4,6 +4,10 @@ The isolated PostgreSQL application uses the migration chain through `0033_pet_i
 
 ## Round 8 release preparation
 
+**Round 9.3 production preparation.** The dedicated PostgreSQL 18 production project is provisioned separately from staging. Initial Atlas verification and encrypted rehearsal are in progress. The [Round 9.3 checkpoint](round-09-03-launch/README.md) records the guarded release configuration and exact remaining steps. The established live site continues to use Atlas and domain cutover requires separate approval.
+
+**Round 9.2B BePro checkpoint.** The two new protected BePro projects are linked to `Amit01999/priyo-pet`. Both track `main` behind a build guard that permits only the CRM development branch in Preview. The reviewed local commit is `11ae9ea8b699325f4df7c6c020c6a255b423f25f`. Continue from the [BePro hosted staging checkpoint](round-09-02b-bepro-preview/README.md), including the deployment status and outstanding owner access checks.
+
 **Round 9.2 hosted staging checkpoint.** Neon staging is migrated and holds synthetic demo records. GitHub identifies both PriyoPet Vercel projects under `amitkumar352573-gmailcoms-projects`. The current `beprobd` CLI session can access `bepros-projects` only. No development commit or push and no Vercel configuration or deployment have occurred. Resolve the project access mismatch, then verify both production branches, existing project/root assignments, protection and Preview environment isolation before publishing. See the [Round 9.2 handoff](round-09-02-hosted-preview/README.md) for the exact deployment resume point.
 
 The isolated verification recorded 378 passing tests with zero final failures, six role sessions in Chromium, a synthetic logical restore and a gated release build. The current [Round 8 checkpoint](ROUND_08_PRODUCTION_PROGRESS.md) and [readiness report](round-08-production-readiness/README.md) contain the evidence and exact resume point. The 353-test Phase 3B.6A result remains the historical comparison. Production readiness and the outstanding requirement decisions remain open.

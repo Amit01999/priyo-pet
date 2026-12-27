@@ -47,6 +47,19 @@ for(const endpoint of inventory.endpoints){
   };
 }
 addWorkspaceOperations(paths);
+const customerLocaleSchema={type:'string',enum:['bn-BD','en-BD']};
+paths['/api/customer/preferences/locale']=Object.fromEntries(['get','patch'].map(method=>[method,{
+  operationId:method==='get'?'customer.readLocale':'customer.updateLocale',
+  tags:['customer'],security:[{BearerSession:[]}],
+  description:'Read or update the current customer account language. The request never selects another account.',
+  'x-priyopet-response-source':'explicit-fields',
+  ...(method==='patch'?{'x-priyopet-request-source':'runtime-validator',requestBody:{required:true,
+    content:{'application/json':{schema:{type:'object',additionalProperties:false,required:['locale'],properties:{locale:customerLocaleSchema}}}}}}:{}),
+  responses:{200:{description:'Saved account language',content:{'application/json':{schema:{type:'object',required:['success','data'],
+    properties:{success:{type:'boolean',enum:[true]},data:{type:'object',required:['locale'],properties:{locale:
+      method==='get'?{...customerLocaleSchema,enum:['bn-BD','en-BD',null],nullable:true}:customerLocaleSchema}}}}}}},
+    ...Object.fromEntries([400,401,403,503].map(code=>[code,{description:'Error response',content:{'application/json':{schema:schemaRef('Error')}}}]))},
+}]));
 applyValidatedRequestContracts(paths);
 addLegacyResponses(paths);
 return {

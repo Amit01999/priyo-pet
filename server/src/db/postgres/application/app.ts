@@ -143,6 +143,7 @@ export type ApplicationDependencies = {
   localProductOrigin?: string;
   httpsProxy?: boolean;
   vercel?: boolean;
+  readOnly?: boolean;
   privateUploads?: PrivateUploadStore;
   scheduled?: express.RequestHandler;
   delivery?: express.RequestHandler;
@@ -179,13 +180,18 @@ export function createPostgresApplication(config: ApplicationDependencies) {
       res.status(403).json({ success: false, message: 'Invalid request origin', errorCode: 'FORBIDDEN' });
       return;
     }
+    if (config.readOnly && req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+      noStore(res);
+      res.status(503).json({ success: false, message: 'Business writes are unavailable during release verification', errorCode: 'RELEASE_READ_ONLY' });
+      return;
+    }
     next();
   });
   if(config.whatsappReceiver) mountWhatsAppReceiver(app,repo,config.whatsappReceiver);
   if(config.smsReceiverSecret!==undefined)mountSmsGatewayReceiver(app,repo,config.smsReceiverSecret);
   app.use(compression(), express.json({ limit: '1mb' }), cookieParser());
   const f = { repo, identity, catalogue: commerceCatalogue(repo), cart: commerceCart(repo),
-    settings: commerceSettings(repo), schedule: campaignSchedule(repo, { merchant: config.merchant }),
+    settings: commerceSettings(repo, { readOnly: config.readOnly }), schedule: campaignSchedule(repo, { merchant: config.merchant }),
     reads: campaignReads(repo), appointments: campaignAppointments(repo) };
   const sales = commerceOrderReads(f.repo, campaignReferenceLookup(f.repo));
   const workflow = commerceOrderWorkflow(f.repo);
@@ -235,6 +241,8 @@ export function createPostgresApplication(config: ApplicationDependencies) {
   }));
   mountWorkspace(app, config.identity, config.repository, { serverless: config.vercel, uploadStore: config.privateUploads });
   app.get('/api/health', (_req,res) => send(res, undefined, 200, 'ok'));
+  app.get('/api/customer/preferences/locale', customer(async (actor, _req, res) => send(res, await customers.getLocale(actor))));
+  app.patch('/api/customer/preferences/locale', customer(async (actor, req, res) => send(res, await customers.updateLocale(actor, req.body))));
   app.patch('/api/customer/auth/profile', customer(async (actor,req,res) => send(res, { customer: await customers.updateProfile(actor, req.body) }, 200, 'Profile updated')));
   app.get('/api/customer/privacy-requests',customer(async (actor,_req,res)=>send(res,await privacy.list(actor))));
   app.post('/api/customer/privacy-requests',customer(async (actor,req,res)=>send(res,await privacy.create(actor,req.body),201)));

@@ -1,5 +1,9 @@
-import {createContext,useContext,useSyncExternalStore,type ReactNode} from 'react';
+import {createContext,useContext,useEffect,useSyncExternalStore,type ReactNode} from 'react';
+import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query';
+import {toast} from 'sonner';
 import {postgresWorkspace} from '@/lib/api/publicClient';
+import {customerApi,customerSession} from '@/lib/api/customerClient';
+import type {ApiSuccess} from '@/lib/api/client';
 import {useCustomerAuth} from '@/contexts/CustomerAuthContext';
 
 type Language='bn-BD'|'en-BD';
@@ -12,16 +16,46 @@ function subscribe(listener:()=>void) {
   window.addEventListener('storage',listener);
   return()=>{listeners.delete(listener);window.removeEventListener('storage',listener);};
 }
+function savePreference(key:string, language:Language) {
+  preferences.set(key,language);
+  try {window.localStorage.setItem(key,language);} catch{ /* Browser storage can be unavailable. */ }
+  listeners.forEach(listener=>listener());
+}
 function usePreference(accountId:string) {
   const key=prefix+accountId;
+  const {customer,generation,privateKey}=useCustomerAuth();
+  const client=useQueryClient();
+  const authenticated=postgresWorkspace&&customer?.id===accountId;
+  const queryKey=privateKey('locale');
+  const path='/customer/preferences/locale';
+  const activeAccount=()=>{
+    const session=customerSession.getSnapshot();
+    return session.user?.id===accountId&&session.generation===generation;
+  };
   const locale=useSyncExternalStore(subscribe,()=>{
     try{const value=window.localStorage.getItem(key);return value==='en-BD'?'en-BD':value==='bn-BD'?'bn-BD':preferences.get(key)??'bn-BD';}
     catch{return preferences.get(key)??'bn-BD';}
   });
+  const remote=useQuery({queryKey,enabled:authenticated,staleTime:300_000,queryFn:async ({signal})=>{
+    const response=await customerApi.get<ApiSuccess<{locale:Language|null}>>(path,{signal});
+    return response.data.data;
+  }});
+  const mutation=useMutation({scope:{id:'customer-locale:'+accountId+':'+generation},mutationFn:async (language:Language)=>{
+    if(!activeAccount()) return;
+    await customerApi.patch(path,{locale:language});
+  },onError:(_error,language)=>{
+    if(activeAccount()) toast.error(language==='en-BD'?'Language was changed on this device. Account sync failed.':'এই ডিভাইসে ভাষা পরিবর্তিত হয়েছে। অ্যাকাউন্টে সংরক্ষণ করা যায়নি।');
+  }});
+  useEffect(()=>{
+    if(authenticated&&remote.data?.locale) savePreference(key,remote.data.locale);
+  },[authenticated,key,remote.data?.locale]);
   return {locale,changeLocale:(language:Language)=>{
-    preferences.set(key,language);
-    try{window.localStorage.setItem(key,language);}catch{ /* Keep the preference for the active browser session. */ }
-    listeners.forEach(listener=>listener());
+    savePreference(key,language);
+    if(authenticated&&activeAccount()){
+      void client.cancelQueries({queryKey,exact:true},{revert:false});
+      client.setQueryData(queryKey,{locale:language});
+      mutation.mutate(language);
+    }
   }};
 }
 

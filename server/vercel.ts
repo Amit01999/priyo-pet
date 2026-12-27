@@ -2,6 +2,7 @@ const schedule = process.env.VERCEL_ENV === 'production' &&
   process.env.PRIYOPET_VERCEL_DATASTORE === 'postgres' &&
   process.env.PRIYOPET_RELEASE_ENABLED === '1' &&
   process.env.PRIYOPET_RELEASE_PROFILE === 'production' &&
+  process.env.PRIYOPET_RELEASE_MODE === 'live' &&
   process.env.PRIYOPET_SQL_BACKGROUND_APPROVED === '1';
 
 export const config = {

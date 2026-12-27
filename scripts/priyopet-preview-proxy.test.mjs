@@ -78,3 +78,21 @@ test('preserves API errors and PDF bytes while suppressing platform redirects', 
   assert.equal(redirect.status, 503);
   assert.equal(redirect.headers.has('location'), false);
 });
+
+test('keeps the protected production candidate separate from both Preview and live origins', async () => {
+  const front = 'https://priyopet-frontend-candidate-example.vercel.app';
+  const upstream = 'https://priyopet-backend-candidate-example.vercel.app';
+  const request = new Request(`${front}/api/readiness`);
+  const settings = { VERCEL_ENV:'production', PRIYOPET_WEB_RELEASE_PROFILE:'production', PRIYOPET_WEB_API_ORIGIN:upstream };
+  const send = async (destination, options) => {
+    assert.equal(destination.href, `${upstream}/api/readiness`);
+    assert.equal(options.headers.get('x-vercel-trusted-oidc-idp-token'), 'test-production-identity');
+    return Response.json({ success:true });
+  };
+  const token = async () => 'test-production-identity';
+  assert.equal((await createPreviewProxy({ env:settings,token,send })(request)).status, 200);
+  for (const invalid of [backend,'https://api.priyopet.com','https://priyopet-backend-example.vercel.app']) {
+    assert.equal((await createPreviewProxy({ env:{ ...settings,PRIYOPET_WEB_API_ORIGIN:invalid },token,send })(request)).status,503);
+  }
+  assert.equal((await createPreviewProxy({ env:{ ...settings,PRIYOPET_WEB_RELEASE_MODE:'live' },token,send })(request)).status,503);
+});

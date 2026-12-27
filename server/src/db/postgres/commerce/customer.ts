@@ -1,4 +1,5 @@
-import { and, desc, eq, ilike, or } from 'drizzle-orm';
+import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { NotFound } from '../../../errors/httpErrors.js';
 import { buildPageResult } from '../../../utils/pagination.js';
 import { updateCustomerProfileSchema } from '../../../validators/customerAuth.validators.js';
@@ -22,6 +23,9 @@ export type CustomerSummaryReader = (
   orderPages: number;
 }>;
 
+const preferredLocale = z.enum(['bn-BD', 'en-BD']);
+export const customerLocaleInput = z.object({ locale: preferredLocale }).strict();
+
 function profile(customer: Account) {
   return {
     id: customer.publicId,
@@ -40,6 +44,20 @@ export function customerCommerce(repository: CommerceRepository, summary?: Custo
   return {
     getProfile: (owner: CommerceSession) =>
       repository.read(async (tx) => profile(await accountFor(tx, owner, 'customer'))),
+    getLocale: (owner: CommerceSession) => repository.read(async tx => {
+      const customer = await accountFor(tx, owner, 'customer');
+      const { rows } = await tx.db.execute<{ locale: z.infer<typeof preferredLocale> }>(sql`
+        SELECT locale FROM priyopet_workspace.customer_preferences WHERE account_id=${customer.id}`);
+      return { locale: rows[0]?.locale ?? null };
+    }),
+    updateLocale: (owner: CommerceSession, input: unknown) => commerceWrite(repository, async tx => {
+      const { locale } = customerLocaleInput.parse(input);
+      const customer = await accountFor(tx, owner, 'customer', true);
+      await tx.db.execute(sql`
+        INSERT INTO priyopet_workspace.customer_preferences(account_id,locale) VALUES (${customer.id},${locale})
+        ON CONFLICT(account_id) DO UPDATE SET locale=EXCLUDED.locale,changed_at=now()`);
+      return { locale };
+    }),
     updateProfile: (owner: CommerceSession, input: unknown) =>
       commerceWrite(repository, async (tx) => {
         const customer = await accountFor(tx, owner, 'customer', true);

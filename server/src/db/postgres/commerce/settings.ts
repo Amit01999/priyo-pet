@@ -35,9 +35,12 @@ function view(row: Awaited<ReturnType<typeof shopSettings>>) {
   };
 }
 
-export function commerceSettings(repository: CommerceRepository) {
+export function commerceSettings(repository: CommerceRepository, options: {readOnly?:boolean} = {}) {
   return {
-    read: () => commerceWrite(repository, async (tx) => view(await shopSettings(tx))),
+    read: () => options.readOnly ? repository.read(async ({ db, t }) => {
+      const [row] = await db.select().from(t.settings).where(eq(t.settings.slot, 1));
+      return row ? view(row) : { _id: defaultSettingsId, deliveryChargeBdt: bdt(defaultDeliveryMinor), revision: 0 };
+    }) : commerceWrite(repository, async (tx) => view(await shopSettings(tx))),
     update: (staff: CommerceSession, input: string | number, expected?: number) =>
       commerceWrite(repository, async (tx) => {
         await accountFor(tx, staff, 'staff');

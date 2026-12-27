@@ -15,7 +15,7 @@ async function migrationTarget() {
   if (process.env.PRIYOPET_RELEASE_DATABASE_PROVIDER === 'neon') {
     const profile = process.env.PRIYOPET_RELEASE_PROFILE;
     if (profile !== 'staging' && profile !== 'production') throw new Error('Select an explicit Neon release profile');
-    const database = parseNeonUrl(process.env.PRIYOPET_RELEASE_MIGRATOR_URL ?? '', 'migration');
+    const database = parseNeonUrl(process.env.PRIYOPET_RELEASE_MIGRATOR_URL ?? '', 'migration', profile);
     if (database.host !== process.env.PRIYOPET_NEON_MIGRATION_HOST) throw new Error('Check the approved Neon direct hostname');
     return { profile, database, neon: true };
   }

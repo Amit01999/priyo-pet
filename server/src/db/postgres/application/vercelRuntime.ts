@@ -24,9 +24,10 @@ function optionalIntegration<T>(label: string, load: () => T) {
 
 export async function initializeVercelApplication(env = process.env) {
   const config = readVercelReleaseConfig(env);
-  approvedAppointmentMessaging();
-  const privateUploads = optionalIntegration('private uploads', () => configuredPrivateUploads(env, config.profile));
-  const providers = optionalIntegration('communication providers', () => configuredVercelProviders(env, config.profile === 'production'));
+  const readOnly = config.mode === 'candidate';
+  if (!readOnly) approvedAppointmentMessaging();
+  const privateUploads = readOnly ? undefined : optionalIntegration('private uploads', () => configuredPrivateUploads(env, config.profile));
+  const providers = readOnly ? undefined : optionalIntegration('communication providers', () => configuredVercelProviders(env, config.mode === 'live'));
   const pool = new pg.Pool(config.database);
   pool.on('error', () => console.error('PriyoPet database connection unavailable'));
   attachDatabasePool(pool);
@@ -38,6 +39,11 @@ export async function initializeVercelApplication(env = process.env) {
           AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)
           AND NOT EXISTS(SELECT 1 FROM pg_roles elevated WHERE elevated.rolname='neon_superuser' AND pg_has_role(elevated.oid,'MEMBER'))
           AND NOT EXISTS(SELECT 1 FROM pg_namespace n WHERE n.nspname LIKE 'priyopet_%' AND pg_has_role(n.nspowner,'MEMBER'))
+          AND (NOT $4::boolean OR (NOT has_database_privilege(current_database(),'CREATE')
+            AND NOT EXISTS(SELECT 1 FROM pg_namespace n WHERE n.nspname LIKE 'priyopet_%' AND has_schema_privilege(n.oid,'CREATE'))
+            AND NOT EXISTS(SELECT 1 FROM pg_class t JOIN pg_namespace s ON s.oid=t.relnamespace
+              WHERE t.relkind IN ('r','p','v','m','f') AND (s.nspname LIKE 'priyopet_%' OR s.nspname IN ('priyopet','drizzle'))
+              AND (has_table_privilege(t.oid,'INSERT,UPDATE,DELETE,TRUNCATE') OR has_any_column_privilege(t.oid,'INSERT,UPDATE')))))
           AND (SELECT count(*)=1 AND bool_and(profile=$3) FROM priyopet_environment.release_identity)
           AND (SELECT count(*) FROM pg_extension WHERE extname IN ('btree_gist','pg_trgm'))=2
           AND current_setting('statement_timeout')::interval BETWEEN interval '5 seconds' AND interval '35 seconds'
@@ -47,9 +53,9 @@ export async function initializeVercelApplication(env = process.env) {
           AND to_regclass('priyopet_campaign.campaigns') IS NOT NULL
           AND to_regclass('priyopet_workspace.automation_leases') IS NOT NULL
           AND ($3='staging' OR NOT EXISTS(SELECT 1 FROM priyopet_identity.accounts WHERE lower(email) LIKE '%@example.test'))
-          AND EXISTS(SELECT 1 FROM priyopet_workspace.schema_versions WHERE name='0035_private_upload_intents.sql') AS ready
+          AND EXISTS(SELECT 1 FROM priyopet_workspace.schema_versions WHERE name='0036_customer_locale.sql') AS ready
           FROM pg_roles r WHERE r.rolname=current_user`,
-        values: [config.database.database, config.database.user, config.profile],
+        values: [config.database.database, config.database.user, config.profile, readOnly],
         query_timeout: 5000,
       };
       const { rows } = await pool.query<{ ready: boolean }>(query);
@@ -69,7 +75,7 @@ export async function initializeVercelApplication(env = process.env) {
       identity: { repository: identity, auth: createIdentityService(identity, config.identity, {
         workspaceStaff: true, enforceAdministratorMfa: true,
       }) },
-      vercel: true, ready, origin: config.origin, merchant: config.merchant,
+      vercel: true, readOnly, ready, origin: config.origin, merchant: config.merchant,
       campaignRegistration: config.campaignRegistration, privateUploads,
       whatsappReceiver: providers?.whatsappReceiver, smsReceiverSecret: providers?.smsReceiverSecret,
       scheduled: config.cronSecret ? serverlessMaintenance(repository, config.cronSecret) : undefined,

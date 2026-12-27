@@ -3,8 +3,11 @@
 BEGIN;
 DO $guard$
 BEGIN
-  IF current_database() <> 'priyopet_release' OR current_user <> 'priyopet_release_migrator'
-     OR NOT EXISTS (SELECT 1 FROM priyopet_environment.release_identity)
+  IF current_user <> 'priyopet_release_migrator'
+     OR (SELECT count(*) FROM priyopet_environment.release_identity) <> 1
+     OR NOT EXISTS (SELECT 1 FROM priyopet_environment.release_identity WHERE
+       (profile = 'staging' AND current_database() = 'priyopet_release') OR
+       (profile = 'production' AND current_database() = 'priyopet_production'))
   THEN
     RAISE EXCEPTION 'Unexpected release target';
   END IF;

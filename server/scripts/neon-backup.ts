@@ -35,7 +35,7 @@ async function main() {
     PRIYOPET_BACKUP_S3_REGION: z.string().regex(/^[a-z0-9-]+$/),
   }).parse(process.env);
   const profile = settings.PRIYOPET_RELEASE_PROFILE;
-  const config = parseNeonUrl(settings.PRIYOPET_NEON_BACKUP_URL, 'backup');
+  const config = parseNeonUrl(settings.PRIYOPET_NEON_BACKUP_URL, 'backup', profile);
   if (action !== 'backup' || settings.PRIYOPET_BACKUP_APPROVED !== profile || config.host !== settings.PRIYOPET_NEON_BACKUP_HOST ||
       !settings.PRIYOPET_BACKUP_S3_BUCKET.endsWith('-' + profile + '-backup')) throw new Error('Backup target approval did not match');
   const client = new pg.Client(config);

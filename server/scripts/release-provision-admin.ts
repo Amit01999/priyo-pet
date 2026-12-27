@@ -17,7 +17,7 @@ async function main() {
     PRIYOPET_PROVISION_ADMIN_PASSWORD: z.string().min(16).max(72),
   }).parse(process.env);
   const fixture = operator.PRIYOPET_PROVISION_ADMIN_EMAIL.toLowerCase().endsWith('@example.test');
-  if (action !== 'apply' || process.env.PRIYOPET_PROVISION_APPROVED !== config.profile ||
+  if (action !== 'apply' || config.mode === 'candidate' || process.env.PRIYOPET_PROVISION_APPROVED !== config.profile ||
       fixture !== (config.profile === 'staging')) throw new Error('Provisioning approval or account profile did not match');
 
   const pool = new pg.Pool({ ...config.database, max:2 });
