@@ -2,6 +2,18 @@
 // selected application so a Preview invocation never loads MongoDB credentials.
 let application;
 
+export function removePostgresRewriteCapture(request) {
+  if (typeof request.url !== 'string' || !request.url.startsWith('/api/')) return;
+  const url = new URL(request.url, 'http://localhost');
+  // The backend rewrite has an unnamed capture. Express must receive only the
+  // original API query fields when applying its strict report validators.
+  const capture = url.pathname.slice(1);
+  if (!url.searchParams.has('0', capture) && !url.searchParams.has('0', '/' + capture)) return;
+  url.searchParams.delete('0', capture);
+  url.searchParams.delete('0', '/' + capture);
+  request.url = url.pathname + url.search;
+}
+
 async function initialize() {
   if (process.env.PRIYOPET_VERCEL_DATASTORE === 'postgres') {
     const { initializeVercelApplication } = await import('../dist/db/postgres/application/vercelRuntime.js');
@@ -35,5 +47,6 @@ export default async function handler(req, res) {
     res.end(JSON.stringify({ success: false, message: 'Service unavailable', errorCode: 'INTERNAL_ERROR' }));
     return;
   }
+  if (process.env.PRIYOPET_VERCEL_DATASTORE === 'postgres') removePostgresRewriteCapture(req);
   app(req, res);
 }

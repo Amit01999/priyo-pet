@@ -56,6 +56,11 @@ export function createPreviewProxy({ env = process.env, token = getVercelOidcTok
     if (!origin) return reply(503, 'Release API is not configured');
 
     for (const name of ['x-vercel-protection-bypass', 'x-vercel-set-bypass-cookie']) url.searchParams.delete(name);
+    // The named Vercel rewrite can add its path capture to the query string.
+    // Strip only the value that mirrors this request's actual path.
+    const capture = url.pathname.slice('/api/'.length);
+    url.searchParams.delete('path', capture);
+    url.searchParams.delete('path', '/' + capture);
     const destination = new URL(url.pathname + url.search, origin);
     const headers = copyHeaders(request.headers, requestHeaders);
     const cookies = request.headers.get('cookie')?.split(';').map(value => value.trim()).filter(value => refreshCookie.test(value));

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPreviewProxy } from '../api/priyopet-preview.mjs';
+import { removePostgresRewriteCapture } from '../server/api/index.js';
 
 const frontend = 'https://frontend-git-crm-example.vercel.app';
 const backend = 'https://backend-git-crm-example.vercel.app';
@@ -58,6 +59,24 @@ test('fails closed without a separate branch-specific staging upstream', async (
   }
   const production = createPreviewProxy({ env: { ...env, VERCEL_ENV: 'production' }, token: forbidden, send: forbidden });
   assert.equal((await production(request)).status, 404);
+});
+
+test('preserves report query fields while dropping just the Vercel path capture', async () => {
+  const proxy = createPreviewProxy({ env, token: async () => 'test-platform-identity', send: async url => {
+    assert.equal(url.pathname, '/api/workspace/reports/daily-finance');
+    assert.deepEqual([...url.searchParams], [
+      ['from','2026-12-28'],['to','2026-12-28'],['locale','bn-BD'],['path','unexpected-client-value'],
+    ]);
+    return Response.json({success:true});
+  } });
+  const response=await proxy(new Request(`${frontend}/api/workspace/reports/daily-finance?from=2026-12-28&to=2026-12-28&locale=bn-BD&path=workspace%2Freports%2Fdaily-finance&path=unexpected-client-value`));
+  assert.equal(response.status,200);
+});
+
+test('removes a matching backend rewrite capture without dropping other query parameters', () => {
+  const request={url:'/api/workspace/reports/daily-finance?from=2026-12-28&to=2026-12-28&0=api%2Fworkspace%2Freports%2Fdaily-finance&0=unrelated'};
+  removePostgresRewriteCapture(request);
+  assert.equal(request.url,'/api/workspace/reports/daily-finance?from=2026-12-28&to=2026-12-28&0=unrelated');
 });
 
 test('preserves API errors and PDF bytes while suppressing platform redirects', async () => {
