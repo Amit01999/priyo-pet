@@ -6,7 +6,7 @@ import {mongo} from 'mongoose';
 import {MongoMemoryServer} from 'mongodb-memory-server';
 import {describe,expect,it} from 'vitest';
 import {inspectAtlasExceptions,type AtlasData} from '../../scripts/atlas-conversion.js';
-import {readOnlyAtlasRoles,writableAtlasPrincipals,type AtlasUser} from '../../scripts/atlas-writer-fence.js';
+import {readOnlyAtlasRoles,validateManualAtlasFence,writableAtlasPrincipals,type AtlasUser} from '../../scripts/atlas-writer-fence.js';
 import {validateAtlasDispositions} from '../../scripts/atlas-dispositions.js';
 
 function account(username:string,roleName:string,cluster='fixture'):AtlasUser {
@@ -33,6 +33,28 @@ describe('Atlas writer cutover and exception handling',()=>{
     expect(readOnlyAtlasRoles(runtime,'fixture')).toEqual([{databaseName:'priyopet',roleName:'read'}]);
     expect(()=>readOnlyAtlasRoles({...runtime,scopes:[...runtime.scopes,...other.scopes]},'fixture')).toThrow('shared');
     expect(()=>readOnlyAtlasRoles(custom,'fixture')).toThrow('operator review');
+  });
+
+  it('requires a current independently reviewed Atlas UI inventory and proves the source credential is read-only',()=>{
+    const fixed=Date.parse('2026-05-07T11:00:00.000Z');
+    const fixtureSource=new URL('mongodb+srv://example-test.mongodb.net/priyopet');
+    fixtureSource.username='fixtureReader';
+    const uri=fixtureSource.toString();
+    const evidence={projectId:'a'.repeat(24),clusterId:'synthetic',clusterName:'fixture',sourceHost:'example-test.mongodb.net',
+      database:'priyopet',ticket:'FIXTURE-1',operator:'Fixture One',reviewer:'Fixture Two',
+      freezeStartedAt:'2026-05-07T09:00:00.000Z',checkedAt:'2026-05-07T10:45:00.000Z',
+      uiInventoryComplete:true,trafficAndJobsDrained:true,users:[account('fixtureReader','read'),account('other','readWrite','unrelated')]};
+    const status={authInfo:{authenticatedUsers:[{user:'fixtureReader',db:'admin'}],authenticatedUserRoles:[{role:'read',db:'priyopet'}]}};
+    const accepted=validateManualAtlasFence(uri,evidence,status,fixed);
+    expect(accepted).toMatchObject({principals:2,writable:0});
+    expect(validateManualAtlasFence(uri,{...evidence,checkedAt:'2026-05-07T10:50:00.000Z'},status,fixed).fingerprint).toBe(accepted.fingerprint);
+    expect(()=>validateManualAtlasFence(uri,{...evidence,users:[...evidence.users,account('worker','readWrite')]},status,fixed)).toThrow();
+    expect(()=>validateManualAtlasFence(uri,{...evidence,users:[...evidence.users,evidence.users[0]]},status,fixed)).toThrow();
+    expect(()=>validateManualAtlasFence(uri,{...evidence,ticket:'FIXTURE-2',reviewer:'Fixture One'},status,fixed)).toThrow();
+    expect(()=>validateManualAtlasFence(uri,evidence,status,fixed+3*60*60_000)).toThrow();
+    expect(()=>validateManualAtlasFence(uri,evidence,{authInfo:{...status.authInfo,
+      authenticatedUserRoles:[{role:'readWrite',db:'priyopet'}]}},fixed)).toThrow();
+    expect(()=>validateManualAtlasFence(uri.replace('example-test','elsewhere'),evidence,status,fixed)).toThrow();
   });
 
   it('revokes all rehearsal application writers including their existing connections, then restores the old roles',async()=>{

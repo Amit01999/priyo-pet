@@ -27,6 +27,7 @@ type Manifest = {
   after: Inventory;
   sha256: string;
   bytes: number;
+  contentSha256?: string;
   final?: { sourceFingerprint:string; contentSha256:string; checkedAt:string };
 };
 
@@ -78,7 +79,7 @@ async function contentDigest(db:mongo.Db, entries:Inventory) {
       hash.update(mongo.BSON.EJSON.stringify(value,{relaxed:false})+'\n');
       scanned++;
     }
-    if(scanned!==entries[name].documents)throw new Error('Frozen source changed while calculating its archive digest');
+    if(scanned!==entries[name].documents)throw new Error('Source content changed while calculating its archive digest');
   }
   return hash.digest('hex');
 }
@@ -117,7 +118,7 @@ async function backup(root: string, final = false) {
     const db = source.db(sourceDatabase);
     const started = new Date().toISOString();
     const before = await inventory(db);
-    const contentSha256=final?await contentDigest(db,before):undefined;
+    const contentSha256=await contentDigest(db,before);
     const folder = await mkdtemp(join(root, 'atlas-'));
     const output = join(folder, 'source.archive.gz.age');
     const cliConfig = join(folder, 'source-config.local');
@@ -136,15 +137,15 @@ async function backup(root: string, final = false) {
       }
     } finally { await unlink(cliConfig); }
     const after = await inventory(db);
+    if(contentSha256!==await contentDigest(db,after))throw new Error('Source content changed while taking the encrypted archive. Retry the read-only snapshot.');
     let proof:Manifest['final'];
-    if(frozen&&contentSha256){
-      if(contentSha256!==await contentDigest(db,after))throw new Error('Frozen source changed while taking the encrypted archive');
+    if(frozen){
       const rechecked=await requireAtlasFence(uri);
       if(rechecked.fingerprint!==frozen.fingerprint)throw new Error('Frozen Atlas source identity changed');
       proof={ sourceFingerprint:frozen.fingerprint,contentSha256,checkedAt:rechecked.checkedAt };
     }
     const manifest: Manifest = { version: 1, source: sourceDatabase, started, finished: new Date().toISOString(), before, after,
-      sha256: await digest(output), bytes: (await stat(output)).size, ...(proof?{final:proof}:{}) };
+      sha256: await digest(output), bytes: (await stat(output)).size,contentSha256, ...(proof?{final:proof}:{}) };
     await writeFile(join(folder, 'manifest.json'), JSON.stringify(manifest, null, 2), { flag: 'wx', mode: 0o600 });
     console.info(JSON.stringify({ snapshot: basename(folder), bytes: manifest.bytes, checksum: manifest.sha256,
       collections: Object.keys(before).length, inventoryUnchanged: JSON.stringify(before) === JSON.stringify(after), final:Boolean(proof) }));
@@ -202,9 +203,11 @@ async function restore(root: string, name: string, action: string, apply: boolea
     const restored = await inventory(client.db(restoreDatabase));
     const differences = Object.keys({ ...manifest.after, ...restored }).filter(collection =>
       JSON.stringify(restored[collection]) !== JSON.stringify(manifest.after[collection]));
-    await writeFile(join(target, 'restore-verified.json'), JSON.stringify({ snapshot: name, restored, differences }, null, 2), { flag: 'wx', mode: 0o600 });
+    const sameContent=manifest.contentSha256?manifest.contentSha256===await contentDigest(client.db(restoreDatabase),restored):undefined;
+    if(sameContent===false)throw new Error('Restored content differs from the Atlas snapshot');
+    await writeFile(join(target, 'restore-verified.json'), JSON.stringify({ snapshot: name, restored, differences,sameContent }, null, 2), { flag: 'wx', mode: 0o600 });
     console.info(JSON.stringify({ restored: basename(target), collections: Object.keys(restored).length,
-      documents: Object.values(restored).reduce((count, item) => count + item.documents, 0), collectionDifferences: differences.length }));
+      documents: Object.values(restored).reduce((count, item) => count + item.documents, 0), collectionDifferences: differences.length,sameContent }));
     if (differences.length) process.exitCode = 2;
     else if (action==='inspect-exceptions') {
       const {data}=await readAtlasData(client.db(restoreDatabase),restored);
@@ -295,7 +298,7 @@ async function main() {
 
 void main().catch((error: unknown) => {
   const details = error instanceof Error ? error.message : '';
-  const safe = /^(?:[A-Za-z ]+(?:exited with status [a-z0-9 -]+|could not start)|Verify the existing Atlas|Expected PriyoPet collections|Atlas configuration changed|Archive identity|Select (?:an isolated|a recorded|a supported)|Loopback MongoDB daemon|Could not verify|Explicit (?:source|final backup)|Use the protected|A valid archive recipient|PRIYOPET_[A-Z_]+ is required|Hosted migration requires|Frozen Atlas|Frozen source|Atlas still has write-capable|Neon (?:cutover|direct endpoint)|Production migration database|Production runtime login)/.test(details);
+  const safe = /^(?:[A-Za-z ]+(?:exited with status [a-z0-9 -]+|could not start)|Verify the existing Atlas|Expected PriyoPet collections|Atlas configuration changed|Archive identity|Select (?:an isolated|a recorded|a supported)|Loopback MongoDB daemon|Could not verify|Explicit (?:source|final backup)|Use the protected|A valid archive recipient|PRIYOPET_[A-Z_]+ is required|Hosted migration requires|Frozen Atlas|Frozen source|Source content changed|Restored content differs|Manual Atlas review|Atlas still has write-capable|Neon (?:cutover|direct endpoint)|Production migration database|Production runtime login)/.test(details);
   console.error(safe ? details : 'Atlas rehearsal stopped. Check access, protective storage and backup tool configuration.');
   process.exitCode = 1;
 });

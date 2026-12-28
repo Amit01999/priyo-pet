@@ -25,6 +25,7 @@ async function main() {
     throw new Error('Restore does not reference a verified backup');
   const manifest = JSON.parse(await readFile(join(guardedRoot,backup.snapshot,'manifest.json'),'utf8'));
   if (manifest.sha256 !== process.env.PRIYOPET_ATLAS_REHEARSAL_APPROVED) throw new Error('Rehearsal digest does not match the source archive');
+  if (manifest.contentSha256 && backup.sameContent !== true) throw new Error('Restore lacks matching Atlas content evidence');
   const url = new URL(process.env.POSTGRES_TEST_DATABASE_URL ?? '');
   if (Number(url.port) < 55437 || Number(url.port) > 55459) throw new Error('Use an independent local SQL rehearsal port');
 

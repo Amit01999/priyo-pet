@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
+import { lstat, readFile, realpath } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { mongo } from 'mongoose';
 import { z } from 'zod';
 
 const exec = promisify(execFile);
@@ -19,6 +21,59 @@ const settings = z.object({
   PRIYOPET_ATLAS_PROJECT: z.string().regex(/^[a-f0-9]{24}$/), PRIYOPET_ATLAS_CLUSTER: z.string().regex(/^[A-Za-z0-9-]{1,80}$/),
   PRIYOPET_ATLAS_SOURCE_HOST: z.string().regex(/^[a-z0-9.-]+\.mongodb\.net$/),
 });
+
+const manualReview = z.object({
+  projectId:z.string().regex(/^[a-f0-9]{24}$/), clusterId:z.string().min(1).max(120), clusterName:z.string().min(1).max(80),
+  sourceHost:z.string().regex(/^[a-z0-9.-]+\.mongodb\.net$/), database:z.literal(database),
+  ticket:z.string().trim().min(1).max(160), operator:z.string().trim().min(1).max(160), reviewer:z.string().trim().min(1).max(160),
+  freezeStartedAt:z.string().datetime(),checkedAt:z.string().datetime(),uiInventoryComplete:z.literal(true),trafficAndJobsDrained:z.literal(true),
+  users:z.array(account).min(1).max(500),
+}).strict();
+const roles = z.array(z.object({role:z.string(),db:z.string()})).min(1);
+const sourceStatus = z.object({authInfo:z.object({authenticatedUsers:z.array(z.object({user:z.string(),db:z.string()})).length(1),
+  authenticatedUserRoles:roles})});
+
+export function validateManualAtlasFence(uri:string, evidence:unknown, connectionStatus:unknown, now=Date.now()) {
+  const proof=manualReview.parse(evidence);
+  const origin=new URL(uri);
+  if(origin.protocol!=='mongodb+srv:'||origin.hostname!==proof.sourceHost||origin.pathname!==`/${database}`||
+      proof.operator.toLowerCase()===proof.reviewer.toLowerCase()||
+      Date.parse(proof.freezeStartedAt)>Date.parse(proof.checkedAt)||
+      now-Date.parse(proof.checkedAt)>2*60*60_000||Date.parse(proof.checkedAt)>now)
+    throw new Error('Manual Atlas review has expired or the approved source and reviewers do not match');
+  const keys=proof.users.map(user=>JSON.stringify([user.databaseName,user.username]));
+  if(new Set(keys).size!==keys.length||writableAtlasPrincipals(proof.users,proof.clusterName).length)
+    throw new Error('Manual Atlas review shows incomplete or write-capable database principals');
+  const {authInfo:status}=sourceStatus.parse(connectionStatus);
+  const source=status.authenticatedUsers[0];
+  const applicable=proof.users.find(user=>user.username===source.user&&user.databaseName===source.db&&
+    (!user.scopes.length||user.scopes.some(scope=>scope.type==='CLUSTER'&&scope.name===proof.clusterName)));
+  if(!applicable||source.user!==decodeURIComponent(origin.username)||
+      status.authenticatedUserRoles.some(role=>role.role!=='read'||role.db!==database)||
+      applicable.roles.length!==1||applicable.roles[0].roleName!=='read'||applicable.roles[0].databaseName!==database||
+      applicable.roles[0].collectionName)
+    throw new Error('Manual Atlas review requires the existing extraction identity to have only the source database read role');
+  const fingerprint=createHash('sha256').update(JSON.stringify(['manual-ui',proof.projectId,proof.clusterId,origin.hostname,database,
+    proof.ticket,proof.freezeStartedAt])).digest('hex');
+  return {fingerprint,checkedAt:proof.checkedAt,writable:0,principals:proof.users.length};
+}
+
+async function inspectManualAtlasFence(uri:string) {
+  const parent=await realpath(resolve('postgres.local'));
+  const root=await realpath(join(parent,'atlas-round93'));
+  const path=join(root,'manual-writer-review.json');
+  if(dirname(root)!==parent||!(await lstat(path)).isFile())throw new Error('Manual Atlas review must be a regular protected file');
+  const evidence=manualReview.parse(JSON.parse(await readFile(path,'utf8')));
+  const parsed=new URL(uri);
+  if(parsed.hostname!==evidence.sourceHost||parsed.pathname!==`/${database}`)
+    throw new Error('Manual Atlas review does not match the configured source');
+  const client = new mongo.MongoClient(uri,{retryWrites:false,readPreference:'primary',serverSelectionTimeoutMS:10_000,
+    appName:'PriyoPetAtlasManualFenceRead'});
+  try {
+    const status=await client.db('admin').command({connectionStatus:1});
+    return validateManualAtlasFence(uri,evidence,status);
+  } finally {await client.close();}
+}
 
 export type AtlasUser = z.infer<typeof account>;
 
@@ -48,6 +103,9 @@ export function writableAtlasPrincipals(users: readonly AtlasUser[], cluster: st
 }
 
 export async function inspectAtlasFence(uri: string, env = process.env) {
+  if(env.PRIYOPET_ATLAS_FENCE_MODE==='manual-ui') return inspectManualAtlasFence(uri);
+  if(env.PRIYOPET_ATLAS_FENCE_MODE&&env.PRIYOPET_ATLAS_FENCE_MODE!=='atlas-cli')
+    throw new Error('Unsupported Atlas writer review mode');
   const input = settings.parse(env);
   const origin = new URL(uri);
   if (origin.protocol !== 'mongodb+srv:' || origin.hostname !== input.PRIYOPET_ATLAS_SOURCE_HOST || origin.pathname !== `/${database}`)
