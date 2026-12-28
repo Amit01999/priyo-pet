@@ -1,5 +1,6 @@
 ﻿import {Link} from 'react-router-dom';
-import {useDeferredValue,useLayoutEffect,useRef,useState} from 'react';
+import {useContext,useDeferredValue,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {onlineManager,useIsFetching,useQueryClient} from '@tanstack/react-query';
 import {ArrowUpRight,CalendarDays,ClipboardList,Clock3,Package,ReceiptText,ShieldCheck,Stethoscope,Users,Wallet,type LucideIcon} from 'lucide-react';
 import {Area,AreaChart,CartesianGrid,Tooltip,XAxis,YAxis} from 'recharts';
 import {useAdminAuth} from '@/contexts/AdminAuthContext';
@@ -8,7 +9,7 @@ import {Input} from '@/components/ui/input';
 import {formatDhakaDate} from '@/lib/commercialFormat';
 import {ManagementOverview} from './Operational';
 import type {WorkspacePreferences} from './Governance';
-import {Panel,Rows,dhakaToday,moneyMinor,useCommand,useLocale,useText,useWorkspace,type Row} from './ui';
+import {Panel,RefreshSeconds,Rows,dhakaToday,moneyMinor,useCommand,useLocale,useText,useWorkspace,type Row} from './ui';
 import PatientContext from './PatientContext';
 import {offsetDay} from './ScheduleBoard';
 
@@ -152,8 +153,13 @@ function FrontDesk({day,registry,clinical}:{day:string;registry:boolean;clinical
 }
 
 export default function WorkspaceHome() {
-  const {admin}=useAdminAuth();
+  const {admin,privateKey}=useAdminAuth();
   const t=useText(), locale=useLocale(), day=dhakaToday();
+  const seconds=useContext(RefreshSeconds);
+  const client=useQueryClient();
+  const workspaceKey=privateKey('workspace');
+  const refreshing=useIsFetching({queryKey:workspaceKey})>0;
+  const online=useSyncExternalStore(listener=>onlineManager.subscribe(listener),()=>onlineManager.isOnline());
   const role=admin?.role;
   const desk=role==='receptionist', doctor=role==='doctor', manager=role==='manager';
   const superadmin=role==='superadmin';
@@ -166,6 +172,10 @@ export default function WorkspaceHome() {
   const queue=useWorkspace<Row[]>(clinical&&allowed('clinical')?'/appointments?date='+day:null,true);
   const upcoming=useWorkspace<Row[]>(!clinical&&!superadmin&&allowed('clinical')?'/schedule-overview':null,true);
   const audit=useWorkspace<Row[]>(!clinical?'/audit?limit=5':null,true);
+  const visible=[board,...(!doctor&&!desk?[summary]:[]),...(superadmin?[ops]:[]),
+    ...(clinical&&allowed('clinical')?[queue]:[]),...(!clinical&&!superadmin&&allowed('clinical')?[upcoming]:[]),...(!clinical?[audit]:[])];
+  const lastComplete=visible.every(query=>query.dataUpdatedAt>0)?Math.min(...visible.map(query=>query.dataUpdatedAt)):0;
+  const refreshFailed=visible.some(query=>query.isError);
   const command=useCommand();
   const format=new Intl.NumberFormat(locale);
   const count=(status:string)=>Number(board.data?.appointments.find(row=>row.status===status)?.count??0);
@@ -224,18 +234,21 @@ export default function WorkspaceHome() {
   return <>
     <div className="workspace-overview-bar">
       <div><p>{formatDhakaDate(day,locale)} · {t('Dhaka','ঢাকা')}</p>
-        {board.dataUpdatedAt>0&&<small>{t('Updated','হালনাগাদ')} {new Intl.DateTimeFormat(locale,{
+        {lastComplete>0&&<small>{t('Dashboard data as of','ড্যাশবোর্ডের তথ্যের সময়')} {new Intl.DateTimeFormat(locale,{
           timeZone:'Asia/Dhaka',timeStyle:'short',
-        }).format(board.dataUpdatedAt)}</small>}</div>
+        }).format(lastComplete)}</small>}</div>
       <div className="flex flex-wrap gap-2">
         {quick.filter(([, ,area])=>!area||allowed(area)).map(([view,section,,label],i)=>
           <Button key={view+section} asChild size="sm" variant={i?'outline':'default'}><Link to={route(view,section)}>{label}</Link></Button>)}
         {!clinical&&!superadmin&&<Button asChild size="sm" variant="outline"><Link to="/admin/shop-dashboard">{t('Shop admin','দোকান পরিচালনা')}</Link></Button>}
-        <Button variant="ghost" size="sm" disabled={board.isFetching} onClick={()=>void board.refetch()}>{t('Refresh','হালনাগাদ করুন')}</Button>
+        <Button variant="ghost" size="sm" disabled={refreshing||!online}
+          onClick={()=>void client.refetchQueries({queryKey:workspaceKey,type:'active'})}>{t('Refresh dashboard','ড্যাশবোর্ড হালনাগাদ করুন')}</Button>
       </div>
     </div>
-    {board.isError&&<p role="alert" className="workspace-panel-note">{board.data?t('Refresh failed. Showing the last available dashboard.',
-      'হালনাগাদ হয়নি। সর্বশেষ তথ্য দেখানো হচ্ছে।'):t('Could not load dashboard metrics.','ড্যাশবোর্ডের তথ্য লোড করা যায়নি।')}</p>}
+    <p role="status" className="workspace-panel-note">{!online?t('Offline. Displayed data may be out of date.','ইন্টারনেট সংযোগ নেই। প্রদর্শিত তথ্য পুরোনো হতে পারে।'):
+      refreshFailed?t('Some panels could not refresh. Check their last available values before acting.','কিছু তথ্য হালনাগাদ হয়নি। পদক্ষেপ নেওয়ার আগে সর্বশেষ প্রাপ্ত তথ্য যাচাই করুন।'):
+      refreshing?t('Refreshing dashboard…','ড্যাশবোর্ড হালনাগাদ হচ্ছে…'):
+      t(`Refreshes every ${format.format(seconds)} seconds while open.`,`খোলা থাকলে প্রতি ${format.format(seconds)} সেকেন্ডে হালনাগাদ হয়।`)}</p>
     <Metrics items={metrics}/>
     {doctor&&allowed('clinical')&&queue.data&&<DoctorFocus queue={queue.data} day={day}/>}
     {desk&&<FrontDesk day={day} registry={allowed('registry')} clinical={allowed('clinical')}/>}

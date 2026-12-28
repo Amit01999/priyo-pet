@@ -21,4 +21,11 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA priyopet_identity, priyopet_comme
   priyopet_sales, priyopet_campaign, priyopet_files, priyopet_workspace TO priyopet_release_runtime;
 REVOKE INSERT, UPDATE, DELETE ON priyopet_workspace.schema_versions FROM priyopet_release_runtime;
 REVOKE UPDATE, DELETE ON priyopet_workspace.audit, priyopet_identity.security_events FROM priyopet_release_runtime;
+DO $$
+BEGIN
+  IF to_regclass('priyopet_workspace.prescription_artifacts') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE ON priyopet_workspace.prescription_artifacts FROM priyopet_release_runtime;
+  END IF;
+END
+$$;
 COMMIT;

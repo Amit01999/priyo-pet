@@ -178,6 +178,12 @@ it('registers a family, warns on normalized duplicates and protects the private 
   const profile=await data('receptionist','get','/clients/'+clientId);
   expect(profile.pets).toHaveLength(2);
   expect(profile.pets.find((p:{id:string})=>p.id===petId).intake_warning).toBe('Guardian-reported synthetic concern');
+  const audited=await connection.pool.query(`SELECT actor,source,after_state FROM priyopet_workspace.audit
+    WHERE resource_id=$1 AND resource_kind='priyopet_workspace.pets' AND action='database.insert'`,[petId]);
+  expect(audited.rows).toEqual([expect.objectContaining({actor:expect.any(String),source:'staff',
+    after_state:expect.objectContaining({id:petId,client_id:clientId})})]);
+  expect(audited.rows[0].after_state).not.toHaveProperty('intake_warning');
+  await expect(connection.pool.query('DELETE FROM priyopet_workspace.audit WHERE resource_id=$1',[petId])).rejects.toMatchObject({code:'55000'});
   await call('receptionist','patch','/pets/'+petId,{revision:0,intakeWarning:'Alter this report'}).expect(400);
   const path='/pets/'+petId+'/files';
   const upload=(content:Buffer,type='image/png')=>call('receptionist','post',path).field('kind','pet_photo')
@@ -193,6 +199,15 @@ it('registers a family, warns on normalized duplicates and protects the private 
   expect(res.body).toEqual(png);
   await call('receptionist','post',file+'/download',{token:grant.token}).expect(404);
   expect(await data('receptionist','get',path)).toHaveLength(1);
+  const secondPhoto=(await call('receptionist','post',path).field('kind','pet_photo')
+    .field('caption','Second synthetic photo').field('capturedOn',day(-1))
+    .attach('file',png,{filename:'second.png',contentType:'image/png'}).expect(201)).body.data;
+  expect(secondPhoto.id).not.toBe(photo.id);
+  const photoList=await data('receptionist','get',path);
+  expect(photoList).toEqual(expect.arrayContaining([
+    expect.objectContaining({id:photo.id,caption:'Synthetic photo',captured_on:day()}),
+    expect.objectContaining({id:secondPhoto.id,caption:'Second synthetic photo',captured_on:day(-1)}),
+  ]));
 });
 
 it('serializes two receptionists, protects rescheduling and restricts clinical history to the assigned doctor',async()=>{
@@ -265,6 +280,13 @@ it('reviews a synthetic calculation independently and preserves both issued vers
   }
   const pdf=await call('doctor','get','/prescriptions/'+rxId+'/pdf').expect(200);
   expect(pdf.body.toString('latin1')).toContain('NotoSansBengali');
+  const {rows:[artifact]}=await connection.pool.query('SELECT payload,sha256 FROM priyopet_workspace.prescription_artifacts WHERE prescription_id=$1',[rxId]);
+  expect(Buffer.compare(pdf.body,artifact.payload)).toBe(0);
+  expect(artifact.sha256).toBe(createHash('sha256').update(pdf.body).digest('hex'));
+  await call('doctor','post','/prescriptions/'+rxId+'/issue',{confirmed:true}).expect(200);
+  const reprint=await call('doctor','get','/prescriptions/'+rxId+'/pdf').expect(200);
+  expect(Buffer.compare(pdf.body,reprint.body)).toBe(0);
+  await expect(connection.pool.query('DELETE FROM priyopet_workspace.prescription_artifacts WHERE prescription_id=$1',[rxId])).rejects.toMatchObject({code:'55000'});
   await call('desk','get','/prescriptions/'+rxId+'/pdf').expect(403);
   await call('doctor','patch',visit,{symptoms:'Synthetic',diagnosis:'Fixture',notes:'No treatment',revision:0,finalize:true}).expect(200);
   expect(await data('doctor','get',visit+'/history')).toHaveLength(2);

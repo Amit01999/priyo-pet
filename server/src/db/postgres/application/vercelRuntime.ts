@@ -53,9 +53,10 @@ export async function initializeVercelApplication(env = process.env) {
           AND to_regclass('priyopet_campaign.campaigns') IS NOT NULL
           AND to_regclass('priyopet_workspace.automation_leases') IS NOT NULL
           AND ($3='staging' OR NOT EXISTS(SELECT 1 FROM priyopet_identity.accounts WHERE lower(email) LIKE '%@example.test'))
-          AND EXISTS(SELECT 1 FROM priyopet_workspace.schema_versions WHERE name='0036_customer_locale.sql') AS ready
+          AND EXISTS(SELECT 1 FROM priyopet_workspace.schema_versions WHERE name=$5) AS ready
           FROM pg_roles r WHERE r.rolname=current_user`,
-        values: [config.database.database, config.database.user, config.profile, readOnly],
+        values: [config.database.database, config.database.user, config.profile, readOnly,
+          readOnly ? '0036_customer_locale.sql' : '0038_prescription_artifacts.sql'],
         query_timeout: 5000,
       };
       const { rows } = await pool.query<{ ready: boolean }>(query);

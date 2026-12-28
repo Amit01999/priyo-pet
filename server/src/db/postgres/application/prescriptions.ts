@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import type { Express } from 'express';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
@@ -137,6 +138,11 @@ export function mountPrescriptions(app: Express, api: string, handle: WorkspaceH
       doctor_registration=${doctor.registration},doctor_name=${doctor.name},patient_name=${patient.name}
       WHERE id=${id} RETURNING id,issued_at`);
     await issueVerification(ctx.tx,'prescription',id);
+    const snapshot=await readPrescription(ctx,id);
+    const payload=await renderPrescription(ctx,id,snapshot);
+    const sha256=createHash('sha256').update(payload).digest('hex');
+    await ctx.tx.db.execute(sql`INSERT INTO priyopet_workspace.prescription_artifacts(prescription_id,payload,sha256)
+      VALUES(${id},${payload},${sha256})`);
     await auditWorkspace(ctx,'prescription.issued','prescription',id);
     return record;
   }));
@@ -172,17 +178,24 @@ export function mountPrescriptions(app: Express, api: string, handle: WorkspaceH
       ]), ...(item.directions?['সাধারণ নির্দেশনা / Directions: '+item.directions]:[])];
     return workspacePdf('প্রেসক্রিপশন / Prescription',lines,'a4',await verificationForDocument(ctx.tx,'prescription',id));
   }
+  async function issuedPrescription(ctx:ActionContext,id:string,item:Awaited<ReturnType<typeof readPrescription>>) {
+    const {rows:[artifact]}=await ctx.tx.db.execute<{payload:Buffer;sha256:string}>(sql`SELECT payload,sha256
+      FROM priyopet_workspace.prescription_artifacts WHERE prescription_id=${id}`);
+    if(!artifact)return renderPrescription(ctx,id,item);
+    if(createHash('sha256').update(artifact.payload).digest('hex')!==artifact.sha256)throw new Error('Issued prescription integrity check failed');
+    return artifact.payload;
+  }
   app.get(api + '/prescriptions/:id/pdf', handle(clinicians, async (ctx) => {
     const id = uuid.parse(ctx.req.params.id);
     const item=await readPrescription(ctx,id);
     ctx.res.set({ 'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="prescription-' + id + '.pdf"' });
     await auditWorkspace(ctx,'prescription.downloaded','prescription',id);
-    return renderPrescription(ctx,id,item);
+    return issuedPrescription(ctx,id,item);
   }));
   app.post(api+'/prescriptions/:id/delivery',handle(clinicians,async(ctx)=>{
     const id=uuid.parse(ctx.req.params.id);
     const data=documentDeliveryInput.parse(ctx.req.body);
     const item=await readPrescription(ctx,id);
-    return enqueuePrivateDocument(ctx,'prescription',id,item.client_id,data,()=>renderPrescription(ctx,id,item));
+    return enqueuePrivateDocument(ctx,'prescription',id,item.client_id,data,()=>issuedPrescription(ctx,id,item));
   },202));
 }

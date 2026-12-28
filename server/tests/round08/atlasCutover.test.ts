@@ -1,0 +1,66 @@
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomBytes} from 'node:crypto';
+import {mongo} from 'mongoose';
+import {MongoMemoryServer} from 'mongodb-memory-server';
+import {describe,expect,it} from 'vitest';
+import {inspectAtlasExceptions,type AtlasData} from '../../scripts/atlas-conversion.js';
+import {readOnlyAtlasRoles,writableAtlasPrincipals,type AtlasUser} from '../../scripts/atlas-writer-fence.js';
+
+function account(username:string,roleName:string,cluster='fixture'):AtlasUser {
+  return {username,databaseName:'admin',roles:[{roleName,databaseName:'priyopet'}],scopes:[{type:'CLUSTER',name:cluster}]};
+}
+
+describe('Atlas writer cutover and exception handling',()=>{
+  it('blocks elevated roles and limits automatic role planning to an exclusive source cluster',()=>{
+    const runtime=account('legacy','readWrite');
+    const other=account('other','readWrite','isolated');
+    const custom=account('unknown','someCustomRole');
+    expect(writableAtlasPrincipals([runtime,other,custom],'fixture')).toEqual([runtime,custom]);
+    expect(readOnlyAtlasRoles(runtime,'fixture')).toEqual([{databaseName:'priyopet',roleName:'read'}]);
+    expect(()=>readOnlyAtlasRoles({...runtime,scopes:[...runtime.scopes,...other.scopes]},'fixture')).toThrow('shared');
+    expect(()=>readOnlyAtlasRoles(custom,'fixture')).toThrow('operator review');
+  });
+
+  it('revokes all rehearsal application writers including their existing connections, then restores the old roles',async()=>{
+    const directory=await mkdtemp(join(tmpdir(),'priyopet-atlas-writer-'));
+    const rootPassword=randomBytes(24).toString('hex');
+    const applicationPassword=randomBytes(24).toString('hex');
+    const daemon=await MongoMemoryServer.create({instance:{dbPath:directory,storageEngine:'wiredTiger'},
+      auth:{enable:true,customRootName:'fixtureRoot',customRootPwd:rootPassword,force:true},binary:{version:'7.0.24'}});
+    const address=daemon.getUri('priyopet');
+    const auth=(name:string,password:string)=>new mongo.MongoClient(address,{auth:{username:name,password},authSource:'admin',retryWrites:false});
+    const admin=auth('fixtureRoot',rootPassword);
+    const users=[account('legacy_api','readWrite'),account('legacy_worker','readWrite')];
+    const writers=users.map(user=>auth(user.username,applicationPassword));
+    const collection=(client:mongo.MongoClient)=>client.db('priyopet').collection('fixture_write');
+    try{
+      for(const user of users)await admin.db('admin').command({createUser:user.username,pwd:applicationPassword,
+        roles:user.roles.map(role=>({role:role.roleName,db:role.databaseName}))});
+      await Promise.all(writers.map((writer,i)=>collection(writer).insertOne({step:'before',worker:i})));
+      for(const user of users)await admin.db('admin').command({updateUser:user.username,
+        roles:readOnlyAtlasRoles(user,'fixture').map(role=>({role:role.roleName,db:role.databaseName}))});
+      await Promise.all(writers.map(writer=>expect(collection(writer).insertOne({step:'during'})).rejects.toMatchObject({code:13})));
+      expect(await collection(writers[0]).countDocuments()).toBe(2);
+      for(const user of users)await admin.db('admin').command({updateUser:user.username,
+        roles:user.roles.map(role=>({role:role.roleName,db:role.databaseName}))});
+      await Promise.all(writers.map((writer,i)=>collection(writer).insertOne({step:'rollback',worker:i})));
+      expect(await collection(admin).countDocuments()).toBe(4);
+    }finally{
+      await Promise.all([...writers,admin].map(client=>client.close()));
+      await daemon.stop({doCleanup:false,force:false});
+      await rm(directory,{recursive:true,force:true});
+    }
+  });
+
+  it('preserves restricted exception references without inferring a customer or provider asset',()=>{
+    const payload = {customers:[{_id:'customer'}],carts:[{_id:'legacy-cart',customerId:'absent',items:[{}]}],
+      products:[{_id:'product',images:['https://example.test/demo.jpg'],imagePublicIds:['unpaired']}],
+      productimageassets:[],stockmovements:[]} as unknown as AtlasData;
+    const result=inspectAtlasExceptions(payload);
+    expect(result.orphanCarts).toEqual([{sourceId:'legacy-cart',missingCustomerId:'absent',lines:1}]);
+    expect(result.images).toEqual([{sourceProduct:'product',position:0,code:'missing_paired_registration'}]);
+    expect(result.counts).toEqual({orphanCarts:1,distinctMissingCustomers:1,unconfirmedImages:1,sourceMovements:0});
+  });
+});

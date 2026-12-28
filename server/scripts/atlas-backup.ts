@@ -8,6 +8,9 @@ import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseEnv } from 'node:util';
 import { mongo } from 'mongoose';
+import { inspectAtlasExceptions, readAtlasData } from './atlas-conversion.js';
+import { inspectAtlasFence, requireAtlasFence } from './atlas-writer-fence.js';
+import { inspectNeonProductionMigration, openNeonProductionMigration, runAtlasMigration } from './atlas-hosted-migration.js';
 
 const sourceDatabase = 'priyopet';
 const restoreDatabase = 'priyopet_atlas_rehearsal';
@@ -23,6 +26,7 @@ type Manifest = {
   after: Inventory;
   sha256: string;
   bytes: number;
+  final?: { sourceFingerprint:string; contentSha256:string; checkedAt:string };
 };
 
 const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
@@ -64,6 +68,20 @@ async function inventory(db: mongo.Db): Promise<Inventory> {
   return result;
 }
 
+async function contentDigest(db:mongo.Db, entries:Inventory) {
+  const hash=createHash('sha256');
+  for(const name of Object.keys(entries).sort()) {
+    hash.update(JSON.stringify([name,entries[name].documents,entries[name].indexes])+'\n');
+    let scanned=0;
+    for await(const value of db.collection(name).find({}, {maxTimeMS:60_000}).sort({_id:1})) {
+      hash.update(mongo.BSON.EJSON.stringify(value,{relaxed:false})+'\n');
+      scanned++;
+    }
+    if(scanned!==entries[name].documents)throw new Error('Frozen source changed while calculating its archive digest');
+  }
+  return hash.digest('hex');
+}
+
 async function sourceConnection() {
   const path = resolve('.env');
   const raw = parseEnv(await readFile(path, 'utf8')).MONGODB_URI;
@@ -85,16 +103,20 @@ async function executable(key: string) {
   return realpath(value);
 }
 
-async function backup(root: string) {
+async function backup(root: string, final = false) {
+  if(final&&process.env.PRIYOPET_ATLAS_FINAL_BACKUP_APPROVED!==sourceDatabase)
+    throw new Error('Explicit final backup approval is required');
   const [dumpTool, age] = await Promise.all([executable('PRIYOPET_MONGODUMP'), executable('PRIYOPET_AGE')]);
   const recipient = process.env.PRIYOPET_ATLAS_BACKUP_RECIPIENT?.trim() ?? '';
   if (!/^age1[a-z0-9]{58,4096}$/.test(recipient)) throw new Error('A valid archive recipient is required');
   const { client: source, uri } = await sourceConnection();
   try {
+    const frozen=final?await requireAtlasFence(uri):undefined;
     await source.connect();
     const db = source.db(sourceDatabase);
     const started = new Date().toISOString();
     const before = await inventory(db);
+    const contentSha256=final?await contentDigest(db,before):undefined;
     const folder = await mkdtemp(join(root, 'atlas-'));
     const output = join(folder, 'source.archive.gz.age');
     const cliConfig = join(folder, 'source-config.local');
@@ -113,15 +135,22 @@ async function backup(root: string) {
       }
     } finally { await unlink(cliConfig); }
     const after = await inventory(db);
+    let proof:Manifest['final'];
+    if(frozen&&contentSha256){
+      if(contentSha256!==await contentDigest(db,after))throw new Error('Frozen source changed while taking the encrypted archive');
+      const rechecked=await requireAtlasFence(uri);
+      if(rechecked.fingerprint!==frozen.fingerprint)throw new Error('Frozen Atlas source identity changed');
+      proof={ sourceFingerprint:frozen.fingerprint,contentSha256,checkedAt:rechecked.checkedAt };
+    }
     const manifest: Manifest = { version: 1, source: sourceDatabase, started, finished: new Date().toISOString(), before, after,
-      sha256: await digest(output), bytes: (await stat(output)).size };
+      sha256: await digest(output), bytes: (await stat(output)).size, ...(proof?{final:proof}:{}) };
     await writeFile(join(folder, 'manifest.json'), JSON.stringify(manifest, null, 2), { flag: 'wx', mode: 0o600 });
     console.info(JSON.stringify({ snapshot: basename(folder), bytes: manifest.bytes, checksum: manifest.sha256,
-      collections: Object.keys(before).length, inventoryUnchanged: JSON.stringify(before) === JSON.stringify(after) }));
+      collections: Object.keys(before).length, inventoryUnchanged: JSON.stringify(before) === JSON.stringify(after), final:Boolean(proof) }));
   } finally { await source.close(); }
 }
 
-async function restore(root: string, name: string, convert = false) {
+async function restore(root: string, name: string, action: string, apply: boolean) {
   if (!/^atlas-[A-Za-z0-9]{6}$/.test(name)) throw new Error('Select a recorded archive name');
   const folder = await realpath(join(root, name));
   if (dirname(folder) !== root) throw new Error('Archive must be inside the protected work area');
@@ -129,6 +158,9 @@ async function restore(root: string, name: string, convert = false) {
   const manifest: Manifest = JSON.parse(await readFile(join(folder, 'manifest.json'), 'utf8'));
   if (manifest.version !== 1 || manifest.source !== sourceDatabase || manifest.sha256 !== await digest(archive) ||
       manifest.bytes !== (await stat(archive)).size) throw new Error('Archive identity or checksum mismatch');
+  if(action==='restore-and-migrate'&&(!manifest.final||JSON.stringify(manifest.before)!==JSON.stringify(manifest.after)||
+    (apply&&process.env.PRIYOPET_ATLAS_CUTOVER_APPROVED_SHA256!==manifest.sha256)))
+    throw new Error('Hosted migration requires a final frozen archive and digest-specific approval for writes');
   const [restoreTool, age, mongod, identity] = await Promise.all([
     executable('PRIYOPET_MONGORESTORE'), executable('PRIYOPET_AGE'), executable('PRIYOPET_REHEARSAL_MONGOD'), executable('PRIYOPET_ATLAS_BACKUP_IDENTITY'),
   ]);
@@ -173,7 +205,33 @@ async function restore(root: string, name: string, convert = false) {
     console.info(JSON.stringify({ restored: basename(target), collections: Object.keys(restored).length,
       documents: Object.values(restored).reduce((count, item) => count + item.documents, 0), collectionDifferences: differences.length }));
     if (differences.length) process.exitCode = 2;
-    else if (convert) {
+    else if (action==='inspect-exceptions') {
+      const {data}=await readAtlasData(client.db(restoreDatabase),restored);
+      const issues=inspectAtlasExceptions(data);
+      await writeFile(join(target,'exception-inventory.json'),JSON.stringify(issues,null,2),{flag:'wx',mode:0o600});
+      console.info(JSON.stringify(issues.counts));
+    } else if (action==='restore-and-migrate') {
+      const proof=manifest.final!;
+      if(proof.contentSha256!==await contentDigest(client.db(restoreDatabase),restored))throw new Error('Restored content differs from the frozen Atlas source');
+      const {data,present}=await readAtlasData(client.db(restoreDatabase),restored);
+      const pgTarget=await openNeonProductionMigration();
+      try{
+        const result=await runAtlasMigration(pgTarget.pool,pgTarget.connection,{ archiveSha256:manifest.sha256,
+          sourceFingerprint:proof.sourceFingerprint,contentSha256:proof.contentSha256,resultDirectory:target,data,present,
+          verifySource:async()=>{
+            const {client:atlas,uri}=await sourceConnection();
+            try{
+              const fence=await requireAtlasFence(uri);
+              if(fence.fingerprint!==proof.sourceFingerprint)throw new Error('Frozen Atlas cluster identity changed');
+              await atlas.connect();
+              const db=atlas.db(sourceDatabase);
+              if(await contentDigest(db,await inventory(db))!==proof.contentSha256)throw new Error('Frozen Atlas content has changed since the final backup');
+            } finally{await atlas.close();}
+          } },{apply,requireTls:true});
+        console.info(JSON.stringify(result));
+        if(!result.dryRun&&result.outcome!=='ready')process.exitCode=2;
+      }finally{await pgTarget.pool.end();}
+    } else if (action==='restore-and-convert') {
       if (process.env.PRIYOPET_ATLAS_REHEARSAL_APPROVED !== manifest.sha256)
         throw new Error('Rehearsal digest does not match the verified archive');
       const conversion = spawn(process.execPath, ['--import', 'tsx', 'scripts/atlas-migrate-rehearsal.ts', basename(target), String(port)],
@@ -197,10 +255,22 @@ async function restore(root: string, name: string, convert = false) {
 }
 
 async function main() {
-  const [action = 'inventory', name] = process.argv.slice(2);
-  if (!['inventory', 'backup', 'restore', 'restore-and-convert'].includes(action))
-    throw new Error('Select inventory, backup, restore, or restore-and-convert');
+  const [action = 'inventory', name, mode, extra] = process.argv.slice(2);
+  if (!['inventory', 'backup', 'final-backup', 'restore', 'restore-and-convert','inspect-exceptions','restore-and-migrate','production-preflight','verify-fence'].includes(action)||
+    (mode!==undefined&&(action!=='restore-and-migrate'||mode!=='--apply'))||extra!==undefined)
+    throw new Error('Select a supported Atlas migration action');
+  if(action==='production-preflight'){
+    console.info(JSON.stringify(await inspectNeonProductionMigration()));
+    return;
+  }
   if (process.env.PRIYOPET_ATLAS_READ_APPROVED !== sourceDatabase) throw new Error('Explicit source rehearsal approval is required');
+  if(action==='verify-fence'){
+    const {uri}=await sourceConnection();
+    const fence=await inspectAtlasFence(uri);
+    console.info(JSON.stringify({principals:fence.principals,writable:fence.writable,verified:fence.writable===0}));
+    if(fence.writable)process.exitCode=2;
+    return;
+  }
   if (action === 'inventory') {
     const { client } = await sourceConnection();
     try {
@@ -214,13 +284,13 @@ async function main() {
   const protectedPrefix = await realpath(resolve('postgres.local'));
   const root = await realpath(join(protectedPrefix, 'atlas-round93'));
   if (dirname(root) !== protectedPrefix) throw new Error('Use the protected, Git-ignored Atlas backup area');
-  if (action === 'backup') await backup(root);
-  else await restore(root, name ?? '', action === 'restore-and-convert');
+  if (action === 'backup'||action==='final-backup') await backup(root,action==='final-backup');
+  else await restore(root, name ?? '', action, mode==='--apply');
 }
 
 void main().catch((error: unknown) => {
   const details = error instanceof Error ? error.message : '';
-  const safe = /^(?:[A-Za-z ]+(?:exited with status [a-z0-9 -]+|could not start)|Verify the existing Atlas|Expected PriyoPet collections|Atlas configuration changed|Archive identity|Select (?:an isolated|a recorded)|Loopback MongoDB daemon|Could not verify|Explicit source|Use the protected|A valid archive recipient|PRIYOPET_[A-Z_]+ is required)/.test(details);
+  const safe = /^(?:[A-Za-z ]+(?:exited with status [a-z0-9 -]+|could not start)|Verify the existing Atlas|Expected PriyoPet collections|Atlas configuration changed|Archive identity|Select (?:an isolated|a recorded|a supported)|Loopback MongoDB daemon|Could not verify|Explicit (?:source|final backup)|Use the protected|A valid archive recipient|PRIYOPET_[A-Z_]+ is required|Hosted migration requires|Frozen Atlas|Frozen source|Atlas still has write-capable|Neon (?:cutover|direct endpoint)|Production migration database|Production runtime login)/.test(details);
   console.error(safe ? details : 'Atlas rehearsal stopped. Check access, protective storage and backup tool configuration.');
   process.exitCode = 1;
 });
