@@ -7,12 +7,24 @@ import {MongoMemoryServer} from 'mongodb-memory-server';
 import {describe,expect,it} from 'vitest';
 import {inspectAtlasExceptions,type AtlasData} from '../../scripts/atlas-conversion.js';
 import {readOnlyAtlasRoles,writableAtlasPrincipals,type AtlasUser} from '../../scripts/atlas-writer-fence.js';
+import {validateAtlasDispositions} from '../../scripts/atlas-dispositions.js';
 
 function account(username:string,roleName:string,cluster='fixture'):AtlasUser {
   return {username,databaseName:'admin',roles:[{roleName,databaseName:'priyopet'}],scopes:[{type:'CLUSTER',name:cluster}]};
 }
 
 describe('Atlas writer cutover and exception handling',()=>{
+  it('records only exact archive-bound dispositions and rejects an attempt to adopt an orphan or clear a hold',()=>{
+    const archive='a'.repeat(64);
+    const findings=[{kind:'orphan-cart' as const,source:'b'.repeat(24)},{kind:'inventory-hold' as const,source:'c'.repeat(24)}];
+    const plan={archiveSha256:archive,reviewed:true,operator:'Fixture Operator',ticket:'EXAMPLE-01',dispositions:[
+      {...findings[0],disposition:'retain-restricted'},{...findings[1],disposition:'retain-stock-hold'},
+    ]};
+    expect(validateAtlasDispositions(plan,archive,findings)).toEqual(plan);
+    expect(()=>validateAtlasDispositions(plan,'f'.repeat(64),findings)).toThrow();
+    expect(()=>validateAtlasDispositions({...plan,dispositions:[plan.dispositions[0],plan.dispositions[0]]},archive,findings)).toThrow();
+    expect(()=>validateAtlasDispositions({...plan,dispositions:[{...plan.dispositions[0],disposition:'retain-stock-hold'},plan.dispositions[1]]},archive,findings)).toThrow();
+  });
   it('blocks elevated roles and limits automatic role planning to an exclusive source cluster',()=>{
     const runtime=account('legacy','readWrite');
     const other=account('other','readWrite','isolated');

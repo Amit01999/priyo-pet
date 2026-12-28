@@ -46,6 +46,7 @@ import type { CommerceSession } from '../commerce/repository.js';
 import {directRoutes,mountLocalOpenApi} from './openapi.js';
 import {cartRevision,changePassword,deliveryCharge,mfaChallenge,mfaEnrollment,positivePage,resetMfa,shopDirectory} from './requestInputs.js';
 import type { PrivateUploadStore } from './privateUploadStore.js';
+import type { PrivateObjectStore } from './privateObjects.js';
 
 const bearer = (header?: string) => header?.startsWith('Bearer ') ? header.slice(7) : undefined;
 const send = (res: Response, data?: unknown, status = 200, message?: string) =>
@@ -145,6 +146,7 @@ export type ApplicationDependencies = {
   vercel?: boolean;
   readOnly?: boolean;
   privateUploads?: PrivateUploadStore;
+  privateObjects?: PrivateObjectStore|null;
   scheduled?: express.RequestHandler;
   delivery?: express.RequestHandler;
   campaignRegistration?: boolean;
@@ -239,12 +241,13 @@ export function createPostgresApplication(config: ApplicationDependencies) {
     noStore(res);
     return send(res,{status:await publicDocumentStatus(repo,req.params.reference)});
   }));
-  mountWorkspace(app, config.identity, config.repository, { serverless: config.vercel, uploadStore: config.privateUploads });
+  mountWorkspace(app, config.identity, config.repository, {serverless:config.vercel,uploadStore:config.privateUploads,objectStore:config.privateObjects});
   app.get('/api/health', (_req,res) => send(res, undefined, 200, 'ok'));
   app.get('/api/customer/preferences/locale', customer(async (actor, _req, res) => send(res, await customers.getLocale(actor))));
   app.patch('/api/customer/preferences/locale', customer(async (actor, req, res) => send(res, await customers.updateLocale(actor, req.body))));
   app.patch('/api/customer/auth/profile', customer(async (actor,req,res) => send(res, { customer: await customers.updateProfile(actor, req.body) }, 200, 'Profile updated')));
   app.get('/api/customer/privacy-requests',customer(async (actor,_req,res)=>send(res,await privacy.list(actor))));
+  app.get('/api/customer/account-export',customer(async (actor,req,res)=>send(res,await privacy.exportShopAccount(actor,req.query))));
   app.post('/api/customer/privacy-requests',customer(async (actor,req,res)=>send(res,await privacy.create(actor,req.body),201)));
   app.post('/api/customer/privacy-requests/:id/download',customer(async (actor,req,res)=>{
     const asset=await privacy.download(actor,req.params.id);

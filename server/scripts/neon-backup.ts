@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, realpath, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { rootCertificates } from 'node:tls';
@@ -17,10 +17,31 @@ function successful(child: ChildProcess) {
   });
 }
 
+const backupDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', dateStyle: 'short' });
+const localManifest = z.object({ profile: z.enum(['staging', 'production']), archive: z.literal('database.dump.age'),
+  capturedAt: z.string().datetime(), bytes: z.number().int().positive(), sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  independentCopy: z.literal(false) });
+
+async function hasDailyArchive(directory: string, profile: 'staging' | 'production', capturedAt: Date) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^priyopet-[a-zA-Z0-9]{6}$/.test(entry.name)) continue;
+    const folder = join(directory, entry.name);
+    const manifest = await readFile(join(folder, 'manifest.json'), 'utf8').then(raw => localManifest.safeParse(JSON.parse(raw))).catch(() => undefined);
+    if (!manifest?.success || manifest.data.profile !== profile ||
+        backupDay.format(new Date(manifest.data.capturedAt)) !== backupDay.format(capturedAt)) continue;
+    const archive = join(folder, manifest.data.archive);
+    if (await stat(archive).then(info => info.size, () => 0) !== manifest.data.bytes) continue;
+    const digest = createHash('sha256');
+    for await (const chunk of createReadStream(archive)) digest.update(chunk);
+    if (digest.digest('hex') === manifest.data.sha256) return true;
+  }
+  return false;
+}
+
 async function main() {
   const action = process.argv[2] ?? 'inspect';
   if (action === 'inspect') {
-    console.info(JSON.stringify({ dryRun: true, actions:['capture-local','backup'],
+    console.info(JSON.stringify({ dryRun: true, actions:['capture-local','schedule-local','backup'],
       needs: ['approved direct Neon reader', 'PostgreSQL client', 'age recipient'], requiredForIndependentBackup:'private S3 archive' }));
     return;
   }
@@ -35,7 +56,8 @@ async function main() {
     PRIYOPET_BACKUP_AGE_RECIPIENT: z.string().regex(/^age1[a-z0-9]{58,4096}$/),
   }).parse(process.env);
   const profile = settings.PRIYOPET_RELEASE_PROFILE;
-  const localOnly = action === 'capture-local';
+  const scheduled = action === 'schedule-local';
+  const localOnly = scheduled || action === 'capture-local';
   const independent = localOnly ? undefined : z.object({
     PRIYOPET_BACKUP_S3_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{2,61}$/),
     PRIYOPET_BACKUP_S3_REGION: z.string().regex(/^[a-z0-9-]+$/),
@@ -64,6 +86,15 @@ async function main() {
       AND (SELECT count(*)=1 AND bool_and(profile=$3) FROM priyopet_environment.release_identity) AS ok
       FROM pg_roles r WHERE r.rolname=current_user`, [config.database,config.user,profile]);
     if (!identity.rows[0]?.ok) throw new Error('Backup reader or database profile did not match');
+    if (scheduled) {
+      const {rows:[clock]} = await client.query<{ locked: boolean; captured_at: Date }>(
+        'SELECT pg_try_advisory_xact_lock(30901, 48) AS locked, transaction_timestamp() AS captured_at');
+      if (!clock.locked || await hasDailyArchive(directory, profile, clock.captured_at)) {
+        await client.query('ROLLBACK');
+        console.info(JSON.stringify({ profile, status: clock.locked ? 'already-captured' : 'capture-in-progress', independentCopy: false }));
+        return;
+      }
+    }
     const {rows:[watermark]} = await client.query<{ snapshot: string; captured_at: Date }>(
       'SELECT pg_export_snapshot() AS snapshot,transaction_timestamp() AS captured_at');
     const work = await mkdtemp(join(directory,'priyopet-'));
@@ -100,7 +131,6 @@ async function main() {
     } finally {
       await unlink(roots).catch(() => undefined);
     }
-    await client.query('COMMIT');
     const bytes = (await stat(archive)).size;
     if (!bytes || bytes > 5_000_000_000) throw new Error('Archive requires a separately reviewed multipart backup');
     const hash = createHash('sha256');
@@ -110,9 +140,11 @@ async function main() {
       const manifest={ profile,archive:'database.dump.age',bytes,sha256:Buffer.from(checksum,'base64').toString('hex'),
         capturedAt:watermark.captured_at.toISOString(),independentCopy:false };
       await writeFile(join(work,'manifest.json'),JSON.stringify(manifest,null,2),{flag:'wx',mode:0o600});
+      await client.query('COMMIT');
       console.info(JSON.stringify(manifest));
       return;
     }
+    await client.query('COMMIT');
     const storage = new S3Client({region:independent.PRIYOPET_BACKUP_S3_REGION,maxAttempts:1});
     const base = { Bucket:independent.PRIYOPET_BACKUP_S3_BUCKET };
     const key = 'postgres/' + new Date().toISOString().replaceAll(':','-') + '-' + watermark.snapshot + '.dump.age';

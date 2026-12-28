@@ -9,17 +9,16 @@ import { generateOpaqueToken, hashToken } from '../../../utils/tokens.js';
 import { calendarDate } from '../../../validators/primitives.js';
 import { assignedPet, visitForDoctor } from './clinic.js';
 import { auditWorkspace, clinicians, first, reception, uuid, type ActionContext, type WorkspaceHandler } from './workspaceSupport.js';
-import { configuredPrivateObjects } from './privateObjects.js';
+import { configuredPrivateObjects, type PrivateObjectStore } from './privateObjects.js';
+import { createHash } from 'node:crypto';
+import { attachmentSizeCeiling, medicalMediaTypes, readDocumentSettings } from './documentSettings.js';
 import type { PrivateUpload, PrivateUploadStore } from './privateUploadStore.js';
 
 const photoLimit = 5 * 1024 * 1024;
 const kinds = z.enum(['pet_photo','laboratory','xray','medical_pdf','consent']);
-const mediaTypes = z.enum(['image/jpeg','image/png','application/pdf']);
-const policySchema = z.object({ maxBytes: z.number().int().positive().max(16 * 1024 * 1024),
-  types: z.array(mediaTypes).min(1) }).strict();
 const fileFields = z.object({ kind: kinds, caption: z.string().trim().max(500).default(''), capturedOn: calendarDate.optional() }).strict();
 const uploadIntent = fileFields.extend({
-  mediaType: mediaTypes, bytes: z.number().int().positive(), checksum: z.string().regex(/^[a-f0-9]{64}$/),
+  mediaType: medicalMediaTypes, bytes: z.number().int().positive(), checksum: z.string().regex(/^[a-f0-9]{64}$/),
 });
 type UploadIntent = PrivateUpload & {kind: z.infer<typeof kinds>; caption: string; captured_on: string | null; completed_at: Date | null};
 
@@ -45,13 +44,11 @@ function upload(maxBytes: number): RequestHandler {
   });
 }
 
-export type PrivateFileOptions = { uploadStore?: PrivateUploadStore; serverless?: boolean };
+export type PrivateFileOptions = { uploadStore?: PrivateUploadStore; serverless?: boolean; objectStore?: PrivateObjectStore|null };
 
 export function mountPrivateFiles(app: Express, api: string, handle: WorkspaceHandler, gate: RequestHandler,
-  {uploadStore, serverless}: PrivateFileOptions = {}) {
-  const objectStore=process.env.PRIYOPET_SQL_PRIVATE_OBJECT_READ_APPROVED==='1'?configuredPrivateObjects():null;
-  const kindsPolicy = z.record(z.enum(['laboratory','xray','medical_pdf','consent']), policySchema)
-    .parse(JSON.parse(process.env.PRIYOPET_SQL_DOCUMENT_POLICY ?? '{}'));
+  {uploadStore, serverless, objectStore=undefined}: PrivateFileOptions = {}) {
+  const mirror=objectStore===undefined ? (process.env.PRIYOPET_SQL_PRIVATE_OBJECT_READ_APPROVED==='1'?configuredPrivateObjects():null) : objectStore;
   const photoRoles = [...clinicians,...reception];
   const proxyLimit = 4 * 1024 * 1024;
   for (const resource of ['pets','visits'] as const) {
@@ -66,24 +63,26 @@ export function mountPrivateFiles(app: Express, api: string, handle: WorkspaceHa
         FROM priyopet_workspace.private_files WHERE ${field}=${id} AND removed_at IS NULL ORDER BY uploaded_at DESC,id`);
       return result.rows;
     }));
-    const policyFor = (kind: z.infer<typeof kinds>) => {
+    const policyFor = async (ctx:ActionContext,kind: z.infer<typeof kinds>) => {
       if (photo !== (kind === 'pet_photo')) throw BadRequest('Unsupported file class for this record');
-      const policy = kind === 'pet_photo' ? { maxBytes: photoLimit, types: ['image/jpeg','image/png'] } : kindsPolicy[kind];
+      const policy = kind === 'pet_photo' ? { maxBytes: photoLimit, types: ['image/jpeg','image/png'] } :
+        (await readDocumentSettings(ctx.tx)).policies[kind];
       if (!policy) throw BadRequest('The clinic has not configured this document class');
       return policy;
     };
-    const largest = photo ? photoLimit : Math.max(1,...Object.values(kindsPolicy).map((rule) => rule.maxBytes));
+    const largest = photo ? photoLimit : attachmentSizeCeiling;
     if (serverless || uploadStore) app.get(path + '/upload-options', handle(permissions, async ctx => {
       const id = uuid.parse(ctx.req.params.id);
       await access(ctx, photo ? {pet_id:id,visit_id:null} : {pet_id:null,visit_id:id});
-      return { direct: Boolean(uploadStore), proxyMaxBytes: Math.min(largest, serverless ? proxyLimit : largest) };
+      const permitted=photo?photoLimit:Math.max(0,...Object.values((await readDocumentSettings(ctx.tx)).policies).map(rule=>rule?.maxBytes??0));
+      return {direct:Boolean(uploadStore),proxyMaxBytes:Math.min(permitted,serverless?proxyLimit:permitted)};
     }));
     if (uploadStore) {
       app.post(path + '/upload-intent', gate, handle(permissions, async ctx => {
         const id = uuid.parse(ctx.req.params.id);
         await access(ctx, photo ? {pet_id:id,visit_id:null} : {pet_id:null,visit_id:id});
         const input = uploadIntent.parse(ctx.req.body);
-        const policy = policyFor(input.kind);
+        const policy = await policyFor(ctx,input.kind);
         if (input.bytes > policy.maxBytes || !policy.types.includes(input.mediaType))
           throw BadRequest('Choose a file type and size permitted for this document class');
         await ctx.tx.db.execute(sql`SELECT pg_advisory_xact_lock(30929,hashtext(${ctx.actor}))`);
@@ -105,7 +104,7 @@ export function mountPrivateFiles(app: Express, api: string, handle: WorkspaceHa
           FROM priyopet_workspace.private_upload_intents WHERE id=${uploadId} AND staff_id=${ctx.actor} AND ${field}=${id}
             AND expires_at>now() FOR UPDATE`, 'Upload is unavailable');
         if (row.completed_at) return { id: row.id };
-        const policy = policyFor(row.kind);
+        const policy = await policyFor(ctx,row.kind);
         if (row.bytes > policy.maxBytes || !policy.types.includes(row.media_type)) throw BadRequest('The attachment policy changed');
         let payload: Buffer;
         try {
@@ -117,6 +116,15 @@ export function mountPrivateFiles(app: Express, api: string, handle: WorkspaceHa
         await ctx.tx.db.execute(sql`INSERT INTO priyopet_workspace.private_files
           (id,${field},kind,media_type,bytes,payload,caption,captured_on,uploaded_by)
           VALUES (${row.id},${id},${row.kind},${row.media_type},${row.bytes},${payload},${row.caption},${row.captured_on},${ctx.actor})`);
+        if(mirror?.signedDownload) {
+          const checksum=createHash('sha256').update(payload).digest('hex');
+          try {
+            await mirror.put({id:row.id,payload,media_type:row.media_type,bytes:row.bytes});
+            await mirror.read(row.id,row.bytes,checksum);
+          } catch { throw new AppError(503,'Private attachment storage is temporarily unavailable',ERROR_CODES.INTERNAL_ERROR); }
+          await ctx.tx.db.execute(sql`INSERT INTO priyopet_workspace.private_object_copies(file_id,store,content_digest)
+            VALUES(${row.id},${mirror.name},${checksum})`);
+        }
         await ctx.tx.db.execute(sql`UPDATE priyopet_workspace.private_upload_intents SET completed_at=now() WHERE id=${row.id}`);
         await auditWorkspace(ctx,'file.uploaded','file',row.id);
         return { id: row.id };
@@ -126,7 +134,7 @@ export function mountPrivateFiles(app: Express, api: string, handle: WorkspaceHa
       const id = uuid.parse(ctx.req.params.id);
       await access(ctx, photo ? { pet_id:id,visit_id:null } : { pet_id:null,visit_id:id });
       const input = fileFields.parse(ctx.req.body);
-      const policy = policyFor(input.kind);
+      const policy = await policyFor(ctx,input.kind);
       const file = ctx.req.file;
       if (!file || file.size < 1 || file.size > policy.maxBytes) throw BadRequest('Choose a file within the configured limit');
       const type = validateBlob(file.buffer);
@@ -157,17 +165,24 @@ export function mountPrivateFiles(app: Express, api: string, handle: WorkspaceHa
   }));
   app.post(api + '/files/:id/download', handle(photoRoles, async (ctx) => {
     const file = await fileContext(ctx,'share');
-    const { token } = z.object({ token: z.string().regex(/^[a-f\d]{64}$/) }).strict().parse(ctx.req.body);
+    const { token, transport } = z.object({ token: z.string().regex(/^[a-f\d]{64}$/),transport:z.literal('signed').optional() }).strict().parse(ctx.req.body);
     await first(ctx.tx, sql`DELETE FROM priyopet_workspace.file_grants WHERE digest=${hashToken(token)}
       AND file_id=${file.id} AND staff_id=${ctx.actor} AND expires_at>now() RETURNING digest`, 'File grant is unavailable');
     let payload:Buffer;
-    if(objectStore){
+    const extension = file.media_type === 'image/jpeg' ? 'jpg' : file.media_type === 'image/png' ? 'png' : 'pdf';
+    const fileName='medical-'+file.id+'.'+extension;
+    if(mirror){
       const objects=await ctx.tx.db.execute<{bytes:number;content_digest:string}>(sql`SELECT f.bytes,c.content_digest
-        FROM priyopet_workspace.private_files f JOIN priyopet_workspace.private_object_copies c ON c.file_id=f.id AND c.store=${objectStore.name}
+        FROM priyopet_workspace.private_files f JOIN priyopet_workspace.private_object_copies c ON c.file_id=f.id AND c.store=${mirror.name}
         WHERE f.id=${file.id} AND f.removed_at IS NULL`);
       const object=objects.rows[0];
       try {
-        payload=object?await objectStore.read(file.id,object.bytes,object.content_digest):
+        if(object&&transport==='signed'&&mirror.signedDownload){
+          const url=await mirror.signedDownload(file.id,file.media_type,fileName);
+          await auditWorkspace(ctx,'file.signed_download_granted','file',file.id);
+          return {url,fileName,expiresIn:45};
+        }
+        payload=object?await mirror.read(file.id,object.bytes,object.content_digest):
           (await first<{payload:Buffer}>(ctx.tx,sql`SELECT payload FROM priyopet_workspace.private_files
             WHERE id=${file.id} AND removed_at IS NULL`)).payload;
       } catch { throw new AppError(503,'Private attachment is temporarily unavailable',ERROR_CODES.INTERNAL_ERROR); }
@@ -175,8 +190,7 @@ export function mountPrivateFiles(app: Express, api: string, handle: WorkspaceHa
       payload=(await first<{payload:Buffer}>(ctx.tx,sql`SELECT payload FROM priyopet_workspace.private_files
         WHERE id=${file.id} AND removed_at IS NULL`)).payload;
     }
-    const extension = file.media_type === 'image/jpeg' ? 'jpg' : file.media_type === 'image/png' ? 'png' : 'pdf';
-    ctx.res.set({ 'Content-Type':file.media_type, 'Content-Disposition':'attachment; filename="medical-' + file.id + '.' + extension + '"' });
+    ctx.res.set({ 'Content-Type':file.media_type, 'Content-Disposition':`attachment; filename="${fileName}"` });
     await auditWorkspace(ctx,'file.downloaded','file',file.id);
     return payload;
   }));

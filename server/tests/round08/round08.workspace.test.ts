@@ -164,6 +164,35 @@ it('documents successful responses for every mounted operation and preserves cam
     .toEqual(expect.arrayContaining(['customer','stats','recentOrders','orderPage','orderPages']));
 });
 
+it('saves clinic branding with role and revision checks and keeps contact values out of audit snapshot data',async()=>{
+  const settings=await data('admin','get','/settings/clinic-profile');
+  const profile={displayName:'Synthetic clinic '+run,phone:'01700000000',email:'clinic@example.test',address:'Synthetic address',documentFooter:'Synthetic footer'};
+  await call('receptionist','patch','/settings/clinic-profile',{revision:settings.revision,profile}).expect(403);
+  await call('admin','patch','/settings/clinic-profile',{revision:settings.revision,profile:{...profile,phone:'invalid'}}).expect(400);
+  const updated=await data('admin','patch','/settings/clinic-profile',{revision:settings.revision,profile});
+  expect(updated.profile).toEqual(profile);
+  await call('admin','patch','/settings/clinic-profile',{revision:settings.revision,profile}).expect(409);
+  expect((await data('admin','get','/settings/clinic-profile')).profile).toEqual(profile);
+  const {rows}=await connection.pool.query("SELECT after_state FROM priyopet_workspace.audit WHERE action='clinic_profile.updated' ORDER BY id DESC LIMIT 1");
+  expect(rows[0].after_state).toEqual({revision:updated.revision});
+});
+
+it('keeps configurable medical document classes gated and validates limits and MIME types',async()=>{
+  const path='/settings/medical-documents';
+  const setting=await data('admin','get',path);
+  const policy={revision:setting.revision,policies:{laboratory:{maxBytes:524288,types:['application/pdf']}}};
+  await call('admin','patch',path,policy).expect(403);
+  vi.stubEnv('PRIYOPET_SQL_MANAGED_DOCUMENT_POLICY_APPROVED','1');
+  try{
+    await call('receptionist','patch',path,policy).expect(403);
+    await call('admin','patch',path,{...policy,policies:{xray:{maxBytes:17*1024*1024,types:['image/png']}}}).expect(400);
+    await call('admin','patch',path,{...policy,policies:{laboratory:{maxBytes:1000,types:['text/html']}}}).expect(400);
+    const saved=await data('admin','patch',path,policy);
+    expect(saved.policies).toEqual(policy.policies);
+    await call('admin','patch',path,policy).expect(409);
+  } finally { delete process.env.PRIYOPET_SQL_MANAGED_DOCUMENT_POLICY_APPROVED; }
+});
+
 it('registers a family, warns on normalized duplicates and protects the private photo lifecycle',async()=>{
   const phone='0179'+String(Math.floor(Math.random()*1e7)).padStart(7,'0');
   const client=await data('receptionist','post','/clients',{name:'পরীক্ষা পরিবার '+run,phone,email:'guardian.'+run+'@example.test',
@@ -335,6 +364,9 @@ it('posts a single mixed invoice with FEFO and an independently reconciled servi
   expect(lots.lots.map((x:{lot_number:string;on_hand:number})=>[x.lot_number,x.on_hand]).sort()).toEqual([['Early',0],['Expired',12],['Later',8]]);
   const report=await data('manager','get','/reports/commissions?from='+day()+'&to='+day()+'&serviceCode='+serviceCode);
   expect(report).toMatchObject([{basis:'9000',commission:'900',visits:'1'}]);
+  const rateReport='/reports/commissions?from='+day()+'&to='+day()+'&serviceCode='+serviceCode+'&breakdown=rate';
+  expect(await data('manager','get',rateReport)).toMatchObject([{service:serviceCode.toUpperCase(),rate_bps:1000,basis:'9000',commission:'900',visits:'1'}]);
+  await call('manager','get',rateReport+'&format=csv').expect(200).expect('Content-Type',/text\/csv/);
   const inventory=await data('manager','get','/reports/inventory?from='+day()+'&to='+day());
   expect(inventory.find((x:{id:string})=>x.id===medicineId)).toMatchObject({available:'8',expired:'12',purchase_priority:'reorder'});
   const catalogue=await data('receptionist','get','/medicines?search=R8-'+run);
@@ -435,6 +467,13 @@ it('reconciles historical missing allocations and a linked sale without inventin
   await call('superadmin','post',review,{action:'authorize',outcome:'credit_adjustment',amount:'5',note:'Synthetic credit'}).expect(200);
   await call('admin','post',review,{action:'post',proof:'TEST-'+run}).expect(200);
   await call('customer','get',orders+'/'+current._id+'/invoice.pdf').expect(200);
+  const shopExport='/api/customer/account-export';
+  const account=await data('customer','get',shopExport);
+  expect(account.orders).toContainEqual(expect.objectContaining({reference:current._id,payment_status:'Verified'}));
+  expect(JSON.stringify(account)).not.toMatch(/password|refresh_token|payment_reference|shipping_phone/i);
+  await call('admin','get',shopExport).expect(401);
+  await call('customer','get',shopExport+'?after=invalid').expect(400);
+  expect((await data('customer','get',shopExport+'?after='+current._id)).orders.every((row:{reference:string})=>row.reference>current._id)).toBe(true);
   const products=await data('manager','get','/reports/products?from='+day()+'&to='+day()+'&channel=web-verified&search='+run);
   expect(products).toContainEqual(expect.objectContaining({credit_minor:'500',return_intake:'1',after_allocations_minor:'3500'}));
   expect((await data('admin','get',shop+'/products/'+product._id)).stock).toBe(7);
@@ -625,8 +664,11 @@ it('gates private direct uploads by staff and record and completes a signed inte
   const repository = createPostgresIdentityRepository(connection.pool);
   const auth = createIdentityService(repository, { accessKey: randomBytes(32), mfaEncryptionKey: randomBytes(32) }, { workspaceStaff: true });
   const read = vi.fn(async()=>png);
+  const putCopy=vi.fn(async()=>undefined);
+  const sign=vi.fn(async()=> 'https://s3.us-east-005.backblazeb2.com/priyopet-medical-staging/attachments/fixture');
   const hosted = createPostgresApplication({identity:{repository,auth},repository:repo,origin,ready:async()=>true,
-    privateUploads:{grant:async()=>({url:'https://storage.example.test/fixture',headers:{}}),read} });
+    privateUploads:{grant:async()=>({url:'https://storage.example.test/fixture',headers:{}}),read},
+    privateObjects:{name:'b2-staging',put:putCopy,read:async()=>png,signedDownload:sign} });
   const login = async (role: 'receptionist'|'desk') => (await request(hosted).post('/api/admin/auth/login')
     .send({email:role+'.'+run+'@example.test',password}).expect(200)).body.data.accessToken as string;
   const token = await login('receptionist');
@@ -639,8 +681,19 @@ it('gates private direct uploads by staff and record and completes a signed inte
   const id = grant.body.data.id;
   const finish = route+'/'+id+'/complete';
   await request(hosted).post(finish).set('Authorization',identityHeader(other)).expect(404);
+  putCopy.mockRejectedValueOnce(new Error('Synthetic object store unavailable'));
+  await request(hosted).post(finish).set('Authorization',identityHeader(token)).expect(503);
+  expect((await connection.pool.query('SELECT 1 FROM priyopet_workspace.private_files WHERE id=$1',[id])).rowCount).toBe(0);
   await Promise.all([1,2].map(()=>request(hosted).post(finish).set('Authorization',identityHeader(token)).expect(201)));
-  expect(read).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(putCopy).toHaveBeenCalledTimes(2);
   expect((await connection.pool.query('SELECT bytes FROM priyopet_workspace.private_files WHERE id=$1',[id])).rows)
     .toEqual([{bytes:png.length}]);
+  const file=workspace+'/files/'+id;
+  const key=(await request(hosted).post(file+'/grant').set('Authorization',identityHeader(token)).expect(200)).body.data.token;
+  await request(hosted).post(file+'/download').set('Authorization',identityHeader(other)).send({token:key,transport:'signed'}).expect(404);
+  const signed=await request(hosted).post(file+'/download').set('Authorization',identityHeader(token)).send({token:key,transport:'signed'}).expect(200);
+  expect(signed.body.data.expiresIn).toBe(45);
+  await request(hosted).post(file+'/download').set('Authorization',identityHeader(token)).send({token:key,transport:'signed'}).expect(404);
+  expect(sign).toHaveBeenCalledTimes(1);
 });

@@ -11,6 +11,7 @@ import { mongo } from 'mongoose';
 import { inspectAtlasExceptions, readAtlasData } from './atlas-conversion.js';
 import { inspectAtlasFence, requireAtlasFence } from './atlas-writer-fence.js';
 import { inspectNeonProductionMigration, openNeonProductionMigration, runAtlasMigration } from './atlas-hosted-migration.js';
+import { recordAtlasDispositions } from './atlas-dispositions.js';
 
 const sourceDatabase = 'priyopet';
 const restoreDatabase = 'priyopet_atlas_rehearsal';
@@ -256,11 +257,15 @@ async function restore(root: string, name: string, action: string, apply: boolea
 
 async function main() {
   const [action = 'inventory', name, mode, extra] = process.argv.slice(2);
-  if (!['inventory', 'backup', 'final-backup', 'restore', 'restore-and-convert','inspect-exceptions','restore-and-migrate','production-preflight','verify-fence'].includes(action)||
+  if (!['inventory', 'backup', 'final-backup', 'restore', 'restore-and-convert','inspect-exceptions','restore-and-migrate','production-preflight','verify-fence','record-dispositions'].includes(action)||
     (mode!==undefined&&(action!=='restore-and-migrate'||mode!=='--apply'))||extra!==undefined)
     throw new Error('Select a supported Atlas migration action');
   if(action==='production-preflight'){
     console.info(JSON.stringify(await inspectNeonProductionMigration()));
+    return;
+  }
+  if(action==='record-dispositions'){
+    console.info(JSON.stringify(await recordAtlasDispositions(name??'')));
     return;
   }
   if (process.env.PRIYOPET_ATLAS_READ_APPROVED !== sourceDatabase) throw new Error('Explicit source rehearsal approval is required');

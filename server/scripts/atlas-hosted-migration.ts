@@ -7,6 +7,7 @@ import pg, { type Pool, type PoolClient } from 'pg';
 import { z } from 'zod';
 import { parseNeonUrl } from '../src/db/postgres/application/neonConfig.js';
 import { convertAtlas, inspectAtlasExceptions, type AtlasData } from './atlas-conversion.js';
+import { writeAtlasDispositionEvidence } from './atlas-dispositions.js';
 
 const exec = promisify(execFile);
 const projectId = 'gentle-pond-04205540';
@@ -30,7 +31,7 @@ async function verifyTarget(client: PoolClient, connection: { database:string; u
     AND (SELECT count(*) FROM pg_extension WHERE extname IN ('pg_trgm','btree_gist'))=2
     AND EXISTS(SELECT FROM priyopet_workspace.schema_versions WHERE name=$3) AS ok
     FROM pg_roles r WHERE r.rolname=current_user`,[connection.database,connection.user,
-    requireLatest?'0038_prescription_artifacts.sql':'0036_customer_locale.sql']);
+    requireLatest?'0039_invoice_clinic_profile.sql':'0036_customer_locale.sql']);
   if(!identity?.ok)throw new Error('Production migration database identity or schema is not ready');
 }
 
@@ -90,6 +91,7 @@ export async function runAtlasMigration(pool:Pool, connection:{database:string;u
     await input.verifySource();
     const resumed=await checkpoint(client,input);
     const result=await convertAtlas(pool,input.data,input.present);
+    await writeAtlasDispositionEvidence(input.resultDirectory,input.archiveSha256,result.review);
     const reportPath=join(input.resultDirectory,'production-migration-review.json');
     await writeFile(reportPath,JSON.stringify({ ...result.report,review:result.review },null,2),{flag:'wx',mode:0o600});
     await input.verifySource();
@@ -122,7 +124,7 @@ export async function inspectNeonProductionMigration(env=process.env) {
       await client.query('BEGIN READ ONLY');
       await verifyTarget(client,target.connection,true,false);
       const role=await client.query<{rolcanlogin:boolean}>("SELECT rolcanlogin FROM pg_roles WHERE rolname='priyopet_release_runtime'");
-      const {rows:[schema]}=await client.query<{ready:boolean}>("SELECT EXISTS(SELECT FROM priyopet_workspace.schema_versions WHERE name='0038_prescription_artifacts.sql') AS ready");
+      const {rows:[schema]}=await client.query<{ready:boolean}>("SELECT EXISTS(SELECT FROM priyopet_workspace.schema_versions WHERE name='0039_invoice_clinic_profile.sql') AS ready");
       await client.query('COMMIT');
       return {project:projectId,branch:branchId,database:target.connection.database,schemaReady:schema.ready,
         runtimeLoginEnabled:role.rows[0]?.rolcanlogin??null};

@@ -1,8 +1,10 @@
 # Accelerated implementation progress
 
-The isolated PostgreSQL application uses the migration chain through `0033_pet_intake_warning.sql`. MongoDB remains the operational system of record. The [individual tracker](PRIYOPET_IMPLEMENTATION_TRACKER.md) retains all 86 requirement and acceptance IDs, 12 baseline IDs and 24 owner decisions.
+The isolated PostgreSQL application uses the migration chain through `0039_invoice_clinic_profile.sql`. MongoDB remains the operational system of record. The [individual tracker](PRIYOPET_IMPLEMENTATION_TRACKER.md) retains all 86 requirement and acceptance IDs, 12 baseline IDs and 24 owner decisions.
 
 ## Round 8 release preparation
+
+**Round 9.3.2 readiness.** The application now has reviewed private Backblaze integration, setting revisions for clinic branding and medical limits, a customer-scoped shop export, commission rate detail, an encrypted backup scheduling command and archive-bound migration exception evidence. Follow the [Round 9.3.2 report](round-09-03-02-readiness.md) for deployment checks and the exact remaining work. Resume with isolated B2 staging activation and end-to-end verification once the bucket credentials arrive. Continue independently with remaining legacy API DTOs, translated storefront and admin copy, workflow parity and provider-neutral alert evidence. Atlas access, exception approval and named administrator onboarding are separate gates.
 
 **Round 9.3.1 readiness.** The owner confirmed zero repository webhooks. BePro staging and the protected read-only candidate ran commit `48cc328`. The hosted browser passed all six synthetic roles, and the candidate write gate returned `503 RELEASE_READ_ONLY`. Added restricted mutation audit, immutable issued prescription PDFs and session-scoped dashboard refresh. Guarded production migration passed synthetic writer-fence, dry-run, archive-binding and replay checks. The original archive evidence identifies four distinct missing customers, one historical stock hold and fourteen unconfirmed image references. Resume with the exception dispositions, production onboarding, independent recovery and the 17 remaining partial requirement records. The live site continues using Atlas. [Round 9.3.1 readiness](round-09-03-01-readiness.md) · [Round 9.3 checkpoint](round-09-03-launch/README.md)
 

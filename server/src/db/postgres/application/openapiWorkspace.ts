@@ -28,7 +28,7 @@ const deliveryResult=object({id:uuid,status:short});
 const timestamp={...time,nullable:true};
 const medicine={name:short,barcode:short,generic:short,strength:short,category:short,type:short,price:positiveMoney,lowUnits:revision};
 const method=(subject:string,method:Verb,operationId:string,roles:string,options:{body?:Schema;result:Schema;status?:number;
-  parameters?:Schema[];downloads?:boolean;customer?:boolean;binary?:string[];multipart?:boolean;idType?:Schema}):[string,Verb,Schema]=>{
+  parameters?:Schema[];downloads?:boolean;customer?:boolean;binary?:string[];jsonWithBinary?:boolean;multipart?:boolean;idType?:Schema}):[string,Verb,Schema]=>{
   const {body,result,status=200,parameters=[],downloads,binary,multipart}=options;
   return [subject,method,{
     operationId,tags:[options.customer?'Customer self-service':'Isolated staff workspace'],description:roles,
@@ -39,7 +39,7 @@ const method=(subject:string,method:Verb,operationId:string,roles:string,options
     ...(body&&{requestBody:{required:true,content:{[multipart?'multipart/form-data':'application/json']:{schema:body}}}}),
     responses:{
       [status]:{description:'Successful operation',content:{
-        ...(!binary&&{'application/json':{schema:object({success:trueFlag,data:result})}}),
+        ...((!binary||options.jsonWithBinary)&&{'application/json':{schema:object({success:trueFlag,data:result})}}),
         ...Object.fromEntries((binary??[]).map(type=>[type,{schema:{type:'string',format:'binary'}}])),
         ...(downloads&&Object.fromEntries(['application/pdf','text/csv'].map(type=>[type,{schema:{type:'string',format:'binary'}}]))),
       }},
@@ -101,6 +101,12 @@ const templateInput={name:short,directions:{type:'string',maxLength:8000},items:
 const template=object({...templateInput,id:uuid,revision});
 const staffSettings=object({clinicLabel:short,defaultLocale:locale,refreshSeconds:revision,clientPhonePolicy:choice('warning','block-new'),
   inventoryVelocityDays:{...revision,nullable:true},inventoryFastUnits:{...revision,nullable:true},inventorySlowUnits:{...revision,nullable:true}});
+const clinicProfile=object({displayName:short,phone:{type:'string',maxLength:40},email:{type:'string',maxLength:254},
+  address:{type:'string',maxLength:250},documentFooter:{type:'string',maxLength:250}});
+const medicalDocumentClass=object({maxBytes:{type:'integer',minimum:1,maximum:16*1024*1024},
+  types:{type:'array',minItems:1,maxItems:3,uniqueItems:true,items:choice('application/pdf','image/jpeg','image/png')}});
+const medicalDocumentPolicies=object({laboratory:medicalDocumentClass,xray:medicalDocumentClass,medical_pdf:medicalDocumentClass,consent:medicalDocumentClass},[]);
+const medicalDocumentSettings=object({revision,policies:medicalDocumentPolicies,canManage:bool});
 const area=choice('registry','clinical','inventory','billing','communications','reports');
 const requestKind=choice('export','erasure');
 const disposition=choice('quarantine','supplier_return','discard');
@@ -460,6 +466,8 @@ const records=[
   method('/settings/ops-health','get','workspace.workerHealth','Administrator or superadmin',{
     result:object({worker:array(object({id:short,last_attempt_at:time,last_success_at:timestamp,consecutive_failures:revision,processed:revision})),
       queues:array(object({id:short,due:revision,stale:revision,review:revision})),scheduled:bool,
+      alerts:array(choice('worker_disabled','worker_failed','expired_queue_claim','queue_review_required','verified_backup_overdue',
+        'independent_backup_overdue','monthly_restore_due')),
       backup:object({last_archive:timestamp,last_verified:timestamp,last_separate_copy:timestamp,last_restore:timestamp,monthly_restore_due:bool})}),
   }),
   method('/audit','get','workspace.auditDirectory','Administrator or superadmin',{
@@ -472,6 +480,14 @@ const records=[
   }),
   method('/preferences','get','workspace.preferences',all,{result:object({locale,clinicLabel:short,refreshSeconds:revision,deniedAreas:array(short)})}),
   method('/preferences','patch','workspace.setPreferences',all,{body:object({locale}),result:object({locale})}),
+  method('/settings/clinic-profile','get','workspace.clinicProfile','Administrator or superadmin',{result:object({profile:clinicProfile,revision})}),
+  method('/settings/clinic-profile','patch','workspace.setClinicProfile','Administrator or superadmin',{
+    body:object({profile:clinicProfile,revision}),result:object({profile:clinicProfile,revision}),
+  }),
+  method('/settings/medical-documents','get','workspace.medicalDocuments','Administrator or superadmin',{result:medicalDocumentSettings}),
+  method('/settings/medical-documents','patch','workspace.setMedicalDocuments','Administrator or superadmin with approved document policy',{
+    body:object({revision,policies:medicalDocumentPolicies}),result:medicalDocumentSettings,
+  }),
   method('/appointments','get','workspace.appointments','doctor, receptionist, manager',{
     parameters:[query('date',date,true),query('doctor',staffId),query('status',appointmentStates)],
     result:array(object({id:uuid,schedule_id:uuid,pet_id:uuid,starts_at:time,ends_at:time,status:appointmentStates,
@@ -530,7 +546,9 @@ const records=[
     result:object({token:{type:'string',pattern:'^[a-f0-9]{64}$'},expiresIn:{type:'integer',enum:[120]}}),
   }),
   method('/files/{id}/download','post','workspace.downloadPrivateFile','authorized staff. Consume the single-use file grant.',{
-    body:object({token:{type:'string',pattern:'^[a-f0-9]{64}$'}}),result:{},binary:['application/pdf','image/jpeg','image/png'],
+    body:object({token:{type:'string',pattern:'^[a-f0-9]{64}$'},transport:choice('signed')},['token']),
+    result:object({url:{type:'string',format:'uri'},fileName:text,expiresIn:{type:'integer',enum:[45]}}),
+    binary:['application/pdf','image/jpeg','image/png'],jsonWithBinary:true,
   }),
   method('/files/{id}','delete','workspace.withdrawFile','authorized original uploader',{result:identityResponse}),
   method('/schedules','get','workspace.schedules',all,{
@@ -597,7 +615,10 @@ const records=[
     body:documentDelivery,result:deliveryResult,status:202,
   }),
   method('/reports/commissions','get','workspace.commissionReport',management,{
-    downloads:true,result:array(object({doctor:text,visits:minor,basis:minor,commission:minor})),
+    parameters:[query('from',date,true),query('to',date,true),query('format',format),query('locale',locale),query('doctorId',staffId),
+      query('serviceCode',short),query('breakdown',choice('doctor','rate'))],
+    downloads:true,result:array(object({id:text,doctor:text,visits:minor,basis:minor,commission:minor,service:text,rate_bps:revision,rate_date:date},
+      ['id','doctor','visits','basis','commission'])),
   }),
   method('/medicines','post','workspace.createMedicine',management,{
     body:object({...medicine,sku:short,unit:short},['name','sku','unit','price']),result:object({id:uuid}),status:201,

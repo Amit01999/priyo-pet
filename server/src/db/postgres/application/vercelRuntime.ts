@@ -9,6 +9,7 @@ import { localProductFiles } from './localProductFiles.js';
 import { readVercelReleaseConfig } from './neonConfig.js';
 import { serverlessMaintenance } from './serverlessMaintenance.js';
 import { configuredPrivateUploads } from './privateUploadStore.js';
+import { configuredPrivateObjects } from './privateObjects.js';
 import { configuredVercelProviders } from './vercelProviders.js';
 import { recordAutomation } from './automation.js';
 import { runWorkspaceDispatchBatch } from './business.js';
@@ -26,7 +27,9 @@ export async function initializeVercelApplication(env = process.env) {
   const config = readVercelReleaseConfig(env);
   const readOnly = config.mode === 'candidate';
   if (!readOnly) approvedAppointmentMessaging();
-  const privateUploads = readOnly ? undefined : optionalIntegration('private uploads', () => configuredPrivateUploads(env, config.profile));
+  const privateObjects=readOnly?null:optionalIntegration('private objects',()=>configuredPrivateObjects(env,config.profile))??null;
+  const privateUploads = readOnly || (env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER==='b2' && !privateObjects) ? undefined :
+    optionalIntegration('private uploads', () => configuredPrivateUploads(env, config.profile));
   const providers = readOnly ? undefined : optionalIntegration('communication providers', () => configuredVercelProviders(env, config.mode === 'live'));
   const pool = new pg.Pool(config.database);
   pool.on('error', () => console.error('PriyoPet database connection unavailable'));
@@ -56,7 +59,7 @@ export async function initializeVercelApplication(env = process.env) {
           AND EXISTS(SELECT 1 FROM priyopet_workspace.schema_versions WHERE name=$5) AS ready
           FROM pg_roles r WHERE r.rolname=current_user`,
         values: [config.database.database, config.database.user, config.profile, readOnly,
-          readOnly ? '0036_customer_locale.sql' : '0038_prescription_artifacts.sql'],
+          readOnly ? '0036_customer_locale.sql' : '0039_invoice_clinic_profile.sql'],
         query_timeout: 5000,
       };
       const { rows } = await pool.query<{ ready: boolean }>(query);
@@ -78,6 +81,7 @@ export async function initializeVercelApplication(env = process.env) {
       }) },
       vercel: true, readOnly, ready, origin: config.origin, merchant: config.merchant,
       campaignRegistration: config.campaignRegistration, privateUploads,
+      privateObjects:env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER==='b2'||env.PRIYOPET_SQL_PRIVATE_OBJECT_READ_APPROVED==='1'?privateObjects:null,
       whatsappReceiver: providers?.whatsappReceiver, smsReceiverSecret: providers?.smsReceiverSecret,
       scheduled: config.cronSecret ? serverlessMaintenance(repository, config.cronSecret) : undefined,
       delivery: config.cronSecret && dispatch ? serverlessMaintenance(repository, config.cronSecret, async repo => [

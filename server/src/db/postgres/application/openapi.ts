@@ -48,6 +48,26 @@ for(const endpoint of inventory.endpoints){
 }
 addWorkspaceOperations(paths);
 const customerLocaleSchema={type:'string',enum:['bn-BD','en-BD']};
+const identifier={type:'string',pattern:'^[a-f0-9]{24}$'};
+const dateTime={type:'string',format:'date-time'};
+const minorValue={type:'string',pattern:'^\\d+$'};
+paths['/api/customer/account-export']={get:{operationId:'customer.shopAccountExport',tags:['customer'],security:[{BearerSession:[]}],
+  description:'Exports the authenticated customer’s shop profile and at most 100 order summaries. Use next as after for the following page.',
+  'x-priyopet-request-source':'runtime-validator','x-priyopet-response-source':'explicit-fields',
+  parameters:[{name:'after',in:'query',required:false,schema:identifier}],responses:{
+    200:{description:'One page of customer-owned shop account data',content:{'application/json':{schema:{type:'object',required:['success','data'],properties:{
+      success:{type:'boolean',enum:[true]},data:{type:'object',required:['scope','currency','amountUnit','profile','orders','next'],properties:{
+        scope:{type:'string',enum:['shop-account-and-order-summary']},currency:{type:'string',enum:['BDT']},amountUnit:{type:'string',enum:['poisha']},
+        profile:{type:'object',properties:{name:{type:'string'},email:{type:'string',format:'email'},phone:{type:'string',nullable:true},
+          address:{type:'string',nullable:true},district:{type:'string',nullable:true},preferred_locale:{...customerLocaleSchema,nullable:true},created_at:dateTime}},
+        orders:{type:'array',maxItems:100,items:{type:'object',properties:{reference:identifier,order_number:{type:'string'},status:{type:'string'},
+          subtotal_minor:minorValue,delivery_minor:minorValue,total_minor:minorValue,created_at:{...dateTime,nullable:true},payment_status:{type:'string',nullable:true}}}},
+        next:{...identifier,nullable:true},
+      }},
+    }}}}},
+    ...Object.fromEntries([400,401,403,503].map(code=>[code,{description:'Error response',content:{'application/json':{schema:schemaRef('Error')}}}])),
+  },
+}};
 paths['/api/customer/preferences/locale']=Object.fromEntries(['get','patch'].map(method=>[method,{
   operationId:method==='get'?'customer.readLocale':'customer.updateLocale',
   tags:['customer'],security:[{BearerSession:[]}],

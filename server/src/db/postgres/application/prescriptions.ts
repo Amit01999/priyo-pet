@@ -12,6 +12,7 @@ import { visitForDoctor } from './clinic.js';
 import { auditWorkspace, clinicians, first, label, notes, uuid, type ActionContext, type WorkspaceHandler } from './workspaceSupport.js';
 import { issueVerification, verificationForDocument } from './verifications.js';
 import { documentDeliveryInput, enqueuePrivateDocument } from './documentDelivery.js';
+import { readClinicProfile } from './governance.js';
 
 const font = fileURLToPath(new URL('../../../..' + '/assets/fonts/NotoSansBengali-Regular.ttf', import.meta.url));
 const boldFont=fileURLToPath(new URL('../../../../assets/fonts/NotoSansBengali-Bold.ttf',import.meta.url));
@@ -20,21 +21,25 @@ const entry = z.object({ medicine:label, strength:label, dose:label, frequency:l
   medicineId:uuid.optional(),doseReviewId:uuid.optional() }).strict();
 const templateBody=z.object({name:label,directions:notes.default(''),items:z.array(entry.omit({doseReviewId:true})).min(1).max(30)}).strict();
 
-export async function workspacePdf(title: string, lines: string[], format: 'a4' | 'thermal' = 'a4', verification?:string) {
+export async function workspacePdf(title: string, lines: string[], format: 'a4' | 'thermal' = 'a4', verification?:string,
+  clinic?:Awaited<ReturnType<typeof readClinicProfile>>['profile']) {
   const qr = verification ? await QRCode.toBuffer(verification,{width:112,margin:2}) : undefined;
   const paper: [number,number] = [226.8, Math.max(290, 100 + lines.length * 29)];
   return new Promise<Buffer>((resolve,reject) => {
     const pdf = new PDFDocument({size:format==='thermal'?paper:'A4',margin:format==='thermal'?14:42,
-      info:{Title:title,Author:'PriyoPet'}});
+      info:{Title:title,Author:clinic?.displayName??'PriyoPet'}});
     const chunks: Buffer[] = [];
     pdf.on('data', (chunk: Buffer) => chunks.push(chunk));
     pdf.on('error', reject);
     pdf.on('end', () => resolve(Buffer.concat(chunks)));
     if (existsSync(logo)) pdf.image(logo, { width:format === 'thermal' ? 52 : 90 });
-    pdf.font(boldFont).fillColor('#134c46').fontSize(format==='thermal'?14:22).text('PriyoPet');
+    pdf.font(boldFont).fillColor('#134c46').fontSize(format==='thermal'?14:22).text(clinic?.displayName??'PriyoPet');
+    const contact=clinic?[clinic.address,clinic.phone,clinic.email].filter(Boolean):[];
+    if(contact.length)pdf.font(font).fontSize(format==='thermal'?8:10).text(contact.join(' · '));
     pdf.moveDown(0.5).fontSize(format==='thermal'?11:15).text(title);
     pdf.moveDown().font(font).fillColor('#26392b').fontSize(format==='thermal'?9:11);
     for (const line of lines) pdf.text(line,{lineGap:2,paragraphGap:format==='thermal'?3:6});
+    if(clinic?.documentFooter)pdf.moveDown().text(clinic.documentFooter);
     if (qr) pdf.image(qr,{width:100});
     pdf.end();
   });
@@ -139,7 +144,7 @@ export function mountPrescriptions(app: Express, api: string, handle: WorkspaceH
       WHERE id=${id} RETURNING id,issued_at`);
     await issueVerification(ctx.tx,'prescription',id);
     const snapshot=await readPrescription(ctx,id);
-    const payload=await renderPrescription(ctx,id,snapshot);
+    const payload=await renderPrescription(ctx,id,snapshot,(await readClinicProfile(ctx.tx)).profile);
     const sha256=createHash('sha256').update(payload).digest('hex');
     await ctx.tx.db.execute(sql`INSERT INTO priyopet_workspace.prescription_artifacts(prescription_id,payload,sha256)
       VALUES(${id},${payload},${sha256})`);
@@ -164,7 +169,7 @@ export function mountPrescriptions(app: Express, api: string, handle: WorkspaceH
     await visitForDoctor(ctx,item.visit_id);
     return item;
   }
-  async function renderPrescription(ctx:ActionContext,id:string,item:Awaited<ReturnType<typeof readPrescription>>) {
+  async function renderPrescription(ctx:ActionContext,id:string,item:Awaited<ReturnType<typeof readPrescription>>,clinic?:Awaited<ReturnType<typeof readClinicProfile>>['profile']) {
     const result = await ctx.tx.db.execute<z.infer<typeof entry>>(sql`SELECT medicine,strength,dose,frequency,duration,instructions
       FROM priyopet_workspace.prescription_items WHERE prescription_id=${id} ORDER BY position`);
     const issued=formatDhakaTimestamp(item.issued_at,'en-BD');
@@ -176,7 +181,7 @@ export function mountPrescriptions(app: Express, api: string, handle: WorkspaceH
         'মাত্রা / Dose: '+line.dose+' · ব্যবহারের হার / Frequency: '+line.frequency+' · সময়কাল / Duration: '+line.duration,
         ...(line.instructions?['নির্দেশনা / Instructions: '+line.instructions]:[]),
       ]), ...(item.directions?['সাধারণ নির্দেশনা / Directions: '+item.directions]:[])];
-    return workspacePdf('প্রেসক্রিপশন / Prescription',lines,'a4',await verificationForDocument(ctx.tx,'prescription',id));
+    return workspacePdf('প্রেসক্রিপশন / Prescription',lines,'a4',await verificationForDocument(ctx.tx,'prescription',id),clinic);
   }
   async function issuedPrescription(ctx:ActionContext,id:string,item:Awaited<ReturnType<typeof readPrescription>>) {
     const {rows:[artifact]}=await ctx.tx.db.execute<{payload:Buffer;sha256:string}>(sql`SELECT payload,sha256

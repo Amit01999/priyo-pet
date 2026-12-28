@@ -9,6 +9,7 @@ import { migrateSales } from '../src/db/postgres/sales/migrate.js';
 import { migrateCampaign } from '../src/db/postgres/campaign/migrate.js';
 import { migrateWorkspace } from '../src/db/postgres/workspaceMigrations.js';
 import { convertAtlas, readAtlasData } from './atlas-conversion.js';
+import { writeAtlasDispositionEvidence } from './atlas-dispositions.js';
 
 const dataset = 'priyopet_atlas_rehearsal';
 async function main() {
@@ -47,6 +48,7 @@ async function main() {
     await migrateCampaign(target.pool);
     await migrateWorkspace(target.pool);
     const outcome=await convertAtlas(target.pool,data,present);
+    await writeAtlasDispositionEvidence(restored,manifest.sha256,outcome.review);
     await writeFile(join(restored,'migration-reconciliation.json'),JSON.stringify({ ...outcome.report,review:outcome.review },null,2),{flag:'wx',mode:0o600});
     console.info(JSON.stringify(outcome.report));
     if(outcome.blocked) process.exitCode=2;

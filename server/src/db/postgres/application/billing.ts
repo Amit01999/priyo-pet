@@ -10,6 +10,7 @@ import { workspacePdf } from './prescriptions.js';
 import { advanceStockProducts, lockStockProducts, writeStockEffect } from '../sales/stock.js';
 import { issueVerification, verificationForDocument } from './verifications.js';
 import { documentDeliveryInput, enqueuePrivateDocument } from './documentDelivery.js';
+import { clinicProfileInput, readClinicProfile } from './governance.js';
 
 const financeEnabled = () => process.env.PRIYOPET_SQL_FINANCE_POSTING_APPROVED === '1';
 const dispensingEnabled=()=>process.env.PRIYOPET_SQL_PRESCRIPTION_DISPENSE_APPROVED==='1';
@@ -284,7 +285,9 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
     const number = await first<{ number:string }>(ctx.tx,sql`INSERT INTO priyopet_workspace.invoice_counters AS c(business_day,last_number)
       VALUES ((now() AT TIME ZONE 'Asia/Dhaka')::date,1) ON CONFLICT (business_day) DO UPDATE SET last_number=c.last_number+1
       RETURNING 'CL-' || to_char(business_day,'YYYYMMDD') || '-' || last_number AS number`);
-    await ctx.tx.db.execute(sql`UPDATE priyopet_workspace.invoices SET status='issued',number=${number.number},issued_at=now() WHERE id=${id}`);
+    const clinic=await readClinicProfile(ctx.tx);
+    await ctx.tx.db.execute(sql`UPDATE priyopet_workspace.invoices SET status='issued',number=${number.number},issued_at=now(),
+      clinic_profile=${JSON.stringify(clinic.profile)}::jsonb WHERE id=${id}`);
     await issueVerification(ctx.tx,'invoice',id);
     if(process.env.PRIYOPET_SQL_COMMISSION_BASIS==='issued_service_net') {
       await ctx.tx.db.execute(sql`INSERT INTO priyopet_workspace.commission_entries(line_id,rate_id,basis_points,basis_minor,amount_minor)
@@ -301,8 +304,8 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
     return { id,number:number.number };
   }));
   async function readInvoice(ctx:ActionContext,id:string) {
-    return first<{number:string;buyer_name:string;total_minor:string;subtotal_minor:string;discount_minor:string;client_id:string;issued_at:string|Date}>(ctx.tx,sql`
-      SELECT number,buyer_name,total_minor::text,subtotal_minor::text,discount_minor::text,client_id,issued_at FROM priyopet_workspace.invoices
+    return first<{number:string;buyer_name:string;total_minor:string;subtotal_minor:string;discount_minor:string;client_id:string;issued_at:string|Date;clinic_profile:unknown}>(ctx.tx,sql`
+      SELECT number,buyer_name,total_minor::text,subtotal_minor::text,discount_minor::text,client_id,issued_at,clinic_profile FROM priyopet_workspace.invoices
       WHERE id=${id} AND status='issued' ${ctx.role==='receptionist'?sql`AND created_by=${ctx.actor}`:sql``}`);
   }
   async function renderInvoice(ctx:ActionContext,id:string,row:Awaited<ReturnType<typeof readInvoice>>,format:'a4'|'thermal') {
@@ -326,7 +329,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
       'মোট / Total: '+asBDT(row.total_minor),
       'নথিভুক্ত জমা / Recorded receipts: '+asBDT(paid.amount),
       'বকেয়া / Outstanding: '+asBDT((balance>0n?balance:0n).toString()),
-    ],format,await verificationForDocument(ctx.tx,'invoice',id));
+    ],format,await verificationForDocument(ctx.tx,'invoice',id),row.clinic_profile?clinicProfileInput.parse(row.clinic_profile):undefined);
   }
   app.get(api + '/invoices/:id/pdf', handle(cashierRoles, async (ctx) => {
     const id = uuid.parse(ctx.req.params.id);

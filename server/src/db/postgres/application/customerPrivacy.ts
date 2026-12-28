@@ -18,6 +18,23 @@ async function activeAccount(tx:Scope, actor:CustomerPrincipal) {
 
 export function customerPrivacy(repository:CommerceRepository) {
   return {
+    exportShopAccount(actor:CustomerPrincipal,query:unknown){
+      const {after}=z.object({after:z.string().regex(/^[a-f0-9]{24}$/).optional()}).strict().parse(query);
+      return repository.transact(async tx=>{
+        await activeAccount(tx,actor);
+        const profile=await first(tx,sql`SELECT name,email,phone,address,district,preferred_locale,created_at
+          FROM priyopet_identity.accounts WHERE id=${actor.accountId}`);
+        const {rows}=await tx.db.execute<{reference:string}>(sql`SELECT o.public_id AS reference,o.order_number,o.status,
+          o.subtotal_minor::text,o.delivery_minor::text,o.total_minor::text,o.created_at,
+          c.status AS payment_status FROM priyopet_sales.orders o
+          LEFT JOIN priyopet_sales.shop_payment_claims c ON c.order_id=o.id
+          WHERE o.owner_id=${actor.accountId} ${after?sql`AND o.public_id>${after}`:sql``}
+          ORDER BY o.public_id LIMIT 101`);
+        const orders=rows.slice(0,100);
+        await auditWorkspace({tx,actor:actor.accountId},'data_request.shop_account_exported','customer');
+        return {scope:'shop-account-and-order-summary',currency:'BDT',amountUnit:'poisha',profile,orders,next:rows.length>100?orders.at(-1)!.reference:null};
+      });
+    },
     list(actor:CustomerPrincipal) {
       return repository.transact(async tx=>{
         await activeAccount(tx,actor);

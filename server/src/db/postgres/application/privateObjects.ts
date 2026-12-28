@@ -3,11 +3,15 @@ import {sql} from 'drizzle-orm';
 import {z} from 'zod';
 import type {CommerceRepository} from '../commerce/repository.js';
 import {uuid} from './workspaceSupport.js';
+import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { privateUploadConfiguration, readCheckedPrivateObject } from './privateUploadStore.js';
 
 const digest=(payload:Buffer)=>createHash('sha256').update(payload).digest('hex');
 const config=z.object({origin:z.string().url(),store:z.string().regex(/^[a-z][a-z0-9-]{0,47}$/),token:z.string().min(24)});
 type Asset={id:string;payload:Buffer;media_type:string;bytes:number};
-export type PrivateObjectStore=ReturnType<typeof createPrivateObjects>;
+export type PrivateObjectStore={name:string;put(asset:Asset):Promise<void>;read(id:string,bytes:number,checksum:string):Promise<Buffer>;
+  signedDownload?(id:string,mediaType:string,fileName:string):Promise<string>};
 
 export function createPrivateObjects(settings:z.infer<typeof config>) {
   const base=new URL(settings.origin);
@@ -45,10 +49,29 @@ export function createPrivateObjects(settings:z.infer<typeof config>) {
   };
 }
 
-export function configuredPrivateObjects() {
-  if(process.env.PRIYOPET_SQL_PRIVATE_OBJECTS_APPROVED!=='1')return null;
-  return createPrivateObjects(config.parse({origin:process.env.PRIYOPET_SQL_PRIVATE_OBJECT_ORIGIN,
-    store:process.env.PRIYOPET_SQL_PRIVATE_OBJECT_STORE,token:process.env.PRIYOPET_SQL_PRIVATE_OBJECT_TOKEN}));
+export function configuredPrivateObjects(env=process.env, profile?:'staging'|'production'):PrivateObjectStore|null {
+  if(env.PRIYOPET_SQL_PRIVATE_OBJECTS_APPROVED!=='1')return null;
+  if(env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER==='b2') {
+    const namespace=z.enum(['staging','production']).parse(profile??env.PRIYOPET_RELEASE_PROFILE);
+    const {bucket,client}=privateUploadConfiguration(env,namespace);
+    const target=(id:string)=>({Bucket:bucket,Key:'attachments/'+uuid.parse(id)});
+    const deadline=()=>({abortSignal:AbortSignal.timeout(8000)});
+    return {name:'b2-'+namespace,
+      async put(asset) {
+        await client.send(new PutObjectCommand({...target(asset.id),Body:asset.payload,ContentType:asset.media_type,
+          ContentLength:asset.bytes,CacheControl:'private, no-store', Metadata:{sha256:digest(asset.payload)}}),deadline());
+      },
+      async read(id,bytes,checksum) {
+        return readCheckedPrivateObject(await client.send(new GetObjectCommand(target(id)),deadline()),{bytes,checksum});
+      },
+      signedDownload(id,mediaType,fileName) {
+        return getSignedUrl(client,new GetObjectCommand({...target(id),ResponseContentType:mediaType,
+          ResponseContentDisposition:`attachment; filename="${fileName}"`,ResponseCacheControl:'private, no-store'}),{expiresIn:45});
+      },
+    };
+  }
+  return createPrivateObjects(config.parse({origin:env.PRIYOPET_SQL_PRIVATE_OBJECT_ORIGIN,
+    store:env.PRIYOPET_SQL_PRIVATE_OBJECT_STORE,token:env.PRIYOPET_SQL_PRIVATE_OBJECT_TOKEN}));
 }
 
 export async function synchronizePrivateObjects(repository:CommerceRepository,store:PrivateObjectStore,limit=12) {

@@ -280,12 +280,13 @@ function Reports() {
   const [to,setTo]=useState(dhakaToday);
   const [doctorId,setDoctorId]=useState('');
   const [serviceCode,setServiceCode]=useState('');
+  const [breakdown,setBreakdown]=useState('doctor');
   const [productSearch,setProductSearch]=useState('');
   const [channel,setChannel]=useState('');
   const productTerm=useDeferredValue(productSearch);
-  const valid=Boolean(from&&to&&from<=to);
+  const valid=Boolean(from&&to&&from<=to&&Date.parse(to)-Date.parse(from)<=366*86_400_000);
   const productsQuery='?'+new URLSearchParams({from,to,locale,...(productTerm?{search:productTerm}:{}),...(channel?{channel}:{})});
-  const commissionQuery='?'+new URLSearchParams({from,to,locale,...(doctorId?{doctorId}:{}),...(serviceCode?{serviceCode}:{})});
+  const commissionQuery='?'+new URLSearchParams({from,to,locale,breakdown,...(doctorId?{doctorId}:{}),...(serviceCode?{serviceCode}:{})});
   const data=useWorkspace<Row[]>(valid&&section.current==='products'?'/reports/products'+productsQuery:null,true);
   const commission=useWorkspace<Row[]>(valid&&section.current==='commissions'?'/reports/commissions'+commissionQuery:null,true);
   const doctors=useWorkspace<Row[]>(section.current==='commissions'?'/doctors':null);
@@ -355,11 +356,16 @@ function Reports() {
           {(services.data??[]).map(row=><option key={row.id} value={String(row.code)}>{row.label}</option>)}
         </select>
       </label>
+      <label className="grid gap-1">{t('Breakdown','বিস্তারিত দেখুন')}<select className="rounded border px-3" value={breakdown} onChange={e=>setBreakdown(e.target.value)}>
+        <option value="doctor">{t('By doctor','চিকিৎসক অনুসারে')}</option>
+        <option value="rate">{t('By doctor, service and applied rate','চিকিৎসক, সেবা ও প্রয়োগ করা হার অনুসারে')}</option>
+      </select></label>
     </div>
     <Rows rows={commission.data??[]} loading={commission.isLoading} error={commission.isError} columns={[
       {field:'doctor',label:t('Doctor','চিকিৎসক')},{field:'visits',label:t('Visits','পরামর্শ')},
       {field:'basis',type:'money',label:t('Basis','হিসাবের ভিত্তি')},{field:'commission',type:'money',label:t('Commission','কমিশন')},
-    ]}/>
+    ]} secondary={breakdown==='rate'?[{field:'service',label:t('Service','সেবা')},{field:'rate_bps',label:t('Recorded rate (basis points)','নথিভুক্ত হার (বেসিস পয়েন্ট)')},
+      {field:'rate_date',type:'date',label:t('Rate effective date','হার কার্যকর হওয়ার তারিখ')}]:undefined}/>
     <div className="my-3 flex gap-2"><Button variant="outline" disabled={!from||!to||from>to}
       onClick={()=>download('/reports/commissions'+commissionQuery+'&format=csv','commissions.csv')}>CSV</Button>
       <Button variant="outline" disabled={!from||!to||from>to}

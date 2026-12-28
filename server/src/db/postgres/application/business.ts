@@ -21,7 +21,8 @@ const locale = z.enum(['bn-BD','en-BD']);
 export const commissionRange=z.object({from:calendarDate,to:calendarDate,format:z.enum(['json','csv','pdf']).default('json'),
   locale:z.enum(['en-BD','bn-BD']).default('en-BD'),
   doctorId:z.string().regex(/^[\da-f]{24}$/).optional(),serviceCode:z.string().trim().min(1).max(32).optional(),
-}).strict().refine(r=>r.from<=r.to,'Enter a valid date range');
+  breakdown:z.enum(['doctor','rate']).default('doctor'),
+}).strict().refine(r=>r.from<=r.to&&Date.parse(r.to)-Date.parse(r.from)<=366*86_400_000,'Choose a date range of at most 366 days');
 const managers = operational;
 const contactRoles = [...reception,...operational];
 type DispatchPolicy={fallbackOrder?:readonly ('email'|'sms')[];channels?:readonly z.infer<typeof channel>[];callbackDelaySeconds?:number};
@@ -310,8 +311,12 @@ export function mountBusiness(app: Express, api: string, handle: WorkspaceHandle
   },201));
   app.get(api+'/reports/commissions',handle(managers,async (ctx)=>{
     const p = commissionRange.parse(ctx.req.query);
-    const summary=await ctx.tx.db.execute<{doctor:string;visits:string;basis:string;commission:string}>(sql`
-      SELECT a.name AS doctor,count(DISTINCT i.visit_id)::text AS visits,sum(e.basis_minor)::text AS basis,sum(e.amount_minor)::text AS commission
+    const byRate=p.breakdown==='rate';
+    const summary=await ctx.tx.db.execute<{id:string;doctor:string;visits:string;basis:string;commission:string;
+      service?:string;rate_bps?:number;rate_date?:string}>(sql`
+      SELECT a.public_id${byRate?sql`||':'||r.id::text`:sql``} AS id,a.name AS doctor,
+      count(DISTINCT i.visit_id)::text AS visits,sum(e.basis_minor)::text AS basis,sum(e.amount_minor)::text AS commission
+      ${byRate?sql`,r.service_code AS service,e.basis_points AS rate_bps,r.effective_on::text AS rate_date`:sql``}
       FROM priyopet_workspace.commission_entries e JOIN priyopet_workspace.commission_rates r ON r.id=e.rate_id
       JOIN priyopet_identity.accounts a ON a.id=r.doctor_id JOIN priyopet_workspace.invoice_lines l ON l.id=e.line_id
       JOIN priyopet_workspace.invoices i ON i.id=l.invoice_id
@@ -319,20 +324,25 @@ export function mountBusiness(app: Express, api: string, handle: WorkspaceHandle
         AND e.posted_at < ((${p.to}::date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')
       ${p.doctorId?sql`AND a.public_id=${p.doctorId}`:sql``}
       ${p.serviceCode?sql`AND r.service_code=${p.serviceCode.toUpperCase()}`:sql``}
-      GROUP BY a.id,a.name ORDER BY a.name,a.id`);
+      GROUP BY a.id,a.name${byRate?sql`,r.id,r.service_code,r.effective_on,e.basis_points`:sql``}
+      ORDER BY a.name,a.id${byRate?sql`,r.service_code,r.effective_on,e.basis_points`:sql``}`);
     await auditWorkspace(ctx,'report.viewed','commissions');
     if(p.format==='json')return summary.rows;
+    const bn=p.locale==='bn-BD';
+    const columns=[{key:'doctor',header:bn?'চিকিৎসক':'Doctor'},
+      ...(byRate?[{key:'service',header:bn?'সেবা':'Service'},{key:'rate_bps',header:bn?'হার (বেসিস পয়েন্ট)':'Rate (basis points)'},
+        {key:'rate_date',header:bn?'কার্যকর তারিখ':'Rate effective date'}]:[]),
+      {key:'visits',header:bn?'পরামর্শ':'Visits'},{key:'basis',header:bn?'স্বীকৃত হিসাবের ভিত্তি (পয়সা)':'Recognized basis (poisha)'},
+      {key:'commission',header:bn?'কমিশন (পয়সা)':'Commission (poisha)'}];
     if(p.format==='pdf'){
       ctx.res.set({'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="commissions.pdf"'});
-      return workspacePdf('কমিশন / Commissions',[p.from+' – '+p.to+' · BDT poisha',
+      return workspacePdf(bn?'চিকিৎসকের কমিশন':'Doctor commissions',[p.from+' – '+p.to,
         ...(p.serviceCode?[p.serviceCode.toUpperCase()]:[]),
-        ...summary.rows.map(x=>[x.doctor,x.visits,x.basis,x.commission].join(' · '))]);
+        columns.map(item=>item.header).join(' · '),
+        ...summary.rows.map(row=>columns.map(item=>row[item.key as keyof typeof row]).join(' · '))]);
     }
     ctx.res.set({'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="commissions.csv"'});
-    const bn=p.locale==='bn-BD';
-    return Buffer.from('\uFEFF'+toCsv(summary.rows,[{key:'doctor',header:bn?'চিকিৎসক':'Doctor'},{key:'visits',header:bn?'পরামর্শ':'Visits'},
-      {key:'basis',header:bn?'স্বীকৃত হিসাবের ভিত্তি (পয়সা)':'Recognized basis (poisha)'},
-      {key:'commission',header:bn?'কমিশন (পয়সা)':'Commission (poisha)'}]));
+    return Buffer.from('\uFEFF'+toCsv(summary.rows,columns));
   }));
   app.get(api+'/comms/templates',handle(managers,async ({tx})=>(await tx.db.execute(sql`
     SELECT code,version,channel,locale,approved_at,retired_at FROM priyopet_workspace.message_templates

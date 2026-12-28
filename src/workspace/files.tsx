@@ -4,7 +4,20 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { api, type ApiSuccess } from '@/lib/api/client';
-import { download, FormFields, Rows, useCommand, useLocale, useText, useWorkspace, type Row } from './ui';
+import { FormFields, Rows, useCommand, useLocale, useText, useWorkspace, type Row } from './ui';
+
+async function readPrivateAttachment(id:string,token:string,signal?:AbortSignal) {
+  const path='/workspace/files/'+encodeURIComponent(id)+'/download';
+  const response=await api.post<Blob>(path,{token,transport:'signed'},{responseType:'blob',signal});
+  if(response.data.type!=='application/json')return {blob:response.data,fileName:'private-file'};
+  const grant=(JSON.parse(await response.data.text()) as ApiSuccess<{url:string;fileName:string}>).data;
+  const target=new URL(grant.url);
+  if(!/^s3\.[a-z0-9-]+\.backblazeb2\.com$/.test(target.hostname)||target.protocol!=='https:'||target.port||target.username||target.password||
+    !/^\/priyopet-medical-(?:staging|production)\/attachments\/[0-9a-f-]{36}$/.test(target.pathname))throw new Error('Invalid attachment origin');
+  const file=await fetch(target,{signal,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'});
+  if(!file.ok)throw new Error('Private attachment is unavailable');
+  return {blob:await file.blob(),fileName:grant.fileName};
+}
 
 export function PrivateFiles({base,photo=false}:{base:string;photo?:boolean}) {
   const t=useText();
@@ -27,10 +40,10 @@ export function PrivateFiles({base,photo=false}:{base:string;photo?:boolean}) {
       try {
         const path='/workspace/files/'+encodeURIComponent(previewId);
         const grant=await api.post<ApiSuccess<{token:string}>>(path+'/grant',undefined,{signal:controller.signal});
-        const response=await api.post<Blob>(path+'/download',{token:grant.data.data.token},{responseType:'blob',signal:controller.signal});
+        const {blob}=await readPrivateAttachment(previewId,grant.data.data.token,controller.signal);
         if(controller.signal.aborted)return;
-        if(!['image/png','image/jpeg'].includes(response.data.type))throw new Error('Invalid preview type');
-        url=URL.createObjectURL(response.data);
+        if(!['image/png','image/jpeg'].includes(blob.type))throw new Error('Invalid preview type');
+        url=URL.createObjectURL(blob);
         setImage({url,error:false});
       } catch {
         if(!controller.signal.aborted)setImage({url:'',error:true});
@@ -48,8 +61,15 @@ export function PrivateFiles({base,photo=false}:{base:string;photo?:boolean}) {
         {['image/png','image/jpeg'].includes(String(row.media_type))&&<Button variant="outline" size="sm" disabled={command.busy}
           onClick={()=>{setImage({url:'',error:false});setPreviewId(String(row.id));}}>{t('Preview','ছবি দেখুন')}</Button>}
         <Button variant="outline" size="sm" disabled={command.busy} onClick={async ()=>{
-          const access=await command.run<{token:string}>('post','/files/'+row.id+'/grant');
-          if(access) await download('/files/'+row.id+'/download','private-file',{token:access.token});
+          try {
+            const path='/workspace/files/'+encodeURIComponent(String(row.id));
+            const access=await api.post<ApiSuccess<{token:string}>>(path+'/grant');
+            const {blob,fileName}=await readPrivateAttachment(String(row.id),access.data.data.token);
+            const url=URL.createObjectURL(blob);
+            const link=document.createElement('a');
+            link.href=url;link.download=fileName;link.click();
+            setTimeout(()=>URL.revokeObjectURL(url),1000);
+          } catch { toast.error(t('The attachment could not be downloaded.','সংযুক্তি ডাউনলোড করা যায়নি।')); }
         }}>{t('Download','ডাউনলোড')}</Button>
         <Button size="sm" variant="ghost" disabled={command.busy} onClick={async ()=>{
           if(window.confirm(t('Withdraw this attachment?','সংযুক্তিটি সরাবেন?'))) await command.run('delete','/files/'+row.id);

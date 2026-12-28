@@ -13,6 +13,8 @@ export default function Governance(){
   const t=useText();
   const sections=[
     {key:'business',label:t('Business settings','ব্যবসার সেটিংস')},
+    {key:'clinic-profile',label:t('Clinic details and documents','ক্লিনিকের তথ্য ও নথি')},
+    {key:'medical-documents',label:t('Medical file policy','চিকিৎসা ফাইলের নীতি')},
     {key:'permissions',label:t('Permissions','অনুমতি')},
     {key:'operations',label:t('Worker and backup health','ব্যাকআপ ও স্বয়ংক্রিয় কার্যক্রম')},
     {key:'privacy',label:t('Client and privacy reviews','অভিভাবক ও গোপনীয়তা পর্যালোচনা')},
@@ -20,12 +22,19 @@ export default function Governance(){
   const section=useWorkspaceSection(sections);
   const resource=useWorkspace<{settings:Settings;revision:number}>(section.current==='business'?'/settings/system':null);
   const permission=useWorkspace<Row[]>(section.current==='permissions'?'/settings/permissions':null);
-  const health=useWorkspace<{worker:Row[];queues:Row[];scheduled:boolean;backup:Row}>(section.current==='operations'?'/settings/ops-health':null,true);
+  const health=useWorkspace<{worker:Row[];queues:Row[];scheduled:boolean;backup:Row;alerts?:string[]}>(section.current==='operations'?'/settings/ops-health':null,true);
+  const alerts:Record<string,string>={worker_failed:t('A background task failed.','একটি স্বয়ংক্রিয় কাজ ব্যর্থ হয়েছে।'),
+    expired_queue_claim:t('Some queue claims expired. Review delivery evidence before retrying.','কিছু সারির দাবির মেয়াদ শেষ। আবার চেষ্টা করার আগে পাঠানোর প্রমাণ দেখুন।'),
+    queue_review_required:t('There are records awaiting operational review.','কিছু রেকর্ড কার্যক্রমের পর্যালোচনার অপেক্ষায় আছে।'),
+    verified_backup_overdue:t('No verified backup was recorded within the last day.','গত এক দিনের মধ্যে যাচাইকৃত ব্যাকআপ রেকর্ড হয়নি।'),
+    independent_backup_overdue:t('No independent backup was recorded within the last day.','গত এক দিনের মধ্যে আলাদা ব্যাকআপ রেকর্ড হয়নি।')};
   const action=useCommand();
   const settings=resource.data?.settings;
   const options=(items:Record<string,string>)=>Object.entries(items).map(([value,label])=>({value,label}));
   return <>
     <WorkspaceSections sections={sections} {...section}/>
+    {section.current==='clinic-profile'&&<ClinicProfile/>}
+    {section.current==='medical-documents'&&<MedicalDocumentSettings/>}
     {section.current==='business'&&<Panel title={t('Workspace settings','কর্মক্ষেত্রের সেটিংস')}>
       {resource.isLoading&&<p role="status">{t('Loading…','লোড হচ্ছে…')}</p>}
       {resource.isError&&<p role="alert">{t('Could not load settings','সেটিংস লোড করা যায়নি')}</p>}
@@ -61,6 +70,9 @@ export default function Governance(){
       ]} run={async v=>{await action.run('patch','/settings/permissions',{...v,restricted:true});}}/>}
     </Panel>}
     {section.current==='operations'&&<Panel title={t('Background operations','পটভূমির কার্যক্রম')}>
+      {health.data?.alerts?.some(code=>alerts[code])&&<ul className="mb-3 list-disc space-y-1 pl-5" aria-label={t('Operational alerts','কার্যক্রমের সতর্কতা')}>
+        {health.data.alerts.filter(code=>alerts[code]).map(code=><li key={code}>{alerts[code]}</li>)}
+      </ul>}
       {health.data&&!health.data.scheduled&&<p className="mb-2 text-sm text-muted-foreground">
         {t('Local background scheduling is disabled.','স্থানীয় পটভূমির সময়সূচি বন্ধ।')}</p>}
       <Rows rows={health.data?.worker??[]} loading={health.isLoading} error={health.isError} columns={[
@@ -86,6 +98,64 @@ export default function Governance(){
     </Panel>}
     {section.current==='privacy'&&<ClientReviews/>}
   </>;
+}
+
+function ClinicProfile(){
+  const t=useText();
+  const command=useCommand();
+  const details=useWorkspace<{revision:number;profile:Record<'displayName'|'phone'|'email'|'address'|'documentFooter',string>}>('/settings/clinic-profile');
+  return <Panel title={t('Clinic details and document branding','ক্লিনিকের তথ্য ও নথির পরিচিতি')}>
+    <p className="workspace-panel-note">{t('These details appear on new prescriptions and clinic invoices.','এই তথ্য নতুন প্রেসক্রিপশন ও ক্লিনিকের চালানে দেখা যাবে।')}</p>
+    {details.isLoading&&<p role="status">{t('Loading…','লোড হচ্ছে…')}</p>}
+    {details.isError&&<p role="alert">{t('Clinic details could not be loaded.','ক্লিনিকের তথ্য লোড করা যায়নি।')}</p>}
+    {details.data&&<FormFields key={details.data.revision} busy={command.busy} submit={t('Save clinic details','ক্লিনিকের তথ্য সংরক্ষণ করুন')}
+      fields={[
+        {name:'displayName',label:t('Display name','প্রদর্শিত নাম'),initial:details.data.profile.displayName,required:true},
+        {name:'phone',label:t('Contact phone','যোগাযোগের ফোন'),initial:details.data.profile.phone},
+        {name:'email',label:t('Contact email','যোগাযোগের ইমেইল'),initial:details.data.profile.email,type:'email'},
+        {name:'address',label:t('Clinic address','ক্লিনিকের ঠিকানা'),initial:details.data.profile.address},
+        {name:'documentFooter',label:t('Document footer','নথির নিচের লেখা'),initial:details.data.profile.documentFooter},
+      ]} run={async profile=>{await command.run('patch','/settings/clinic-profile',{revision:details.data.revision,profile});}}/>}
+  </Panel>;
+}
+
+const medicalFileKinds=['laboratory','xray','medical_pdf','consent'] as const;
+const medicalFileTypes=['application/pdf','image/jpeg','image/png'] as const;
+type MedicalFilePolicies=Partial<Record<(typeof medicalFileKinds)[number],{maxBytes:number;types:string[]}>>;
+
+function MedicalDocumentSettings(){
+  const t=useText();
+  const command=useCommand();
+  const path='/settings/medical-documents';
+  const config=useWorkspace<{revision:number;policies:MedicalFilePolicies;canManage:boolean}>(path);
+  const labels={laboratory:t('Laboratory report','ল্যাব রিপোর্ট'),xray:t('X-ray','এক্স-রে'),
+    medical_pdf:t('Medical PDF','চিকিৎসা PDF'),consent:t('Consent document','সম্মতি নথি')};
+  return <Panel title={t('Medical attachment policy','চিকিৎসা সংযুক্তি নীতি')}>
+    {config.isLoading&&<p role="status">{t('Loading policy…','নীতি লোড হচ্ছে…')}</p>}
+    {config.isError&&<p role="alert">{t('Could not load the attachment policy.','সংযুক্তির নীতি লোড করা যায়নি।')}</p>}
+    {config.data&&!config.data.canManage&&<p className="workspace-panel-note">{t('Editing this policy requires owner approval.','এই নীতি সম্পাদনার জন্য মালিকের অনুমোদন প্রয়োজন।')}</p>}
+    {config.data&&<form key={config.data.revision} className="grid gap-4" onSubmit={event=>{
+      event.preventDefault();
+      const form=new FormData(event.currentTarget);
+      const policies:MedicalFilePolicies={};
+      for(const kind of medicalFileKinds){
+        const bytes=form.get(kind+'-bytes');
+        const types=form.getAll(kind+'-types').map(String);
+        if(bytes||types.length)policies[kind]={maxBytes:Number(bytes),types};
+      }
+      void command.run('patch',path,{revision:config.data.revision,policies});
+    }}><fieldset disabled={!config.data.canManage||command.busy} className="grid gap-4">
+      <p className="workspace-panel-note">{t('Leave a class blank to disable it. Pet photograph limits are managed separately.','কোনো ফাইলের ধরন বন্ধ রাখতে সেটি খালি রাখুন। পোষা প্রাণীর ছবির সীমা আলাদা।')}</p>
+      {medicalFileKinds.map(kind=><fieldset key={kind} className="grid gap-2 rounded border p-3">
+        <legend className="px-2">{labels[kind]}</legend>
+        <label>{t('Maximum bytes','সর্বোচ্চ বাইট')} <input className="ml-2 rounded border px-2 py-1" name={kind+'-bytes'}
+          type="number" min={1} max={16*1024*1024} defaultValue={config.data.policies[kind]?.maxBytes}/></label>
+        <div className="flex flex-wrap gap-3">{medicalFileTypes.map(type=><label key={type}><input type="checkbox" name={kind+'-types'} value={type}
+          defaultChecked={config.data.policies[kind]?.types.includes(type)}/> {type}</label>)}</div>
+      </fieldset>)}
+      <Button type="submit">{t('Save medical file policy','চিকিৎসা ফাইলের নীতি সংরক্ষণ করুন')}</Button>
+    </fieldset></form>}
+  </Panel>;
 }
 
 function ClientReviews(){

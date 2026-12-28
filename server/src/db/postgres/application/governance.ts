@@ -4,12 +4,22 @@ import { z } from 'zod';
 import { Conflict, Forbidden } from '../../../errors/httpErrors.js';
 import type { Scope } from '../commerce/repository.js';
 import { auditWorkspace, first, label, type WorkspaceHandler } from './workspaceSupport.js';
+import { mountDocumentSettings } from './documentSettings.js';
 
 const all = ['admin','superadmin','doctor','receptionist','manager'] as const;
 const admins = ['admin','superadmin'] as const;
 const roles = z.enum(['admin','doctor','receptionist','manager']);
 const areas = z.enum(['registry','clinical','inventory','billing','communications','reports']);
 const locale = z.enum(['bn-BD','en-BD']);
+export const clinicProfileInput=z.object({displayName:label,phone:z.string().trim().max(40).regex(/^[+\d ()-]*$/),
+  email:z.union([z.string().trim().email().max(254),z.literal('')]),address:z.string().trim().max(250),
+  documentFooter:z.string().trim().max(250)}).strict();
+const defaultClinicProfile={displayName:'PriyoPet',phone:'',email:'',address:'',documentFooter:''};
+
+export async function readClinicProfile(tx:Scope) {
+  const {rows:[row]}=await tx.db.execute<{value:unknown;revision:number}>(sql`SELECT value,revision FROM priyopet_workspace.workspace_settings WHERE key='clinic_profile'`);
+  return {profile:row?clinicProfileInput.parse(row.value):defaultClinicProfile,revision:row?.revision??0};
+}
 const settings = z.object({
   clinicLabel:label, defaultLocale:locale,
   refreshSeconds:z.number().int().min(15).max(300),
@@ -45,6 +55,19 @@ export function areaFor(path:string) {
 }
 
 export function mountGovernance(app:Express,api:string,handle:WorkspaceHandler) {
+  mountDocumentSettings(app,api,handle);
+  app.get(api+'/settings/clinic-profile',handle(admins,async ({tx})=>readClinicProfile(tx)));
+  app.patch(api+'/settings/clinic-profile',handle(admins,async ctx=>{
+    const input=z.object({revision:z.number().int().nonnegative(),profile:clinicProfileInput}).strict().parse(ctx.req.body);
+    await ctx.tx.db.execute(sql`SELECT pg_advisory_xact_lock(30901,12)`);
+    const current=await readClinicProfile(ctx.tx);
+    if(input.revision!==current.revision)throw Conflict('Clinic profile changed. Reload before saving.','WORKFLOW_CONFLICT');
+    const saved=await first<{revision:number}>(ctx.tx,sql`INSERT INTO priyopet_workspace.workspace_settings(key,value,updated_by)
+      VALUES('clinic_profile',${JSON.stringify(input.profile)}::jsonb,${ctx.actor}) ON CONFLICT(key) DO UPDATE SET
+      value=excluded.value,revision=workspace_settings.revision+1,updated_by=excluded.updated_by,updated_at=now() RETURNING revision`);
+    await auditWorkspace(ctx,'clinic_profile.updated','workspace',undefined,{before:{revision:current.revision},after:{revision:saved.revision}});
+    return {profile:input.profile,revision:saved.revision};
+  }));
   app.get(api+'/settings/ops-health',handle(admins,async ({tx})=>{
     const worker=await tx.db.execute(sql`SELECT task AS id,last_attempt_at,last_success_at,consecutive_failures,processed
       FROM priyopet_workspace.automation_health ORDER BY task`);
@@ -56,12 +79,22 @@ export function mountGovernance(app:Express,api:string,handle:WorkspaceHandler) 
         count(*) FILTER(WHERE status IN ('uncertain','failed'))::int FROM priyopet_workspace.inventory_digest_jobs
       UNION ALL SELECT 'held-checkouts',0,0,count(*)::int FROM priyopet_sales.checkout_attempts WHERE state='Held'
       UNION ALL SELECT 'stock-restoration',0,0,count(*)::int FROM priyopet_sales.orders WHERE restoration='Pending'`);
-    const backup=await first(tx,sql`SELECT max(created_at) AS last_archive,max(verified_at) AS last_verified,
+    const backup=await first<{last_verified:Date|null;last_separate_copy:Date|null;monthly_restore_due:boolean}>(tx,sql`SELECT max(created_at) AS last_archive,max(verified_at) AS last_verified,
       max(separate_copy_at) AS last_separate_copy,max(restored_at) AS last_restore,
       NOT coalesce(bool_or(date_trunc('month',restored_at AT TIME ZONE 'Asia/Dhaka')=
         date_trunc('month',now() AT TIME ZONE 'Asia/Dhaka')),false) AS monthly_restore_due
       FROM priyopet_workspace.backup_runs`);
-    return {worker:worker.rows,queues:queues.rows,backup,scheduled:process.env.PRIYOPET_SQL_BACKGROUND_APPROVED==='1'};
+    const scheduled=process.env.PRIYOPET_SQL_BACKGROUND_APPROVED==='1';
+    const alerts = [
+      ...(!scheduled?['worker_disabled']:[]),
+      ...(worker.rows.some(row=>Number(row.consecutive_failures)>0)?['worker_failed']:[]),
+      ...(queues.rows.some(row=>Number(row.stale)>0)?['expired_queue_claim']:[]),
+      ...(queues.rows.some(row=>Number(row.review)>0)?['queue_review_required']:[]),
+      ...(!backup.last_verified || Date.now()-Number(backup.last_verified)>86_400_000?['verified_backup_overdue']:[]),
+      ...(!backup.last_separate_copy || Date.now()-Number(backup.last_separate_copy)>86_400_000?['independent_backup_overdue']:[]),
+      ...(backup.monthly_restore_due?['monthly_restore_due']:[]),
+    ];
+    return {worker:worker.rows,queues:queues.rows,backup,scheduled,alerts};
   }));
   app.get(api+'/preferences',handle(all,async ({tx,actor,role})=>{
     const config=await readWorkspaceSettings(tx);

@@ -35,6 +35,17 @@ function PrivacyRequests() {
   const client=useQueryClient();
   const key=privateKey('privacy-requests');
   const path='/customer/privacy-requests';
+  const [exportCursor,setExportCursor]=useState<string|null>(null);
+  const exportShop=useMutation({mutationKey:privateKey('shop-account-export'),mutationFn:async ()=>{
+    const result=(await customerApi.get<ApiSuccess<{next:string|null}>>('/customer/account-export',{
+      params:exportCursor?{after:exportCursor}:undefined,
+    })).data.data;
+    const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));
+    const anchor=document.createElement('a');
+    anchor.href=url;anchor.download='priyopet-shop-account'+(exportCursor?'-continued':'')+'.json';anchor.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    setExportCursor(result.next);
+  },onError:()=>toast.error(t('Account export could not be downloaded.','অ্যাকাউন্টের তথ্য ডাউনলোড করা যায়নি।'))});
   const list=useQuery({queryKey:key,queryFn:async ({signal})=>
     (await customerApi.get<ApiSuccess<{canRequest:boolean;history:PrivacyRequest[]}>>(path,{signal})).data.data});
   const submit=useMutation({
@@ -53,6 +64,12 @@ function PrivacyRequests() {
   },onSuccess:()=>client.invalidateQueries({queryKey:key})});
   return <section aria-labelledby="account-privacy-title" className="space-y-3 rounded-[20px] border border-[#1a3d1a]/[0.06] bg-white p-6">
     <h2 id="account-privacy-title" className="font-serif-display text-lg text-[#1a3d1a]">{t('Privacy requests','গোপনীয়তার আবেদন')}</h2>
+    <div className="flex flex-wrap gap-2">
+      <Button variant="outline" disabled={exportShop.isPending} onClick={()=>exportShop.mutate()}>
+        {exportCursor?t('Download next page of shop data','দোকানের তথ্যের পরের পৃষ্ঠা ডাউনলোড করুন'):t('Download shop account summary','দোকান অ্যাকাউন্টের সারাংশ ডাউনলোড করুন')}
+      </Button>
+      {exportCursor&&<Button variant="ghost" disabled={exportShop.isPending} onClick={()=>setExportCursor(null)}>{t('Start again','আবার শুরু করুন')}</Button>}
+    </div>
     {list.isLoading&&<p role="status">{t('Loading requests…','আবেদন লোড হচ্ছে…')}</p>}
     {list.error&&<p role="alert">{t(getApiErrorMessage(list.error,'Could not load requests'),'আবেদনের তালিকা লোড করা যায়নি')}</p>}
     {list.data&&!list.data.canRequest&&<p>{t('Ask the clinic to verify your account link before submitting an online request.',
