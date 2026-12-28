@@ -14,9 +14,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import * as shopApi from '@/lib/api/shop.api';
-import { getApiErrorCode, getApiErrorMessage } from '@/lib/api/client';
+import { getApiErrorCode } from '@/lib/api/client';
+import { customerSession } from '@/lib/api/customerClient';
 import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
-import { getOrderConfirmationMessage } from '@/lib/paymentMessages';
+import { getCheckoutFailureMessage, getOrderConfirmationMessage } from '@/lib/paymentMessages';
 import { readCheckoutKey, writeCheckoutKey } from '@/lib/checkoutAttempt';
 import { refreshCustomerOrders } from '@/lib/shopQueries';
 import { CommerceLanguage,useCommerceLocale } from '@/pages/account/AccountLocale';
@@ -45,8 +46,12 @@ const Checkout = () => {
   const bdt=(value:number)=>formatBdt(value,locale);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { customer, privateKey } = useCustomerAuth();
+  const { customer, generation, privateKey } = useCustomerAuth();
   const customerId = customer?.id ?? '';
+  const isCurrentCustomer = () => {
+    const session = customerSession.getSnapshot();
+    return session.user?.id === customerId && session.generation === generation;
+  };
   const [checkoutKey, setCheckoutKey] = useState(() => readCheckoutKey(checkoutStorage, customerId));
   const [needsRecovery, setNeedsRecovery] = useState(!!checkoutKey);
   const submitting = useRef(false);
@@ -73,15 +78,17 @@ const Checkout = () => {
   const mutation = useMutation({
     mutationKey: privateKey('Checkout'),
     mutationFn: async (payload: shopApi.CheckoutPayload | null) => {
+      if (!isCurrentCustomer()) throw new Error('Customer session changed');
       if (payload) return shopApi.checkout(payload);
       try {
         return await shopApi.recoverCheckout(checkoutKey ?? undefined);
       } catch (err) {
-        if (!checkoutKey || getApiErrorCode(err) !== 'NOT_FOUND') throw err;
+        if (!isCurrentCustomer() || !checkoutKey || getApiErrorCode(err) !== 'NOT_FOUND') throw err;
         return shopApi.recoverCheckout();
       }
     },
     onSuccess: (order) => {
+      if (!isCurrentCustomer()) return;
       writeCheckoutKey(checkoutStorage, customerId, null);
       refreshCustomerOrders(queryClient, privateKey, order._id);
       const confirmation = getOrderConfirmationMessage(order,locale);
@@ -90,6 +97,7 @@ const Checkout = () => {
       navigate(`/order-confirmation/${order._id}`, { replace: true });
     },
     onError: (err, payload) => {
+      if (!isCurrentCustomer()) return;
       const code = getApiErrorCode(err);
       if (!payload && code === 'NOT_FOUND') {
         setNeedsRecovery(false);
@@ -104,7 +112,7 @@ const Checkout = () => {
         form.resetField('paymentConfirmedByUser');
         attestedQuote.current = undefined;
       }
-      toast.error(getApiErrorMessage(err,t('Could not confirm the order status. Check the previous request.','অর্ডারের অবস্থা জানা যায়নি। আগের অনুরোধটি আবার যাচাই করুন।')));
+      toast.error(getCheckoutFailureMessage(code,locale));
     },
     onSettled: () => { submitting.current = false; },
   });

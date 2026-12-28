@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, realpath, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdtemp, realpath, stat, unlink, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { rootCertificates } from 'node:tls';
 import pg from 'pg';
 import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { z } from 'zod';
@@ -19,7 +20,8 @@ function successful(child: ChildProcess) {
 async function main() {
   const action = process.argv[2] ?? 'inspect';
   if (action === 'inspect') {
-    console.info(JSON.stringify({ dryRun: true, needs: ['approved direct Neon reader', 'PostgreSQL client', 'age recipient', 'independent private S3 archive'] }));
+    console.info(JSON.stringify({ dryRun: true, actions:['capture-local','backup'],
+      needs: ['approved direct Neon reader', 'PostgreSQL client', 'age recipient'], requiredForIndependentBackup:'private S3 archive' }));
     return;
   }
   const settings = z.object({
@@ -30,47 +32,73 @@ async function main() {
     PRIYOPET_BACKUP_DIRECTORY: z.string().min(1),
     PRIYOPET_BACKUP_PG_DUMP: z.string().min(1),
     PRIYOPET_BACKUP_AGE: z.string().min(1),
-    PRIYOPET_BACKUP_AGE_RECIPIENT: z.string().regex(/^age1[a-z0-9]{58}$/),
+    PRIYOPET_BACKUP_AGE_RECIPIENT: z.string().regex(/^age1[a-z0-9]{58,4096}$/),
+  }).parse(process.env);
+  const profile = settings.PRIYOPET_RELEASE_PROFILE;
+  const localOnly = action === 'capture-local';
+  const independent = localOnly ? undefined : z.object({
     PRIYOPET_BACKUP_S3_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{2,61}$/),
     PRIYOPET_BACKUP_S3_REGION: z.string().regex(/^[a-z0-9-]+$/),
   }).parse(process.env);
-  const profile = settings.PRIYOPET_RELEASE_PROFILE;
   const config = parseNeonUrl(settings.PRIYOPET_NEON_BACKUP_URL, 'backup', profile);
-  if (action !== 'backup' || settings.PRIYOPET_BACKUP_APPROVED !== profile || config.host !== settings.PRIYOPET_NEON_BACKUP_HOST ||
-      !settings.PRIYOPET_BACKUP_S3_BUCKET.endsWith('-' + profile + '-backup')) throw new Error('Backup target approval did not match');
+  if ((!localOnly && action !== 'backup') || settings.PRIYOPET_BACKUP_APPROVED !== profile || config.host !== settings.PRIYOPET_NEON_BACKUP_HOST ||
+      (independent && !independent.PRIYOPET_BACKUP_S3_BUCKET.endsWith('-' + profile + '-backup'))) throw new Error('Backup target approval did not match');
+  const directory=await realpath(settings.PRIYOPET_BACKUP_DIRECTORY);
+  if (localOnly) {
+    const expected=await realpath(resolve('postgres.local','neon-'+profile));
+    const child=relative(expected,directory);
+    if (isAbsolute(child)||child==='..'||child.startsWith('..'+sep)) throw new Error('Use the protected local release folder');
+  }
   const client = new pg.Client(config);
   await client.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const identity = await client.query<{ ok: boolean }>(`SELECT current_database()=$1 AND current_user=$2
       AND NOT (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)
-      AND NOT EXISTS(SELECT 1 FROM pg_namespace n WHERE n.nspname LIKE 'priyopet_%' AND pg_has_role(n.nspowner,'MEMBER'))
-      AND NOT EXISTS(SELECT 1 FROM pg_tables t WHERE (t.schemaname LIKE 'priyopet_%' OR t.schemaname IN ('priyopet','drizzle'))
-        AND has_table_privilege(format('%I.%I',t.schemaname,t.tablename),'INSERT, UPDATE, DELETE, TRUNCATE'))
+      AND NOT EXISTS(SELECT 1 FROM pg_namespace n WHERE (left(n.nspname,9)='priyopet_' OR n.nspname IN ('priyopet','drizzle'))
+        AND pg_has_role(n.nspowner,'MEMBER'))
+      AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE (left(n.nspname,9)='priyopet_' OR n.nspname IN ('priyopet','drizzle')) AND c.relkind IN ('r','p','v','m','f')
+        AND (has_table_privilege(c.oid,'INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER')
+          OR has_any_column_privilege(c.oid,'INSERT, UPDATE')))
       AND (SELECT count(*)=1 AND bool_and(profile=$3) FROM priyopet_environment.release_identity) AS ok
       FROM pg_roles r WHERE r.rolname=current_user`, [config.database,config.user,profile]);
     if (!identity.rows[0]?.ok) throw new Error('Backup reader or database profile did not match');
     const {rows:[watermark]} = await client.query<{ snapshot: string; captured_at: Date }>(
       'SELECT pg_export_snapshot() AS snapshot,transaction_timestamp() AS captured_at');
-    const work = await mkdtemp(join(await realpath(settings.PRIYOPET_BACKUP_DIRECTORY),'priyopet-'));
+    const work = await mkdtemp(join(directory,'priyopet-'));
     const archive = join(work,'database.dump.age');
     const dumpExecutable = await realpath(settings.PRIYOPET_BACKUP_PG_DUMP);
     const encryptionExecutable = await realpath(settings.PRIYOPET_BACKUP_AGE);
     const processKeys = new Set(['SYSTEMROOT','WINDIR','TEMP','TMP','PATH','LANG','LD_LIBRARY_PATH']);
     const clean = Object.fromEntries(Object.entries(process.env).filter(([key])=>processKeys.has(key.toUpperCase())));
+    const roots=join(work,'tls-roots.pem');
+    await writeFile(roots,rootCertificates.join('\n')+'\n',{flag:'wx',mode:0o600});
     const encrypted = spawn(encryptionExecutable,['--encrypt','--recipient',settings.PRIYOPET_BACKUP_AGE_RECIPIENT,'--output',archive],
       {windowsHide:true,stdio:['pipe','ignore','ignore'],env:clean});
     const dump = spawn(dumpExecutable,['--host',config.host,'--username',config.user,'--dbname',config.database,'--no-password',
       '--format=custom','--no-owner','--no-privileges','--snapshot='+watermark.snapshot,
       '--schema=priyopet_*','--schema=priyopet','--schema=drizzle'],
-    {windowsHide:true,stdio:['ignore','pipe','ignore'],env:{...clean,PGPASSWORD:config.password,
-      PGPORT:'5432',PGSSLMODE:'verify-full',PGSSLROOTCERT:'system',PGCONNECT_TIMEOUT:'10'}});
+    {windowsHide:true,stdio:['ignore','pipe','pipe'],env:{...clean,PGPASSWORD:config.password,
+      PGPORT:'5432',PGSSLMODE:'verify-full',PGSSLROOTCERT:roots,PGCONNECT_TIMEOUT:'10'}});
+    let dumpDiagnostics='';
+    dump.stderr.setEncoding('utf8').on('data',chunk=>{dumpDiagnostics=(dumpDiagnostics+chunk).slice(-8000);});
+    const dumpFinished=successful(dump);
+    const encryptionFinished=successful(encrypted);
     try {
-      await Promise.all([successful(dump),successful(encrypted),pipeline(dump.stdout, encrypted.stdin)]);
+      await Promise.all([dumpFinished,encryptionFinished,pipeline(dump.stdout, encrypted.stdin)]);
     } catch(error) {
       if(dump.exitCode===null)dump.kill();
       if(encrypted.exitCode===null)encrypted.kill();
+      await Promise.allSettled([dumpFinished,encryptionFinished]);
+      await unlink(archive).catch(() => undefined);
+      const reason=[['certificate verify failed','TLS verification'],['permission denied','reader permissions'],
+        ['invalid snapshot','snapshot validation'],['server version','server/client version'],['timeout','network timeout']]
+        .find(([match])=>dumpDiagnostics.toLowerCase().includes(match))?.[1];
+      if(reason) console.error('PostgreSQL archive diagnostic: '+reason);
       throw error;
+    } finally {
+      await unlink(roots).catch(() => undefined);
     }
     await client.query('COMMIT');
     const bytes = (await stat(archive)).size;
@@ -78,8 +106,15 @@ async function main() {
     const hash = createHash('sha256');
     for await (const chunk of createReadStream(archive)) hash.update(chunk);
     const checksum = hash.digest('base64');
-    const storage = new S3Client({region:settings.PRIYOPET_BACKUP_S3_REGION,maxAttempts:1});
-    const base = { Bucket:settings.PRIYOPET_BACKUP_S3_BUCKET };
+    if (!independent) {
+      const manifest={ profile,archive:'database.dump.age',bytes,sha256:Buffer.from(checksum,'base64').toString('hex'),
+        capturedAt:watermark.captured_at.toISOString(),independentCopy:false };
+      await writeFile(join(work,'manifest.json'),JSON.stringify(manifest,null,2),{flag:'wx',mode:0o600});
+      console.info(JSON.stringify(manifest));
+      return;
+    }
+    const storage = new S3Client({region:independent.PRIYOPET_BACKUP_S3_REGION,maxAttempts:1});
+    const base = { Bucket:independent.PRIYOPET_BACKUP_S3_BUCKET };
     const key = 'postgres/' + new Date().toISOString().replaceAll(':','-') + '-' + watermark.snapshot + '.dump.age';
     try {
       await storage.send(new PutObjectCommand({...base,Key:key,Body:createReadStream(archive),ContentLength:bytes,

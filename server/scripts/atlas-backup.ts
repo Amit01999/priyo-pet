@@ -2,8 +2,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
+import { createConnection } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { parseEnv } from 'node:util';
 import { mongo } from 'mongoose';
 
@@ -30,6 +32,16 @@ function waitForExit(child: ChildProcess, label: string) {
   return new Promise<void>((resolve, reject) => {
     child.once('error', () => reject(new Error(`${label} could not start`)));
     child.once('close', code => code === 0 ? resolve() : reject(new Error(`${label} exited with status ${code ?? 'interrupted'}`)));
+  });
+}
+
+function listening(port: number) {
+  return new Promise<boolean>(resolve => {
+    const socket = createConnection({ host: '127.0.0.1', port });
+    const finish = (connected: boolean) => { socket.destroy(); resolve(connected); };
+    socket.setTimeout(800, () => finish(false));
+    socket.once('connect', () => finish(true));
+    socket.once('error', () => finish(false));
   });
 }
 
@@ -109,7 +121,7 @@ async function backup(root: string) {
   } finally { await source.close(); }
 }
 
-async function restore(root: string, name: string) {
+async function restore(root: string, name: string, convert = false) {
   if (!/^atlas-[A-Za-z0-9]{6}$/.test(name)) throw new Error('Select a recorded archive name');
   const folder = await realpath(join(root, name));
   if (dirname(folder) !== root) throw new Error('Archive must be inside the protected work area');
@@ -126,21 +138,22 @@ async function restore(root: string, name: string) {
   const storage = join(target, 'data');
   await mkdir(storage);
   const address = `mongodb://127.0.0.1:${port}/`;
-  const daemon = spawn(mongod, ['--bind_ip', '127.0.0.1', '--port', String(port), '--dbpath', storage, '--logpath', join(target, 'mongo.log')],
+  if (await listening(port)) throw new Error('The rehearsal port is already in use');
+  const daemon = spawn(mongod, ['--bind_ip', '127.0.0.1', '--port', String(port), '--dbpath', storage,
+    '--logpath', join(target, 'mongo.log'), '--setParameter', 'ttlMonitorEnabled=false'],
     { windowsHide: true, stdio: 'ignore', env: cleanEnv });
   const exited = new Promise<void>(resolve => { daemon.once('error', () => resolve()); daemon.once('close', () => resolve()); });
-  const client = new mongo.MongoClient(address, { directConnection: true, serverSelectionTimeoutMS: 1200 });
+  const client = new mongo.MongoClient(address, { directConnection: true, serverSelectionTimeoutMS: 10_000 });
   let verified = false;
   try {
-    for (let attempt = 0; attempt < 12 && daemon.exitCode === null; attempt++) {
-      const options = await client.db('admin').command({ getCmdLineOpts: 1 }).catch(() => null);
-      if (!options) continue;
-      if (resolve(options.parsed?.storage?.dbPath ?? '') !== storage || options.parsed?.net?.bindIp !== '127.0.0.1')
-        throw new Error('Loopback MongoDB daemon does not own the new rehearsal directory');
-      verified = true;
-      break;
-    }
-    if (!verified) throw new Error('Could not verify an isolated rehearsal daemon');
+    const startupDeadline = Date.now() + 90_000;
+    while (daemon.exitCode === null && Date.now() < startupDeadline && !await listening(port)) await delay(250);
+    if (daemon.exitCode !== null || Date.now() >= startupDeadline) throw new Error('Isolated MongoDB daemon did not open its loopback port');
+    const options = await client.db('admin').command({ getCmdLineOpts: 1 })
+      .catch(() => { throw new Error('Could not authenticate the isolated MongoDB daemon identity'); });
+    if (resolve(options.parsed?.storage?.dbPath ?? '') !== storage || options.parsed?.net?.bindIp !== '127.0.0.1')
+      throw new Error('Loopback MongoDB daemon does not own the new rehearsal directory');
+    verified = true;
     const decrypt = spawn(age, ['--decrypt', '--identity', identity, archive],
       { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: cleanEnv });
     const load = spawn(restoreTool, ['--uri', address, '--archive', '--gzip', '--stopOnError',
@@ -160,6 +173,18 @@ async function restore(root: string, name: string) {
     console.info(JSON.stringify({ restored: basename(target), collections: Object.keys(restored).length,
       documents: Object.values(restored).reduce((count, item) => count + item.documents, 0), collectionDifferences: differences.length }));
     if (differences.length) process.exitCode = 2;
+    else if (convert) {
+      if (process.env.PRIYOPET_ATLAS_REHEARSAL_APPROVED !== manifest.sha256)
+        throw new Error('Rehearsal digest does not match the verified archive');
+      const conversion = spawn(process.execPath, ['--import', 'tsx', 'scripts/atlas-migrate-rehearsal.ts', basename(target), String(port)],
+        { windowsHide: true, stdio: 'inherit', env: { ...cleanEnv, POSTGRES_TEST_DATABASE_URL: process.env.POSTGRES_TEST_DATABASE_URL,
+          POSTGRES_CONNECT_TIMEOUT_MS: process.env.POSTGRES_CONNECT_TIMEOUT_MS ?? '15000',
+          PRIYOPET_ATLAS_REHEARSAL_APPROVED: manifest.sha256 } });
+      process.exitCode = await new Promise<number>((resolve, reject) => {
+        conversion.once('error', reject);
+        conversion.once('close', code => resolve(code ?? 1));
+      });
+    }
   } finally {
     // End only the child created for this restore. An existing loopback server is never stopped.
     if (verified && daemon.exitCode === null) {
@@ -173,7 +198,8 @@ async function restore(root: string, name: string) {
 
 async function main() {
   const [action = 'inventory', name] = process.argv.slice(2);
-  if (action !== 'inventory' && action !== 'backup' && action !== 'restore') throw new Error('Select inventory, backup, or restore');
+  if (!['inventory', 'backup', 'restore', 'restore-and-convert'].includes(action))
+    throw new Error('Select inventory, backup, restore, or restore-and-convert');
   if (process.env.PRIYOPET_ATLAS_READ_APPROVED !== sourceDatabase) throw new Error('Explicit source rehearsal approval is required');
   if (action === 'inventory') {
     const { client } = await sourceConnection();
@@ -189,7 +215,7 @@ async function main() {
   const root = await realpath(join(protectedPrefix, 'atlas-round93'));
   if (dirname(root) !== protectedPrefix) throw new Error('Use the protected, Git-ignored Atlas backup area');
   if (action === 'backup') await backup(root);
-  else await restore(root, name ?? '');
+  else await restore(root, name ?? '', action === 'restore-and-convert');
 }
 
 void main().catch((error: unknown) => {

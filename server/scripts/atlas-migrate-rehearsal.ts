@@ -1,4 +1,4 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { mongo } from 'mongoose';
@@ -53,7 +53,8 @@ async function main() {
   const restored = await realpath(join(guardedRoot, restore));
   if (dirname(restored) !== guardedRoot) throw new Error('Unexpected restored path');
   const backup = JSON.parse(await readFile(join(restored,'restore-verified.json'),'utf8'));
-  if (!/^atlas-[a-zA-Z0-9]{6}$/.test(backup.snapshot ?? '')) throw new Error('Restore does not reference a verified backup');
+  if (!/^atlas-[a-zA-Z0-9]{6}$/.test(backup.snapshot ?? '') || !Array.isArray(backup.differences) || backup.differences.length)
+    throw new Error('Restore does not reference a verified backup');
   const manifest = JSON.parse(await readFile(join(guardedRoot,backup.snapshot,'manifest.json'),'utf8'));
   if (manifest.sha256 !== process.env.PRIYOPET_ATLAS_REHEARSAL_APPROVED) throw new Error('Rehearsal digest does not match the source archive');
   const url = new URL(process.env.POSTGRES_TEST_DATABASE_URL ?? '');
@@ -94,18 +95,25 @@ async function main() {
         products:data.products,carts:data.carts,settings:data.shopsettings,productImageAssets:data.productimageassets });
       const sales = await importSalesFixture(repository,{ orders:data.orders,movements:data.stockmovements,
         productReceipts:data.products.map(product=>({ ...product,productId:product._id })) });
-      const campaign = await importCampaignFixture(repository,{campaigns:data.campaigns,blocks:data.slotblocks,appointments:data.appointments});
+      const campaign = await importCampaignFixture(repository,{campaigns:data.campaigns,blocks:data.slotblocks,appointments:data.appointments,
+        guards:data.operationguards.map(guard=>({ id:String(guard._id),
+          campaignId:typeof guard.campaignId==='string'?guard.campaignId:undefined,
+          state:typeof guard.state==='string'?guard.state:'legacy_state_unclassified' })) });
       const assets = await importAssetFixture(repository,data.productimageassets);
-      return { admins:tally(admins.map(row=>row.status)),commerce:tally(commerce.map(row=>row.status)),sales:tally(sales.results.map(row=>row.state)),
+      return { summary:{ admins:tally(admins.map(row=>row.status)),commerce:tally(commerce.map(row=>row.status)),sales:tally(sales.results.map(row=>row.state)),
         campaign:tally(campaign.map(row=>row.state)),assets:tally(assets.results.map(row=>row.status)), salesProtectedHolds:sales.orphans.length,
+        invalidMovements:sales.invalidMovements.length,invalidReceipts:sales.invalidReceipts.length,
         issues:tally([...admins.flatMap(row=>row.status==='review'?[row.reason]:[]),...commerce.flatMap(row=>row.notes),
-          ...sales.results.flatMap(row=>row.notes),...campaign.flatMap(row=>row.reason?[row.reason]:[])]) };
+          ...sales.results.flatMap(row=>row.notes),...campaign.flatMap(row=>row.reason?[row.reason]:[])]) },
+        sourceTotals:sales.sourceTotals,
+        review:{ commerce:commerce.filter(row=>row.status==='review'),sales:sales.results.filter(row=>row.state==='review'||row.state==='held'||row.notes.length),
+          campaign:campaign.filter(row=>row.state==='review'),assets:assets.results.filter(row=>row.status==='review') } };
     }
     const summarize = async () => (await target.pool.query(`SELECT
       (SELECT count(*)::int FROM priyopet_identity.accounts) AS accounts,
       (SELECT count(*)::int FROM priyopet_commerce.products) AS products,
       (SELECT count(*)::int FROM priyopet_commerce.skus) AS skus,
-      (SELECT COALESCE(sum(on_hand),0)::int FROM priyopet_commerce.stock_balances) AS quantity,
+      (SELECT COALESCE(sum(on_hand),0)::text FROM priyopet_commerce.stock_balances) AS quantity,
       (SELECT count(*)::int FROM priyopet_sales.orders) AS orders,
       (SELECT count(*)::int FROM priyopet_campaign.campaign_slot_claims) AS slots,
       (SELECT count(*)::int FROM priyopet_campaign.appointments) AS appointments,
@@ -119,15 +127,70 @@ async function main() {
     const replay = await apply();
     const afterReplay = await summarize();
     const replayStable = JSON.stringify(beforeReplay) === JSON.stringify(afterReplay) &&
-      [replay.admins,replay.commerce,replay.sales,replay.campaign,replay.assets].every(counts=>!counts.imported);
-    const {rows: convertedOrders} = await target.pool.query<{legacy_id:string; total_minor:string; status:string; amount_minor:string|null; payment_status:string}>(`
-      SELECT o.legacy_id,o.total_minor::text,o.status,c.amount_minor::text,c.status AS payment_status
-      FROM priyopet_sales.orders o JOIN priyopet_sales.shop_payment_claims c ON c.order_id=o.id`);
+      [replay.summary.admins,replay.summary.commerce,replay.summary.sales,replay.summary.campaign,replay.summary.assets].every(counts=>!counts.imported);
+    const {rows: convertedOrders} = await target.pool.query<{
+      legacy_id:string; owner:string; subtotal:string; delivery:string; total:string; status:string; amount:string|null; payment_status:string;
+    }>(`
+      SELECT o.legacy_id,a.public_id AS owner,o.subtotal_minor::text AS subtotal,o.delivery_minor::text AS delivery,
+        o.total_minor::text AS total,o.status,c.amount_minor::text AS amount,c.status AS payment_status
+      FROM priyopet_sales.orders o JOIN priyopet_identity.accounts a ON a.id=o.owner_id
+      JOIN priyopet_sales.shop_payment_claims c ON c.order_id=o.id`);
     const orders = new Map(data.orders.map(row=>[row._id,row]));
     const financialDifferences = convertedOrders.filter(row=>{
       const original = orders.get(row.legacy_id);
-      return !original || money(original.total)!==BigInt(row.total_minor) || original.orderStatus!==row.status ||
-        money(original.paymentAmount)!==(row.amount_minor===null?null:BigInt(row.amount_minor)) || original.paymentStatus!==row.payment_status;
+      return !original || original.customerId!==row.owner || money(original.subtotal)!==BigInt(row.subtotal) ||
+        money(original.deliveryCharge)!==BigInt(row.delivery) || money(original.total)!==BigInt(row.total) || original.orderStatus!==row.status ||
+        money(original.paymentAmount)!==(row.amount===null?null:BigInt(row.amount)) || original.paymentStatus!==row.payment_status;
+    }).length;
+    const {rows: targetLines} = await target.pool.query<{
+      order:string; position:number; product:string; variant:string|null; quantity:string; regular:string; selling:string; total:string;
+    }>(`SELECT o.legacy_id AS "order",l.position,l.product_public_id AS product,l.variant_public_id AS variant,
+      l.quantity::text,l.regular_minor::text AS regular,l.selling_minor::text AS selling,l.total_minor::text AS total
+      FROM priyopet_sales.order_lines l JOIN priyopet_sales.orders o ON o.id=l.order_id`);
+    const orderLineDifferences=targetLines.filter(row=>{
+      const order=orders.get(row.order);
+      const line=Array.isArray(order?.items)?order.items[row.position]:undefined;
+      return !line || line.productId!==row.product || (line.variantId??null)!==row.variant || String(line.quantity)!==row.quantity ||
+        money(line.unitPriceRegular)!==BigInt(row.regular) || money(line.unitPriceDiscounted)!==BigInt(row.selling) || money(line.lineTotal)!==BigInt(row.total);
+    }).length;
+    const {rows:[targetTotals]} = await target.pool.query(`SELECT count(*)::int AS orders,
+      (SELECT count(*)::int FROM priyopet_sales.order_lines) AS items,
+      coalesce(sum(o.subtotal_minor),0)::text AS subtotal,coalesce(sum(o.delivery_minor),0)::text AS delivery,
+      coalesce(sum(o.total_minor),0)::text AS total,
+      coalesce(sum(coalesce(c.amount_minor,o.total_minor)) FILTER (WHERE c.status='Verified'),0)::text AS "grossVerified",
+      count(*) FILTER (WHERE c.status='Rejected')::int AS rejected,
+      count(*) FILTER (WHERE c.status='Verified' AND o.status='Cancelled')::int AS "paidCancelled"
+      FROM priyopet_sales.orders o JOIN priyopet_sales.shop_payment_claims c ON c.order_id=o.id`);
+    const salesAggregateDifferences = Object.entries(first.sourceTotals).filter(([key,value])=>String(value)!==String(targetTotals[key])).length;
+    const {rows:[balanceCheck]} = await target.pool.query<{ differences:number }>(`SELECT count(*)::int AS differences FROM (
+      SELECT b.sku_id FROM priyopet_commerce.stock_balances b LEFT JOIN priyopet_sales.inventory_movements m ON m.sku_id=b.sku_id
+      GROUP BY b.sku_id,b.on_hand HAVING sum(m.delta) FILTER (WHERE m.after_qty IS NOT NULL) IS DISTINCT FROM b.on_hand
+    ) gaps`);
+    const stockKey = (product:unknown,variant:unknown) => JSON.stringify([product,variant??null]);
+    const sourceBalances=new Map<string,unknown>();
+    for (const product of data.products) {
+      if (product.hasVariants!==true || product.stock || product.priceRegular!=null || product.priceDiscounted!=null)
+        sourceBalances.set(stockKey(product._id,null),product.stock??0);
+      if (Array.isArray(product.variants)) for (const variant of product.variants)
+        sourceBalances.set(stockKey(product._id,variant._id),variant.stock??0);
+    }
+    const {rows: targetBalances} = await target.pool.query<{product:string;variant:string|null;quantity:string}>(`
+      SELECT p.legacy_id AS product,s.variant_id AS variant,b.on_hand::text AS quantity FROM priyopet_commerce.stock_balances b
+      JOIN priyopet_commerce.skus s ON s.id=b.sku_id JOIN priyopet_commerce.products p ON p.id=s.product_id`);
+    const stockSourceDifferences=Math.abs(sourceBalances.size-targetBalances.length) + targetBalances.filter(row=>
+      String(sourceBalances.get(stockKey(row.product,row.variant)))!==row.quantity).length;
+    const {rows: campaignRows} = await target.pool.query<{
+      legacy_id:string; campaign:string; day:string; slot:number; active:boolean; status:string; payment:string|null; amount:string|null;
+    }>(`SELECT a.legacy_id,c.public_id AS campaign,d.local_date::text AS day,a.slot_number AS slot,a.active,a.status,p.status AS payment,p.amount_minor::text AS amount
+      FROM priyopet_campaign.appointments a JOIN priyopet_campaign.campaigns c ON c.id=a.campaign_id
+      JOIN priyopet_campaign.campaign_days d ON d.id=a.day_id
+      JOIN priyopet_campaign.campaign_payment_claims p ON p.appointment_id=a.id`);
+    const appointments = new Map(data.appointments.map(row=>[row._id,row]));
+    const campaignDifferences = Math.abs(appointments.size-campaignRows.length) + campaignRows.filter(row=>{
+      const original=appointments.get(row.legacy_id);
+      return !original || original.campaignId!==row.campaign || original.appointmentDate!==row.day || original.slotNumber!==row.slot ||
+        original.bookingStatus!==row.status || (original.isActive??(original.bookingStatus!=='Cancelled'))!==row.active ||
+        (original.paymentStatus??null)!==row.payment || money(original.paymentAmount)!==(row.amount===null?null:BigInt(row.amount));
     }).length;
     const accounts = [...data.admins,...data.customers];
     const savedCredentials = await target.pool.query<{ legacy_id:string; password_hash:string }>(`SELECT a.legacy_id,c.hash AS password_hash
@@ -136,12 +199,17 @@ async function main() {
     const passwordHashDifferences = savedCredentials.rows.filter(row=>hashes.get(row.legacy_id)!==row.password_hash).length;
     const ignoredSessions = data.refreshtokens.length + data.customerrefreshtokens.length;
     const unclassifiedCollections = [...present].filter(name=>!(sourceNames as readonly string[]).includes(name)).length;
-    const report={ first,replay,converted:afterReplay,replayStable,financialDifferences,passwordHashDifferences,
+    const report={ first:first.summary,replay:replay.summary,converted:afterReplay,replayStable,financialDifferences,salesAggregateDifferences,
+      orderLineDifferences,campaignDifferences,stockSourceDifferences,stockJournalDifferences:balanceCheck.differences,passwordHashDifferences,
       sourceOrders:data.orders.length,convertedOrders:convertedOrders.length,sourceAccounts:accounts.length,preservedHashes:savedCredentials.rowCount,
       sourceCollections:present.size,archivedRefreshSessions:ignoredSessions,sourceGuardsHeld:data.operationguards.length,unclassifiedCollections };
+    await writeFile(join(restored,'migration-reconciliation.json'),JSON.stringify({ ...report,review:first.review },null,2),{flag:'wx',mode:0o600});
     console.info(JSON.stringify(report));
-    if (!replayStable || financialDifferences || passwordHashDifferences || unclassifiedCollections || afterReplay.sessions || afterReplay.message_jobs ||
-        [first.admins,first.commerce,first.sales,first.campaign,first.assets].some(counts=>counts.review||counts.held)) process.exitCode=2;
+    const {admins,commerce,sales,campaign,assets,salesProtectedHolds,invalidMovements,invalidReceipts}=first.summary;
+    if (!replayStable || financialDifferences || salesAggregateDifferences || orderLineDifferences || campaignDifferences || stockSourceDifferences || balanceCheck.differences ||
+        passwordHashDifferences || savedCredentials.rowCount!==accounts.length || unclassifiedCollections || afterReplay.sessions || afterReplay.message_jobs ||
+        afterReplay.order_holds || afterReplay.campaign_holds || salesProtectedHolds || invalidMovements || invalidReceipts ||
+        [admins,commerce,sales,campaign,assets].some(counts=>counts.review||counts.held)) process.exitCode=2;
   } finally { await Promise.all([source.close(),target.close()]); }
 }
 

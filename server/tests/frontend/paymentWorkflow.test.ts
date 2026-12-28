@@ -3,7 +3,7 @@ import {
   appointmentStatusActions, canDownloadInvoice, canDownloadTicket, canRejectOrderPayment,
   canResolveAppointmentPayment, canVerifyOrderPayment, orderStatusActions,
 } from '../../../server/src/domain/paymentWorkflow';
-import { appointmentSubmissionMessage, getOrderConfirmationMessage, orderSubmissionMessage } from '../../../src/lib/paymentMessages';
+import { appointmentSubmissionMessage, getCheckoutFailureMessage, getOrderConfirmationMessage, orderSubmissionMessage } from '../../../src/lib/paymentMessages';
 
 describe('Phase 2A payment controls and customer messages', () => {
   it('offers payment review rather than confirmation or a ticket for a pending booking', () => {
@@ -38,5 +38,13 @@ describe('Phase 2A payment controls and customer messages', () => {
     expect(getOrderConfirmationMessage({ orderStatus: 'Delivered', paymentStatus: 'Verified' }).title).toBe('অর্ডার ডেলিভারি হয়েছে');
     expect(getOrderConfirmationMessage({ orderStatus: 'Cancelled', paymentStatus: 'Verified' }).body).toContain('অর্থ ফেরতের তথ্য নয়');
     expect(JSON.stringify([appointmentSubmissionMessage, pending])).not.toMatch(/ইমেইল|পাঠানো হয়েছে/);
+  });
+
+  it('localizes checkout failures without claiming that a pending order succeeded', () => {
+    expect(getCheckoutFailureMessage('OUT_OF_STOCK','bn-BD')).toContain('মজুত');
+    expect(getCheckoutFailureMessage('CHECKOUT_QUOTE_CHANGED','en-BD')).toContain('updated total');
+    expect(getCheckoutFailureMessage('CHECKOUT_IN_PROGRESS','bn-BD')).toContain('প্রক্রিয়াধীন');
+    expect(getCheckoutFailureMessage('RELEASE_READ_ONLY','en-BD')).toContain('unavailable');
+    expect(getCheckoutFailureMessage('constructor','en-BD')).toBe(getCheckoutFailureMessage(undefined,'en-BD'));
   });
 });
