@@ -507,7 +507,7 @@ const records=[
     result:object({id:uuid,pet:{...identityResponse,nullable:true},duplicatePhone:bool}),status:201,
   }),
   method('/clients/{id}','get','workspace.clientProfile',registryRole,{
-    result:object({client:object({...registryClient,whatsapp_phone:nullableText,address:text,notes:text,created_at:time}),
+    result:object({client:object({...registryClient,whatsapp_phone:nullableText,address:text,notes:text,created_at:time,shared_phone:bool}),
       pets:array(object({id:uuid,name:text,species:text,breed:nullableText,sex:choice('male','female','unknown'),
         birth_date:nullableDate,color:nullableText,microchip:nullableText,notes:text,intake_warning:nullableText,revision})),
       summary:object({outstanding_minor:minor,last_visit:timestamp}),
@@ -616,8 +616,9 @@ const records=[
   }),
   method('/reports/commissions','get','workspace.commissionReport',management,{
     parameters:[query('from',date,true),query('to',date,true),query('format',format),query('locale',locale),query('doctorId',staffId),
-      query('serviceCode',short),query('breakdown',choice('doctor','rate'))],
-    downloads:true,result:array(object({id:text,doctor:text,visits:minor,basis:minor,commission:minor,service:text,rate_bps:revision,rate_date:date},
+      query('serviceCode',short),query('breakdown',choice('doctor','rate','invoice'))],
+    downloads:true,result:array(object({id:text,doctor:text,visits:minor,basis:minor,commission:minor,service:text,rate_bps:revision,rate_date:date,
+      invoice_number:nullableText,issued_on:nullableDate},
       ['id','doctor','visits','basis','commission'])),
   }),
   method('/medicines','post','workspace.createMedicine',management,{
@@ -685,7 +686,29 @@ export function addWorkspaceOperations(paths:Record<string,Record<string,unknown
   }
   paths['/api/providers/sms/webhook']={post:{
     operationId:'providers.smsCallback',description:'Requires the configured local gateway signature.',
-    security:[],responses:{204:{description:'Event accounted for'},400:{description:'Invalid event'},
-      403:{description:'Invalid signature'},415:{description:'Unsupported request format'}},
+    'x-priyopet-response-source':'explicit-fields',security:[],responses:{204:{description:'Event accounted for'},400:{description:'Invalid event'},
+      403:{description:'Invalid signature'},413:{description:'Request exceeds 8 KiB'},415:{description:'Unsupported request format'}},
   }};
+  paths['/api/providers/whatsapp/webhook']={
+    get:{operationId:'providers.verifyWhatsApp',description:'Available only when the approved callback receiver is configured.',
+      'x-priyopet-response-source':'explicit-fields',security:[],responses:{
+        200:{description:'Provider challenge',content:{'text/plain':{schema:{type:'string',pattern:'^[0-9]{1,100}$'}}}},
+        403:{description:'Invalid verification request'},
+      }},
+    post:{operationId:'providers.receiveWhatsApp',description:'Provider signature is checked against the unmodified JSON body. Available only with the approved receiver.',
+      'x-priyopet-response-source':'explicit-fields',security:[],responses:{204:{description:'Event accounted for'},
+        403:{description:'Invalid signature or event'},413:{description:'Request exceeds 256 KiB'},415:{description:'Unsupported request format'}},
+    },
+  };
+  for(const [path,name] of [['maintenance','runMaintenance'],['delivery','runDelivery']]) {
+    const state=(success:boolean,status:string)=>object({success:{type:'boolean',enum:[success]},data:object({status:choice(status)})});
+    const json=(description:string,schema:Schema)=>({description,content:{'application/json':{schema}}});
+    paths['/api/internal/'+path]={get:{operationId:'operator.'+name,description:'Conditional serverless worker route authorized by the configured operator credential.',
+      'x-priyopet-response-source':'explicit-fields',security:[{WorkerBearer:[]}],responses:{
+        200:json('Worker completed',state(true,'complete')),202:json('Work is already claimed',state(true,'running')),
+        401:json('Missing or invalid worker credential',{$ref:'#/components/schemas/Error'}),
+        503:json('Worker needs review',state(false,'review_required')),
+      },
+    }};
+  }
 }

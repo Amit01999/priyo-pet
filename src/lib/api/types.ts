@@ -136,6 +136,7 @@ export interface ProductVariant {
   priceDiscounted: number;
   stock: number;
   isEnabled?: boolean;
+  isRetired?: boolean;
 }
 
 export interface Product {

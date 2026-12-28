@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, readFile, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { rootCertificates } from 'node:tls';
+import { parseEnv } from 'node:util';
 import pg from 'pg';
 import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { z } from 'zod';
@@ -39,11 +40,21 @@ async function hasDailyArchive(directory: string, profile: 'staging' | 'producti
 }
 
 async function main() {
-  const action = process.argv[2] ?? 'inspect';
+  const [action = 'inspect', taskProfile, ...extra] = process.argv.slice(2);
   if (action === 'inspect') {
     console.info(JSON.stringify({ dryRun: true, actions:['capture-local','schedule-local','backup'],
       needs: ['approved direct Neon reader', 'PostgreSQL client', 'age recipient'], requiredForIndependentBackup:'private S3 archive' }));
     return;
+  }
+  if (extra.length || (taskProfile && action !== 'schedule-local')) throw new Error('Unexpected backup command argument');
+  let environment: Record<string, string | undefined> = process.env;
+  if (taskProfile) {
+    const profile = z.enum(['staging', 'production']).parse(taskProfile);
+    const folder = await realpath(resolve('postgres.local', 'neon-' + profile));
+    const configPath = join(folder, 'backup-task.env');
+    if (!(await lstat(configPath)).isFile()) throw new Error('Task settings must be a regular file');
+    environment = parseEnv(await readFile(configPath, 'utf8'));
+    if (environment.PRIYOPET_RELEASE_PROFILE !== profile) throw new Error('Backup task profile mismatch');
   }
   const settings = z.object({
     PRIYOPET_RELEASE_PROFILE: z.enum(['staging','production']),
@@ -54,14 +65,14 @@ async function main() {
     PRIYOPET_BACKUP_PG_DUMP: z.string().min(1),
     PRIYOPET_BACKUP_AGE: z.string().min(1),
     PRIYOPET_BACKUP_AGE_RECIPIENT: z.string().regex(/^age1[a-z0-9]{58,4096}$/),
-  }).parse(process.env);
+  }).parse(environment);
   const profile = settings.PRIYOPET_RELEASE_PROFILE;
   const scheduled = action === 'schedule-local';
   const localOnly = scheduled || action === 'capture-local';
   const independent = localOnly ? undefined : z.object({
     PRIYOPET_BACKUP_S3_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{2,61}$/),
     PRIYOPET_BACKUP_S3_REGION: z.string().regex(/^[a-z0-9-]+$/),
-  }).parse(process.env);
+  }).parse(environment);
   const config = parseNeonUrl(settings.PRIYOPET_NEON_BACKUP_URL, 'backup', profile);
   if ((!localOnly && action !== 'backup') || settings.PRIYOPET_BACKUP_APPROVED !== profile || config.host !== settings.PRIYOPET_NEON_BACKUP_HOST ||
       (independent && !independent.PRIYOPET_BACKUP_S3_BUCKET.endsWith('-' + profile + '-backup'))) throw new Error('Backup target approval did not match');

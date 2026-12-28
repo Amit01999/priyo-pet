@@ -283,9 +283,11 @@ function Reports() {
   const [breakdown,setBreakdown]=useState('doctor');
   const [productSearch,setProductSearch]=useState('');
   const [channel,setChannel]=useState('');
+  const [productBreakdown,setProductBreakdown]=useState<'sku'|'product'>('sku');
   const productTerm=useDeferredValue(productSearch);
   const valid=Boolean(from&&to&&from<=to&&Date.parse(to)-Date.parse(from)<=366*86_400_000);
-  const productsQuery='?'+new URLSearchParams({from,to,locale,...(productTerm?{search:productTerm}:{}),...(channel?{channel}:{})});
+  const productsQuery='?'+new URLSearchParams({from,to,locale,breakdown:productBreakdown,
+    ...(productTerm?{search:productTerm}:{}),...(channel?{channel}:{})});
   const commissionQuery='?'+new URLSearchParams({from,to,locale,breakdown,...(doctorId?{doctorId}:{}),...(serviceCode?{serviceCode}:{})});
   const data=useWorkspace<Row[]>(valid&&section.current==='products'?'/reports/products'+productsQuery:null,true);
   const commission=useWorkspace<Row[]>(valid&&section.current==='commissions'?'/reports/commissions'+commissionQuery:null,true);
@@ -304,8 +306,15 @@ function Reports() {
       'বিক্রয়কেন্দ্রের হিসাবে ইস্যু করা চালান এবং অনলাইন হিসাবে যাচাইকৃত পরিশোধ ধরা হয়। ফার্মেসির ফেরত বরাদ্দের তারিখ অনুযায়ী দেখানো হয়েছে। লাভের জন্য সব ব্যাচের ক্রয়মূল্য প্রয়োজন।')}</p>
     <div className="mb-4 flex flex-wrap gap-4">
       {dateFilter}
-      <label>{t('Product name or SKU','পণ্যের নাম বা SKU')}<Input value={productSearch} maxLength={160}
+      <label>{productBreakdown==='product'?t('Product name or ID','পণ্যের নাম বা আইডি'):t('Product name or SKU','পণ্যের নাম বা SKU')}<Input value={productSearch} maxLength={160}
         onChange={e=>setProductSearch(e.target.value)}/></label>
+      <label className="grid gap-1">{t('Group rows by','যেভাবে সারি সাজাবেন')}
+        <select className="rounded border px-3" value={productBreakdown}
+          onChange={e=>setProductBreakdown(e.target.value==='product'?'product':'sku')}>
+          <option value="sku">{t('SKU and channel','SKU ও বিক্রয় মাধ্যম')}</option>
+          <option value="product">{t('Product and channel','পণ্য ও বিক্রয় মাধ্যম')}</option>
+        </select>
+      </label>
       <label className="grid gap-1">{t('Sales channel','বিক্রয় মাধ্যম')}
         <select className="rounded border px-3" value={channel} onChange={e=>setChannel(e.target.value)}>
           <option value="">{t('All channels','সব মাধ্যম')}</option>
@@ -314,9 +323,9 @@ function Reports() {
           <option value="web-verified">{t('Verified online sales','যাচাইকৃত অনলাইন বিক্রয়')}</option>
         </select>
       </label>
-      <div className="flex items-end gap-2"><Button variant="outline" disabled={!from||!to||from>to}
+      <div className="flex items-end gap-2"><Button variant="outline" disabled={!valid||productTerm!==productSearch}
         onClick={()=>download('/reports/products'+productsQuery+'&format=csv','product-sales.csv')}>CSV</Button>
-        <Button variant="outline" disabled={!from||!to||from>to}
+        <Button variant="outline" disabled={!valid||productTerm!==productSearch}
         onClick={()=>download('/reports/products'+productsQuery+'&format=pdf','product-sales.pdf')}>PDF</Button></div>
     </div>
     {data.data&&<dl className="workspace-profile-summary mb-3">
@@ -329,7 +338,9 @@ function Reports() {
       pharmacy:t('Pharmacy','ফার্মেসি'),'pos-shop':t('Shop at POS','বিক্রয় কেন্দ্রে দোকান'),
       'web-verified':t('Verified online','যাচাইকৃত অনলাইন'),
     })[String(row.channel)]??row.channel}))} loading={data.isLoading} error={data.isError} sticky="label" columns={[
-      {field:'label',label:t('Product','পণ্য')},{field:'sku',label:'SKU'},{field:'channel',label:t('Channel','মাধ্যম')},
+      {field:'label',label:t('Product','পণ্য')},
+      {field:'sku',label:productBreakdown==='product'?t('Product ID or medicine code','পণ্যের আইডি বা ওষুধের কোড'):'SKU'},
+      {field:'channel',label:t('Channel','মাধ্যম')},
       {field:'units',type:'number',label:t('Units','একক')},
       {field:'sales_minor',type:'money',label:t('After discounts','ছাড়ের পর')},
       {field:'gross_margin_minor',type:'money',label:t('Gross margin','স্থূল লাভ')},
@@ -359,16 +370,19 @@ function Reports() {
       <label className="grid gap-1">{t('Breakdown','বিস্তারিত দেখুন')}<select className="rounded border px-3" value={breakdown} onChange={e=>setBreakdown(e.target.value)}>
         <option value="doctor">{t('By doctor','চিকিৎসক অনুসারে')}</option>
         <option value="rate">{t('By doctor, service and applied rate','চিকিৎসক, সেবা ও প্রয়োগ করা হার অনুসারে')}</option>
+        <option value="invoice">{t('By invoice and applied rate','চালান ও প্রয়োগ করা হার অনুসারে')}</option>
       </select></label>
     </div>
     <Rows rows={commission.data??[]} loading={commission.isLoading} error={commission.isError} columns={[
-      {field:'doctor',label:t('Doctor','চিকিৎসক')},{field:'visits',label:t('Visits','পরামর্শ')},
+      {field:'doctor',label:t('Doctor','চিকিৎসক')},
+      breakdown==='invoice'?{field:'invoice_number',label:t('Invoice number','চালান নম্বর')}:{field:'visits',label:t('Visits','পরামর্শ')},
       {field:'basis',type:'money',label:t('Basis','হিসাবের ভিত্তি')},{field:'commission',type:'money',label:t('Commission','কমিশন')},
-    ]} secondary={breakdown==='rate'?[{field:'service',label:t('Service','সেবা')},{field:'rate_bps',label:t('Recorded rate (basis points)','নথিভুক্ত হার (বেসিস পয়েন্ট)')},
+    ]} secondary={breakdown!=='doctor'?[...(breakdown==='invoice'?[{field:'issued_on',type:'date' as const,label:t('Invoice date','চালানের তারিখ')}]:[]),
+      {field:'service',label:t('Service','সেবা')},{field:'rate_bps',label:t('Recorded rate (basis points)','নথিভুক্ত হার (বেসিস পয়েন্ট)')},
       {field:'rate_date',type:'date',label:t('Rate effective date','হার কার্যকর হওয়ার তারিখ')}]:undefined}/>
-    <div className="my-3 flex gap-2"><Button variant="outline" disabled={!from||!to||from>to}
+    <div className="my-3 flex gap-2"><Button variant="outline" disabled={!valid}
       onClick={()=>download('/reports/commissions'+commissionQuery+'&format=csv','commissions.csv')}>CSV</Button>
-      <Button variant="outline" disabled={!from||!to||from>to}
+      <Button variant="outline" disabled={!valid}
         onClick={()=>download('/reports/commissions'+commissionQuery+'&format=pdf','commissions.pdf')}>PDF</Button></div>
     <Rows rows={rates.data??[]} columns={[{field:'doctor',label:t('Doctor','চিকিৎসক')},{field:'service_code',label:t('Service','সেবা')},
       {field:'basis_points',label:t('Basis points','বেসিস পয়েন্ট')},{field:'effective_on',label:t('Effective date','কার্যকর তারিখ')}]}/>

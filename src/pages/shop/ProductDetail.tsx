@@ -15,8 +15,12 @@ import {CommerceLanguage,useCommerceLocale} from '@/pages/account/AccountLocale'
 import {formatBdt} from '@/lib/commercialFormat';
 
 const ProductDetail = () => {
-  const {locale,t,changeLocale}=useCommerceLocale();
   const { slug = '' } = useParams<{ slug: string }>();
+  return <ProductDetailPage key={slug} slug={slug}/>;
+};
+
+function ProductDetailPage({slug}:{slug:string}) {
+  const {locale,t,changeLocale}=useCommerceLocale();
   const { customer, privateKey } = useCustomerAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -26,7 +30,7 @@ const ProductDetail = () => {
   const [selectedVariantId, setSelectedVariantId] = useState<string | undefined>();
   const [quantity, setQuantity] = useState(1);
 
-  const { data, isLoading } = useQuery({
+  const { data, error, isError, isLoading, refetch } = useQuery({
     queryKey: ['product', slug],
     queryFn: () => shopApi.fetchProductBySlug(slug),
     enabled: Boolean(slug),
@@ -35,13 +39,14 @@ const ProductDetail = () => {
   const product = data?.product;
   const related = data?.related ?? [];
 
-  const variant = product?.hasVariants
-    ? product.variants.find((v) => v._id === (selectedVariantId ?? product.variants[0]?._id))
-    : undefined;
+  const variants = product?.hasVariants ? product.variants.filter(variant=>variant.isEnabled!==false&&!variant.isRetired) : [];
+  const variant = selectedVariantId ? variants.find(candidate=>candidate._id===selectedVariantId) :
+    variants.find(candidate=>candidate.stock>0)??variants[0];
   const priceRegular = product?.hasVariants ? variant?.priceRegular ?? 0 : product?.priceRegular ?? 0;
   const priceDiscounted = product?.hasVariants ? variant?.priceDiscounted ?? 0 : product?.priceDiscounted ?? 0;
   const stock = product?.hasVariants ? variant?.stock ?? 0 : product?.stock ?? 0;
   const inStock = stock > 0;
+  const needsVariant = Boolean(product?.hasVariants && !variant);
 
   const addToCartMutation = useMutation({
     mutationKey: privateKey('addToCartMutation'),
@@ -54,7 +59,7 @@ const ProductDetail = () => {
   });
 
   const handleAddToCart = () => {
-    if (quantity > stock || addToCartMutation.isPending) return;
+    if (!inStock || quantity > stock || addToCartMutation.isPending) return;
     if (!customer) {
       navigate('/account/login', { state: { from: location } });
       return;
@@ -71,12 +76,18 @@ const ProductDetail = () => {
   }
 
   if (!product) {
+    const missing = (error as {response?:{status?:number}}|undefined)?.response?.status===404;
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#EFFDF0] px-4 text-center">
-        <p className="text-[#1a3d1a]/60 mb-4">{t('Product unavailable.','পণ্যটি পাওয়া যায়নি।')}</p>
-        <Link to="/shop" className="text-[#E86A10] font-semibold hover:underline">
-          {t('Back to the shop','শপে ফিরে যান')}
-        </Link>
+      <div lang={locale} className="min-h-screen bg-[#EFFDF0]">
+        <Header/>
+        <main className="min-h-[60vh] flex flex-col items-center justify-center gap-4 px-4 pt-28 text-center">
+          <p role="status" className="text-[#1a3d1a]/60">
+            {isError&&!missing?t('Could not load the product.','পণ্যটি লোড করা যায়নি।'):t('Product unavailable.','পণ্যটি পাওয়া যায়নি।')}
+          </p>
+          {isError&&!missing&&<Button variant="outline" onClick={()=>void refetch()}>{t('Try again','আবার চেষ্টা করুন')}</Button>}
+          <Link to="/shop" className="text-[#E86A10] font-semibold hover:underline">{t('Back to the shop','শপে ফিরে যান')}</Link>
+        </main>
+        <Footer/>
       </div>
     );
   }
@@ -99,16 +110,19 @@ const ProductDetail = () => {
             <div>
               <div className="aspect-square rounded-[20px] overflow-hidden bg-[#F7FFF8] mb-4">
                 <img
-                  src={product.images[activeImage] ?? '/placeholder.svg'}
+                  src={product.images[activeImage] ?? product.images[0] ?? '/placeholder.svg'}
                   alt={product.name}
                   className="w-full h-full object-cover"
                 />
               </div>
               {product.images.length > 1 && (
-                <div className="flex gap-3">
+                <div className="flex flex-wrap gap-3">
                   {product.images.map((img, i) => (
                     <button
                       key={img}
+                      type="button"
+                      aria-label={t('Show image','ছবি দেখুন')+' '+(i+1).toLocaleString(locale)}
+                      aria-pressed={i===activeImage}
                       onClick={() => setActiveImage(i)}
                       className={`w-16 h-16 rounded-lg overflow-hidden border-2 transition-colors ${
                         i === activeImage ? 'border-[#E86A10]' : 'border-transparent'
@@ -127,24 +141,24 @@ const ProductDetail = () => {
               <p className="text-[#1a3d1a]/60 leading-relaxed mb-5">{product.description}</p>
 
               <div className="flex items-baseline gap-3 mb-5">
-                <span className="font-serif-display text-3xl text-[#E86A10]">{formatBdt(priceDiscounted,locale)}</span>
+                <span className="font-serif-display text-3xl text-[#E86A10]">{needsVariant?'—':formatBdt(priceDiscounted,locale)}</span>
                 {priceRegular > priceDiscounted && (
                   <span className="text-lg text-[#1a3d1a]/60 line-through">{formatBdt(priceRegular,locale)}</span>
                 )}
               </div>
 
-              {product.hasVariants && (
+              {variants.length>0 && (
                 <div className="mb-5">
                   <label className="text-sm font-semibold text-[#1a3d1a]/80 mb-2 block">{t('Select a size','সাইজ নির্বাচন করুন')}</label>
                   <Select
-                    value={selectedVariantId ?? product.variants[0]?._id}
-                    onValueChange={setSelectedVariantId}
+                    value={variant?._id??''}
+                    onValueChange={id=>{setSelectedVariantId(id);setQuantity(1);}}
                   >
-                    <SelectTrigger className="h-11 rounded-xl border-[#1a3d1a]/15">
-                      <SelectValue />
+                    <SelectTrigger aria-label={t('Select a size','সাইজ নির্বাচন করুন')} className="h-11 rounded-xl border-[#1a3d1a]/15">
+                      <SelectValue placeholder={t('Choose an available option','একটি উপলব্ধ বিকল্প বেছে নিন')}/>
                     </SelectTrigger>
                     <SelectContent>
-                      {product.variants.map((v) => (
+                      {variants.map((v) => (
                         <SelectItem key={v._id} value={v._id}>
                           {v.label} — {formatBdt(v.priceDiscounted,locale)} ({v.stock>0?t(v.stock+' in stock',v.stock.toLocaleString(locale)+' স্টকে আছে'):t('Out of stock','স্টক নেই')})
                         </SelectItem>
@@ -154,14 +168,19 @@ const ProductDetail = () => {
                 </div>
               )}
 
-              <p className={`text-sm font-medium mb-5 ${inStock ? 'text-green-700' : 'text-destructive'}`}>
-                {inStock?t('In stock','স্টকে আছে')+' ('+stock.toLocaleString(locale)+')':t('Out of stock','স্টক নেই')}
+              <p role="status" className={`text-sm font-medium mb-5 ${inStock ? 'text-green-700' : 'text-destructive'}`}>
+                {needsVariant&&variants.length?t('Select an available option.','একটি উপলব্ধ বিকল্প বেছে নিন।'):
+                  inStock?t('In stock','স্টকে আছে')+' ('+stock.toLocaleString(locale)+')':t('Out of stock','স্টক নেই')}
+                {inStock&&quantity>stock&&' '+t('Lower the quantity to continue.','চালিয়ে যেতে পরিমাণ কমান।')}
               </p>
 
               <div className="flex items-center gap-4 mb-6">
                 <label className="text-sm font-semibold text-[#1a3d1a]/80">{t('Quantity','পরিমাণ')}</label>
                 <div className="flex items-center border border-[#1a3d1a]/15 rounded-full">
                   <button
+                    type="button"
+                    aria-label={t('Decrease quantity','পরিমাণ কমান')}
+                    disabled={quantity<=1}
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                     className="p-2.5 text-[#1a3d1a] hover:bg-[#1a3d1a]/5 rounded-full transition-colors"
                   >
@@ -169,6 +188,9 @@ const ProductDetail = () => {
                   </button>
                   <span className="w-10 text-center font-semibold text-[#1a3d1a]">{quantity}</span>
                   <button
+                    type="button"
+                    aria-label={t('Increase quantity','পরিমাণ বাড়ান')}
+                    disabled={quantity>=stock}
                     onClick={() => setQuantity((q) => Math.min(stock || 1, q + 1))}
                     className="p-2.5 text-[#1a3d1a] hover:bg-[#1a3d1a]/5 rounded-full transition-colors"
                   >
@@ -192,22 +214,22 @@ const ProductDetail = () => {
               </Button>
 
               <div className="mt-8 border-t border-[#1a3d1a]/[0.08] pt-6">
-                <h3 className="font-serif-display text-lg text-[#1a3d1a] mb-3">Specifications</h3>
+                <h3 className="font-serif-display text-lg text-[#1a3d1a] mb-3">{t('Specifications','পণ্যের বিবরণ')}</h3>
                 <table className="w-full text-sm">
                   <tbody>
                     <tr className="border-b border-[#1a3d1a]/[0.06]">
-                      <td className="py-2 text-[#1a3d1a]/50">Product</td>
+                      <td className="py-2 text-[#1a3d1a]/50">{t('Product','পণ্য')}</td>
                       <td className="py-2 text-[#1a3d1a]">{product.name}</td>
                     </tr>
                     {variant && (
                       <tr className="border-b border-[#1a3d1a]/[0.06]">
-                        <td className="py-2 text-[#1a3d1a]/50">Variant</td>
+                        <td className="py-2 text-[#1a3d1a]/50">{t('Variant','ধরন')}</td>
                         <td className="py-2 text-[#1a3d1a]">{variant.label}</td>
                       </tr>
                     )}
                     <tr>
-                      <td className="py-2 text-[#1a3d1a]/50">Availability</td>
-                      <td className="py-2 text-[#1a3d1a]">{inStock ? 'In Stock' : 'Out of Stock'}</td>
+                      <td className="py-2 text-[#1a3d1a]/50">{t('Availability','উপলব্ধতা')}</td>
+                      <td className="py-2 text-[#1a3d1a]">{inStock?t('In stock','স্টকে আছে'):t('Out of stock','স্টক নেই')}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -231,6 +253,6 @@ const ProductDetail = () => {
       <Footer />
     </div>
   );
-};
+}
 
 export default ProductDetail;

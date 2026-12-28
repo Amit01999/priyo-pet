@@ -16,9 +16,10 @@ const period=periodFields.refine(validPeriod,periodError);
 export const productReportInput=periodFields.extend({
   channel:z.enum(['pharmacy','pos-shop','web-verified']).optional(),
   search:z.string().trim().max(160).optional(),
+  breakdown:z.enum(['sku','product']).default('sku'),
 }).refine(validPeriod,periodError);
 type Period=z.infer<typeof period>;
-type Column={key:string;header:string};
+type Column={key:string;header:string;bengali?:string};
 type ReportRow=Record<string,string|number|null>;
 const bengaliHeaders:Record<string,string>={
  day:'ঢাকার তারিখ',invoice_count:'ইস্যু করা চালান',issued_minor:'বিল (পয়সা)',collected_minor:'জমা (পয়সা)',
@@ -37,7 +38,7 @@ async function result(ctx:ActionContext,p:Period,name:string,title:string,rows:R
   await auditWorkspace(ctx,'report.viewed',name);
   if(p.format==='json') return rows;
   ctx.res.set('Content-Disposition','attachment; filename="'+name+'.'+p.format+'"');
-  const labels=p.locale==='bn-BD'?columns.map(column=>({...column,header:bengaliHeaders[column.key]??column.header})):columns;
+  const labels=p.locale==='bn-BD'?columns.map(column=>({...column,header:column.bengali??bengaliHeaders[column.key]??column.header})):columns;
   if(p.format==='csv') {
     ctx.res.type('text/csv');
     return Buffer.from('\uFEFF'+toCsv(rows,labels));
@@ -106,13 +107,24 @@ export function mountOperationalReports(app:Express,api:string,handle:WorkspaceH
   app.get(api+'/reports/products',handle(operational,async(ctx)=>{
     const p=productReportInput.parse(ctx.req.query);
     const term=p.search?escapeLike(p.search):null;
+    const byProduct = p.breakdown === 'product';
+    const clinicKey=byProduct?sql`coalesce(l.medicine_id::text,product.public_id)`:
+      sql`coalesce(l.medicine_id,l.shop_sku_id)::text`;
+    const clinicCode=byProduct?sql`coalesce(product.public_id,l.sku)`:sql`l.sku`;
+    const clinicLabel=byProduct?sql`coalesce(product.name,l.label)`:sql`l.label`;
+    const catalogue=byProduct?sql`LEFT JOIN priyopet_commerce.skus sku ON sku.id=l.shop_sku_id
+      LEFT JOIN priyopet_commerce.products product ON product.id=sku.product_id`:sql``;
+    const webKey=byProduct?sql`l.product_public_id`:sql`coalesce(l.sku_id::text,l.variant_public_id,l.product_public_id)`;
+    const webCode=byProduct?sql`l.product_public_id`:sql`coalesce(l.variant_public_id,l.product_public_id)`;
+    const webLabel=byProduct?sql`l.name`:sql`concat_ws(' · ',l.name,l.variant_label)`;
     const rows=(await ctx.tx.db.execute<ReportRow>(sql`WITH sale_lines AS (
       SELECT CASE WHEN l.medicine_id IS NOT NULL THEN 'pharmacy' ELSE 'pos-shop' END AS channel,
-        coalesce(l.medicine_id,l.shop_sku_id)::text AS sku_key,l.sku,l.label,l.quantity AS units,
+        ${clinicKey} AS sku_key,${clinicCode} AS sku,${clinicLabel} AS label,l.quantity AS units,
         l.quantity::numeric*l.unit_minor AS gross,l.discount_minor AS discount,
         l.quantity::numeric*l.unit_minor-l.discount_minor AS proceeds,
         CASE WHEN l.quantity=cost.units THEN cost.amount END AS cost
       FROM priyopet_workspace.invoice_lines l JOIN priyopet_workspace.invoices i ON i.id=l.invoice_id
+      ${catalogue}
       LEFT JOIN LATERAL (
         SELECT sum(a.units) AS units,sum(a.units::numeric*a.cost_minor) AS amount FROM priyopet_workspace.invoice_allocations a
         WHERE a.line_id=l.id AND l.medicine_id IS NOT NULL
@@ -122,8 +134,7 @@ export function mountOperationalReports(app:Express,api:string,handle:WorkspaceH
       ) cost ON cost.units IS NOT NULL
       WHERE i.status='issued' AND (l.medicine_id IS NOT NULL OR l.shop_sku_id IS NOT NULL) AND ${dayRange(sql`i.issued_at`,p)}
       UNION ALL
-      SELECT 'web-verified',coalesce(l.sku_id::text,l.variant_public_id,l.product_public_id),
-        coalesce(l.variant_public_id,l.product_public_id),concat_ws(' · ',l.name,l.variant_label),l.quantity,
+      SELECT 'web-verified',${webKey},${webCode},${webLabel},l.quantity,
         l.quantity::numeric*l.regular_minor,l.discount_minor,l.total_minor,
         CASE WHEN l.quantity=cost.units THEN cost.amount END
       FROM priyopet_sales.order_lines l JOIN priyopet_sales.shop_payment_decisions d ON d.order_id=l.order_id AND d.outcome='Verified'
@@ -140,13 +151,11 @@ export function mountOperationalReports(app:Express,api:string,handle:WorkspaceH
       FROM priyopet_workspace.product_refund_allocations x JOIN priyopet_workspace.product_returns r ON r.id=x.return_id
       JOIN priyopet_workspace.invoice_lines l ON l.id=r.line_id WHERE ${dayRange(sql`x.recorded_at`,p)}
       UNION ALL
-      SELECT 'web-verified',coalesce(l.sku_id::text,l.variant_public_id,l.product_public_id),
-        coalesce(l.variant_public_id,l.product_public_id),concat_ws(' · ',l.name,l.variant_label),r.units,0,0
+      SELECT 'web-verified',${webKey},${webCode},${webLabel},r.units,0,0
       FROM priyopet_workspace.web_return_intakes i JOIN priyopet_workspace.web_return_requests r ON r.id=i.request_id
       JOIN priyopet_sales.order_lines l ON l.id=r.line_id WHERE i.outcome='received' AND ${dayRange(sql`i.recorded_at`,p)}
       UNION ALL
-      SELECT 'web-verified',coalesce(l.sku_id::text,l.variant_public_id,l.product_public_id),
-        coalesce(l.variant_public_id,l.product_public_id),concat_ws(' · ',l.name,l.variant_label),0,
+      SELECT 'web-verified',${webKey},${webCode},${webLabel},0,
         CASE WHEN d.outcome='refund' THEN d.amount_minor ELSE 0 END,CASE WHEN d.outcome='credit_adjustment' THEN d.amount_minor ELSE 0 END
       FROM priyopet_workspace.web_return_postings p JOIN priyopet_workspace.web_return_decisions d ON d.request_id=p.request_id
       JOIN priyopet_workspace.web_return_requests r ON r.id=p.request_id JOIN priyopet_sales.order_lines l ON l.id=r.line_id
@@ -174,7 +183,9 @@ export function mountOperationalReports(app:Express,api:string,handle:WorkspaceH
     ${term?sql`AND (coalesce(c.sku,a.sku) ILIKE ${term} OR coalesce(c.label,a.label) ILIKE ${term})`:sql``}
     ORDER BY channel,coalesce(c.units::numeric,0) DESC,sku_key`)).rows;
     return result(ctx,p,'product-sales','পণ্য বিক্রয় / Product sales · poisha',rows,[
-      {key:'channel',header:'Channel / basis'},{key:'sku',header:'SKU'},{key:'label',header:'Product'},{key:'units',header:'Units'},
+      {key:'channel',header:'Channel / basis'},
+      {key:'sku',header:byProduct?'Product ID or medicine code':'SKU',bengali:byProduct?'পণ্যের আইডি বা ওষুধের কোড':undefined},
+      {key:'label',header:'Product'},{key:'units',header:'Units'},
       {key:'gross_minor',header:'Gross'},{key:'discount_minor',header:'Discount'},{key:'sales_minor',header:'After discounts'},
       {key:'return_intake',header:'Return intake units'},{key:'cogs_minor',header:'Known COGS'},{key:'gross_margin_minor',header:'Known gross margin'},
       {key:'settled_refunds_minor',header:'Posted / allocated refunds'},{key:'credit_minor',header:'Posted credit adjustments'},

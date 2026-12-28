@@ -20,6 +20,8 @@ const fileFields = z.object({ kind: kinds, caption: z.string().trim().max(500).d
 const uploadIntent = fileFields.extend({
   mediaType: medicalMediaTypes, bytes: z.number().int().positive(), checksum: z.string().regex(/^[a-f0-9]{64}$/),
 });
+const downloadInput = z.object({token:z.string().regex(/^[a-f\d]{64}$/),transport:z.literal('signed').optional()}).strict();
+export const privateFileInputs = {fileFields,uploadIntent,download:downloadInput};
 type UploadIntent = PrivateUpload & {kind: z.infer<typeof kinds>; caption: string; captured_on: string | null; completed_at: Date | null};
 
 function validateBlob(buffer: Buffer) {
@@ -165,7 +167,7 @@ export function mountPrivateFiles(app: Express, api: string, handle: WorkspaceHa
   }));
   app.post(api + '/files/:id/download', handle(photoRoles, async (ctx) => {
     const file = await fileContext(ctx,'share');
-    const { token, transport } = z.object({ token: z.string().regex(/^[a-f\d]{64}$/),transport:z.literal('signed').optional() }).strict().parse(ctx.req.body);
+    const { token, transport } = downloadInput.parse(ctx.req.body);
     await first(ctx.tx, sql`DELETE FROM priyopet_workspace.file_grants WHERE digest=${hashToken(token)}
       AND file_id=${file.id} AND staff_id=${ctx.actor} AND expires_at>now() RETURNING digest`, 'File grant is unavailable');
     let payload:Buffer;

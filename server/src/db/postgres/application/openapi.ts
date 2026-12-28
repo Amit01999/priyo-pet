@@ -24,8 +24,8 @@ function security(endpoint:Endpoint) {
   const auth=endpoint.authentication;
   if(auth==='staff'||auth==='customer') return [{BearerSession:[]}];
   if(auth.includes('cookie-write')) return [];
-  if(auth.includes('staff-cookie'))return [{StaffRefresh:[]}];
-  if(auth.includes('customer-cookie'))return [{CustomerRefresh:[]}];
+  if(auth.includes('staff-cookie'))return [{StaffRefresh:[]},{StaffSecureRefresh:[]}];
+  if(auth.includes('customer-cookie'))return [{CustomerRefresh:[]},{CustomerSecureRefresh:[]}];
   return [];
 }
 for(const endpoint of inventory.endpoints){
@@ -87,7 +87,10 @@ return {
     description:'Uses the isolated route inventory, shared request validators and explicit response types. Coverage metadata distinguishes runtime-derived requests from inventory entries.'},
   paths,components:{securitySchemes:{
     BearerSession:{type:'http',scheme:'bearer',bearerFormat:'JWT'},
+    WorkerBearer:{type:'http',scheme:'bearer',description:'Separate, environment-scoped worker credential'},
     StaffRefresh:{type:'apiKey',in:'cookie',name:'priyoPgStaffRefresh'},CustomerRefresh:{type:'apiKey',in:'cookie',name:'priyoPgCustomerRefresh'},
+    StaffSecureRefresh:{type:'apiKey',in:'cookie',name:'__Secure-priyoPgStaffRefresh'},
+    CustomerSecureRefresh:{type:'apiKey',in:'cookie',name:'__Secure-priyoPgCustomerRefresh'},
   },schemas:{
     Success:{type:'object',required:['success'],properties:{success:{type:'boolean',enum:[true]},message:{type:'string'},data:{}}},
     Error:{type:'object',required:['success','message','errorCode'],properties:{success:{type:'boolean',enum:[false]},message:{type:'string'},errorCode:{type:'string'},

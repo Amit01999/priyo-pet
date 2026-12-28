@@ -11,6 +11,7 @@ export const attachmentSizeCeiling=16*1024*1024;
 const documentClass=z.object({maxBytes:z.number().int().positive().max(attachmentSizeCeiling),
   types:z.array(medicalMediaTypes).min(1).max(3).refine(values=>new Set(values).size===values.length)}).strict();
 const documentPolicies=z.record(documentKinds,documentClass);
+export const saveDocumentSettings=z.object({revision:z.number().int().nonnegative(),policies:documentPolicies}).strict();
 
 export async function readDocumentSettings(tx:Scope) {
   const {rows:[entry]}=await tx.db.execute<{value:unknown;revision:number}>(sql`SELECT value,revision FROM priyopet_workspace.workspace_settings
@@ -26,7 +27,7 @@ export function mountDocumentSettings(app:Express,api:string,handle:WorkspaceHan
   app.get(path,handle(admins,async({tx})=>readDocumentSettings(tx)));
   app.patch(path,handle(admins,async ctx=>{
     if(process.env.PRIYOPET_SQL_MANAGED_DOCUMENT_POLICY_APPROVED!=='1')throw Forbidden('Medical storage policy requires owner approval');
-    const input=z.object({revision:z.number().int().nonnegative(),policies:documentPolicies}).strict().parse(ctx.req.body);
+    const input=saveDocumentSettings.parse(ctx.req.body);
     await ctx.tx.db.execute(sql`SELECT pg_advisory_xact_lock(30901,13)`);
     const current=await readDocumentSettings(ctx.tx);
     if(input.revision!==current.revision)throw Conflict('Medical storage policy changed. Reload before saving.','WORKFLOW_CONFLICT');

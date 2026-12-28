@@ -65,23 +65,27 @@ export function configureMessageTransport(config: { whatsapp?:WhatsAppConfig; em
   };
 }
 
-const event = z.object({ entry:z.array(z.object({ changes:z.array(z.object({value:z.object({
+export const whatsappEvent = z.object({ entry:z.array(z.object({ changes:z.array(z.object({value:z.object({
   metadata:z.object({phone_number_id:z.string()}),
   messages:z.array(z.object({id:z.string().max(200).optional(),timestamp:z.string().optional(),
     type:z.string(),from:z.string(),text:z.object({body:z.string()}).optional()})).optional(),
   statuses:z.array(z.object({id:z.string().max(200),status:z.string()})).optional(),
 })})).max(100) })).max(100) });
+export const whatsappSignature = z.string().regex(/^sha256=[a-f\d]{64}$/);
+export const whatsappVerification = z.object({
+  'hub.mode':z.literal('subscribe'), 'hub.verify_token':z.string(), 'hub.challenge':z.string().regex(/^\d{1,100}$/),
+});
 
 /** accepts only an authenticated Meta envelope obtained from an approved receiver using unmodified request bytes */
 export async function recordWhatsAppCallback(repository:CommerceRepository,input:{
   body:Buffer; signature:string; configuredPhoneId:string; webhookSecret:string;
 }) {
-  if(input.body.length>256*1024 || !/^sha256=[a-f\d]{64}$/.test(input.signature)) return false;
+  if(input.body.length>256*1024 || !whatsappSignature.safeParse(input.signature).success) return false;
   const expected=createHmac('sha256',input.webhookSecret).update(input.body).digest();
   if(!timingSafeEqual(expected,Buffer.from(input.signature.slice(7),'hex'))) return false;
   let raw:unknown;
   try { raw=JSON.parse(input.body.toString('utf8')); } catch { return false; }
-  const parsed=event.safeParse(raw);
+  const parsed=whatsappEvent.safeParse(raw);
   if(!parsed.success) return false;
   const retention=z.coerce.number().int().min(1).max(24*30).safeParse(process.env.PRIYOPET_SQL_INBOUND_RETENTION_HOURS);
   const capture=process.env.PRIYOPET_SQL_CAPTURE_INBOUND_APPROVED==='1'&&retention.success;
@@ -130,13 +134,11 @@ export function mountWhatsAppReceiver(app:Express,repository:CommerceRepository,
   const path='/api/providers/whatsapp/webhook';
   const proof=(value:string)=>createHash('sha256').update(value).digest();
   app.get(path,(req,res)=>{
-    const token=req.query['hub.verify_token'];
-    const challenge=req.query['hub.challenge'];
-    if(req.query['hub.mode']!=='subscribe'||typeof token!=='string'||!timingSafeEqual(proof(token),proof(config.verifyToken))||
-        typeof challenge!=='string'||!/^\d{1,100}$/.test(challenge)){
+    const input=whatsappVerification.safeParse(req.query);
+    if(!input.success||!timingSafeEqual(proof(input.data['hub.verify_token']),proof(config.verifyToken))){
       res.sendStatus(403);return;
     }
-    res.type('text/plain').send(challenge);
+    res.type('text/plain').send(input.data['hub.challenge']);
   });
   app.post(path,express.raw({type:'application/json',limit:'256kb',inflate:false}),async (req,res,next)=>{
     if(!Buffer.isBuffer(req.body)){res.sendStatus(415);return;}

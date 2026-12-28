@@ -21,7 +21,7 @@ const locale = z.enum(['bn-BD','en-BD']);
 export const commissionRange=z.object({from:calendarDate,to:calendarDate,format:z.enum(['json','csv','pdf']).default('json'),
   locale:z.enum(['en-BD','bn-BD']).default('en-BD'),
   doctorId:z.string().regex(/^[\da-f]{24}$/).optional(),serviceCode:z.string().trim().min(1).max(32).optional(),
-  breakdown:z.enum(['doctor','rate']).default('doctor'),
+  breakdown:z.enum(['doctor','rate','invoice']).default('doctor'),
 }).strict().refine(r=>r.from<=r.to&&Date.parse(r.to)-Date.parse(r.from)<=366*86_400_000,'Choose a date range of at most 366 days');
 const managers = operational;
 const contactRoles = [...reception,...operational];
@@ -311,12 +311,14 @@ export function mountBusiness(app: Express, api: string, handle: WorkspaceHandle
   },201));
   app.get(api+'/reports/commissions',handle(managers,async (ctx)=>{
     const p = commissionRange.parse(ctx.req.query);
-    const byRate=p.breakdown==='rate';
+    const byInvoice=p.breakdown==='invoice';
+    const byRate=p.breakdown!=='doctor';
     const summary=await ctx.tx.db.execute<{id:string;doctor:string;visits:string;basis:string;commission:string;
-      service?:string;rate_bps?:number;rate_date?:string}>(sql`
-      SELECT a.public_id${byRate?sql`||':'||r.id::text`:sql``} AS id,a.name AS doctor,
+      service?:string;rate_bps?:number;rate_date?:string;invoice_number?:string|null;issued_on?:string|null}>(sql`
+      SELECT a.public_id${byRate?sql`||':'||r.id::text`:sql``}${byInvoice?sql`||':'||i.id::text`:sql``} AS id,a.name AS doctor,
       count(DISTINCT i.visit_id)::text AS visits,sum(e.basis_minor)::text AS basis,sum(e.amount_minor)::text AS commission
       ${byRate?sql`,r.service_code AS service,e.basis_points AS rate_bps,r.effective_on::text AS rate_date`:sql``}
+      ${byInvoice?sql`,i.number AS invoice_number,(i.issued_at AT TIME ZONE 'Asia/Dhaka')::date::text AS issued_on`:sql``}
       FROM priyopet_workspace.commission_entries e JOIN priyopet_workspace.commission_rates r ON r.id=e.rate_id
       JOIN priyopet_identity.accounts a ON a.id=r.doctor_id JOIN priyopet_workspace.invoice_lines l ON l.id=e.line_id
       JOIN priyopet_workspace.invoices i ON i.id=l.invoice_id
@@ -324,15 +326,17 @@ export function mountBusiness(app: Express, api: string, handle: WorkspaceHandle
         AND e.posted_at < ((${p.to}::date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')
       ${p.doctorId?sql`AND a.public_id=${p.doctorId}`:sql``}
       ${p.serviceCode?sql`AND r.service_code=${p.serviceCode.toUpperCase()}`:sql``}
-      GROUP BY a.id,a.name${byRate?sql`,r.id,r.service_code,r.effective_on,e.basis_points`:sql``}
-      ORDER BY a.name,a.id${byRate?sql`,r.service_code,r.effective_on,e.basis_points`:sql``}`);
+      GROUP BY a.id,a.name${byRate?sql`,r.id,r.service_code,r.effective_on,e.basis_points`:sql``}${byInvoice?sql`,i.id`:sql``}
+      ORDER BY a.name,a.id${byRate?sql`,r.service_code,r.effective_on,e.basis_points`:sql``}${byInvoice?sql`,i.issued_at,i.id`:sql``}`);
     await auditWorkspace(ctx,'report.viewed','commissions');
     if(p.format==='json')return summary.rows;
     const bn=p.locale==='bn-BD';
     const columns=[{key:'doctor',header:bn?'চিকিৎসক':'Doctor'},
+      ...(byInvoice?[{key:'invoice_number',header:bn?'চালান নম্বর':'Invoice number'},{key:'issued_on',header:bn?'চালানের তারিখ':'Invoice date'}]:[]),
       ...(byRate?[{key:'service',header:bn?'সেবা':'Service'},{key:'rate_bps',header:bn?'হার (বেসিস পয়েন্ট)':'Rate (basis points)'},
         {key:'rate_date',header:bn?'কার্যকর তারিখ':'Rate effective date'}]:[]),
-      {key:'visits',header:bn?'পরামর্শ':'Visits'},{key:'basis',header:bn?'স্বীকৃত হিসাবের ভিত্তি (পয়সা)':'Recognized basis (poisha)'},
+      ...(!byInvoice?[{key:'visits',header:bn?'পরামর্শ':'Visits'}]:[]),
+      {key:'basis',header:bn?'স্বীকৃত হিসাবের ভিত্তি (পয়সা)':'Recognized basis (poisha)'},
       {key:'commission',header:bn?'কমিশন (পয়সা)':'Commission (poisha)'}];
     if(p.format==='pdf'){
       ctx.res.set({'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="commissions.pdf"'});

@@ -30,6 +30,7 @@ export default function Registry() {
   const [params,setParams]=useSearchParams();
   const selected=params.get('client')??'';
   const petId=params.get('pet')??'';
+  const samePhoneAs=params.get('samePhoneAs')??'';
   const [search,setSearch]=useState('');
   const term=useDeferredValue(search);
   const [page,setPage]=useState(1);
@@ -38,7 +39,8 @@ export default function Registry() {
   const [mergeSearch,setMergeSearch]=useState('');
   const command=useCommand();
   const preferences=useWorkspace<{deniedAreas:string[]}>('/preferences');
-  const listing=useWorkspace<{data:Row[];total:number;limit:number}>(section.current==='directory'?'/clients?'+new URLSearchParams({search:term,page:String(page)}):null);
+  const listing=useWorkspace<{data:Row[];total:number;limit:number}>(section.current==='directory'?
+    '/clients?'+new URLSearchParams({search:term,page:String(page),...(samePhoneAs?{samePhoneAs}:{})}):null);
   const detail=useWorkspace<{client:Row;pets:Row[];summary:Row;consent:Row[]}>(selected&&section.current==='record'?'/clients/'+encodeURIComponent(selected):null);
   const mergeTargets=useWorkspace<{data:Row[]}>(editable&&selected&&mergeSearch.trim().length>=2?
     '/clients?'+new URLSearchParams({search:mergeSearch,limit:'25'}):null);
@@ -48,7 +50,7 @@ export default function Registry() {
     preferences.data&&!preferences.data.deniedAreas.includes('clinical')?
     '/clients/'+encodeURIComponent(selected)+'/appointments?page='+appointmentPage:null,true);
   function openClient(id:string,pet?:string) {
-    setAppointmentPage(1);setEditingPet(false);
+    setAppointmentPage(1);setEditingPet(false);setMergeSearch('');
     setParams(previous=>{
       const next=new URLSearchParams(previous);
       next.set('section','record');
@@ -59,6 +61,16 @@ export default function Registry() {
   }
   function linkFor(view:string,tab:string,pet?:string) {
     return '?'+new URLSearchParams({view,section:tab,client:selected,...(pet?{pet}:{})});
+  }
+  function filterBySharedPhone(id?:string) {
+    setSearch('');setPage(1);
+    setParams(previous=>{
+      const next=new URLSearchParams(previous);
+      next.set('section','directory');
+      if(id)next.set('samePhoneAs',id);
+      else next.delete('samePhoneAs');
+      return next;
+    });
   }
   const personFields=(person?:Row):Field[]=>[
     {name:'name',label:t('Client name','অভিভাবকের নাম'),required:true,initial:String(person?.name??'')},
@@ -91,6 +103,10 @@ export default function Registry() {
   return <>
     <WorkspaceSections sections={sections} {...section}/>
     {section.current==='directory'&&<Panel title={t('Clients and pets','অভিভাবক ও পোষা প্রাণী')}>
+      {samePhoneAs&&<div className="mb-3 flex flex-wrap items-center gap-3">
+        <p role="status">{t('Showing active records with the same phone number.','একই ফোন নম্বরের সক্রিয় রেকর্ড দেখানো হচ্ছে।')}</p>
+        <Button size="sm" variant="outline" onClick={()=>filterBySharedPhone()}>{t('Clear shared-phone filter','একই ফোন নম্বরের ফিল্টার সরান')}</Button>
+      </div>}
       <Input className="mb-4" placeholder={t('Search by client, phone or pet name','নাম, ফোন বা পোষা প্রাণী দিয়ে খুঁজুন')}
         aria-label={t('Search by client, phone or pet name','নাম, ফোন বা পোষা প্রাণী দিয়ে খুঁজুন')}
         value={search} onChange={e=>{setSearch(e.target.value);setPage(1);}} />
@@ -132,6 +148,10 @@ export default function Registry() {
         </div>
         <WorkspaceSections sections={profiles} {...profile}/>
         {profile.current==='overview'&&<>
+          {client.shared_phone&&<div className="mb-4 flex flex-wrap items-center gap-3 rounded border px-3 py-2">
+            <p>{t('This phone is shared by multiple active client records.','এই ফোন নম্বর একাধিক সক্রিয় অভিভাবকের রেকর্ডে রয়েছে।')}</p>
+            <Button size="sm" variant="outline" onClick={()=>filterBySharedPhone(selected)}>{t('Review matching records','মিলে যাওয়া রেকর্ড দেখুন')}</Button>
+          </div>}
           <dl className="workspace-profile-summary mb-4">
             {[[t('Phone','ফোন'),client.phone],[t('WhatsApp','হোয়াটসঅ্যাপ'),client.whatsapp_phone??client.phone],
               [t('Email','ইমেইল'),client.email],[t('Address','ঠিকানা'),client.address],

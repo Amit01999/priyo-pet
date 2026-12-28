@@ -38,6 +38,7 @@ const petPatch = petFields.partial().extend({ revision: z.number().int().nonnega
 export const registryInputs={
   createClient:clientFields.extend({pet:petIntake.optional()}).strict(),
   editClient:clientPatch,createPet:petIntake,editPet:petPatch,
+  directory:pagination.extend({samePhoneAs:uuid.optional()}),
 };
 export const auditDirectory=pagination.omit({search:true}).extend({
   action:z.string().trim().min(1).max(100).regex(/^[\w.-]+$/).optional(),
@@ -167,11 +168,13 @@ export function mountWorkspace(app: Express, identity: { auth: IdentityService }
   }));
 
   app.get(api + '/clients', handle(registryRead, async ({ tx, req }) => {
-    const query = pagination.parse(req.query);
+    const query = registryInputs.directory.parse(req.query);
     const search = query.search ? escapeLike(query.search) : '%';
     const searchPhone = query.search && isValidBdPhone(query.search) ? bdPhone.parse(query.search) : '';
     const where = sql`WHERE c.archived_at IS NULL AND (c.name ILIKE ${search} OR c.phone ILIKE ${search} OR
-      c.phone = ${searchPhone} OR EXISTS (SELECT 1 FROM priyopet_workspace.pets p WHERE p.client_id=c.id AND p.archived_at IS NULL AND p.name ILIKE ${search}))`;
+      c.phone = ${searchPhone} OR EXISTS (SELECT 1 FROM priyopet_workspace.pets p WHERE p.client_id=c.id AND p.archived_at IS NULL AND p.name ILIKE ${search}))
+      ${query.samePhoneAs?sql`AND EXISTS (SELECT 1 FROM priyopet_workspace.clients source
+        WHERE source.id=${query.samePhoneAs} AND source.archived_at IS NULL AND source.phone=c.phone)`:sql``}`;
     const rows = (await tx.db.execute(sql`SELECT c.id,c.name,c.phone,c.email,c.locale,c.revision
       FROM priyopet_workspace.clients c ${where} ORDER BY c.name,c.id LIMIT ${query.limit} OFFSET ${(query.page-1)*query.limit}`)).rows;
     const totals = await first<{ total: number }>(tx, sql`SELECT count(*)::int AS total FROM priyopet_workspace.clients c ${where}`);
@@ -191,8 +194,9 @@ export function mountWorkspace(app: Express, identity: { auth: IdentityService }
   }, 201));
   app.get(api + '/clients/:id', handle(registryRead, async ({ tx, req }) => {
     const id = uuid.parse(req.params.id);
-    const client = await first(tx, sql`SELECT id,name,phone,whatsapp_phone,email,address,notes,locale,revision,created_at FROM priyopet_workspace.clients
-      WHERE id=${id} AND archived_at IS NULL`);
+    const client = await first(tx, sql`SELECT c.id,c.name,c.phone,c.whatsapp_phone,c.email,c.address,c.notes,c.locale,c.revision,c.created_at,
+        EXISTS (SELECT 1 FROM priyopet_workspace.clients other WHERE other.phone=c.phone AND other.id<>c.id AND other.archived_at IS NULL) AS shared_phone
+      FROM priyopet_workspace.clients c WHERE c.id=${id} AND c.archived_at IS NULL`);
     const pets = (await tx.db.execute(sql`SELECT id,name,species,breed,sex,birth_date,color,microchip,notes,intake_warning,revision FROM priyopet_workspace.pets
       WHERE client_id=${id} AND archived_at IS NULL ORDER BY name,id`)).rows;
     const summary = await first<{ outstanding_minor:string;last_visit:Date|null }>(tx,sql`SELECT

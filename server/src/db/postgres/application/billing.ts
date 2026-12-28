@@ -29,6 +29,20 @@ const lineInput = z.discriminatedUnion('kind',[
     quantity:z.number().int().min(1).max(10000) }).strict(),
 ]);
 const request = z.object({ key:uuid, clientId:uuid, visitId:uuid.optional(), lines:z.array(lineInput).min(1).max(75) }).strict();
+export const billingInputs = {
+  create:request,
+  discount:z.object({lineId:uuid,discount:money,reason:label,revision:z.number().int().nonnegative()}).strict(),
+  issue:z.object({confirmed:z.literal(true),revision:z.number().int().nonnegative().optional()}).strict(),
+  invoiceFormat:z.object({format:z.enum(['a4','thermal']).default('a4')}),
+  refundAllocation:z.object({settlementId:uuid,amount,reason:label}).strict(),
+  refund:z.object({receiptId:uuid,amount,reason:label}).strict(),
+  authorizeRefund:z.object({detail:label}).strict(),
+  decideRefund:z.object({approved:z.boolean(),detail:label,proof:label.optional()}).strict(),
+  openCash:z.object({opening:money}).strict(),
+  adjustCash:z.object({key:uuid,direction:z.enum(['in','out']),amount,reason:label}).strict(),
+  decideCashAdjustment:z.object({approved:z.boolean(),reason:label}).strict(),
+  closeCash:z.object({counted:money,note:label}).strict(),
+};
 
 function requirePosting() {
   if (!financeEnabled()) throw Forbidden('Financial posting requires an approved billing and payment policy');
@@ -146,7 +160,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
   }));
   app.post(api + '/invoices', handle(cashierRoles, async (ctx) => {
     const { tx,actor } = ctx;
-    const input = request.parse(ctx.req.body);
+    const input = billingInputs.create.parse(ctx.req.body);
     const fingerprint = hashToken(JSON.stringify(input));
     await tx.db.execute(sql`SELECT pg_advisory_xact_lock(30911,hashtext(${actor+':'+input.key}))`);
     const existing = await tx.db.execute<{ id:string; request_fingerprint:string }>(sql`SELECT id,request_fingerprint
@@ -228,7 +242,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
     requirePosting();
     if(process.env.PRIYOPET_SQL_DISCOUNT_POLICY_APPROVED!=='1') throw Forbidden('Discounts require an approved policy');
     const id=uuid.parse(ctx.req.params.id);
-    const data=z.object({lineId:uuid,discount:money,reason:label,revision:z.number().int().nonnegative()}).strict().parse(ctx.req.body);
+    const data=billingInputs.discount.parse(ctx.req.body);
     const {tx}=ctx;
     const invoice=await first<{status:string;revision:number;discount_minor:string;subtotal_minor:string}>(tx,sql`SELECT status,revision,
       discount_minor::text,subtotal_minor::text FROM priyopet_workspace.invoices WHERE id=${id} FOR UPDATE`);
@@ -249,7 +263,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
   }));
   app.post(api + '/invoices/:id/issue', handle(cashierRoles, async (ctx) => {
     requirePosting();
-    const input=z.object({ confirmed:z.literal(true),revision:z.number().int().nonnegative().optional() }).strict().parse(ctx.req.body);
+    const input=billingInputs.issue.parse(ctx.req.body);
     const id = uuid.parse(ctx.req.params.id);
     const invoice = await first<{ status:string; number:string|null; revision:number }>(ctx.tx,sql`SELECT status,number,revision
       FROM priyopet_workspace.invoices WHERE id=${id} ${ctx.role==='receptionist'?sql`AND created_by=${ctx.actor}`:sql``} FOR UPDATE`);
@@ -333,7 +347,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
   }
   app.get(api + '/invoices/:id/pdf', handle(cashierRoles, async (ctx) => {
     const id = uuid.parse(ctx.req.params.id);
-    const format = z.enum(['a4','thermal']).default('a4').parse(ctx.req.query.format);
+    const {format} = billingInputs.invoiceFormat.parse(ctx.req.query);
     const row=await readInvoice(ctx,id);
     ctx.res.set({ 'Content-Type':'application/pdf', 'Content-Disposition':'attachment; filename="' + row.number + '.pdf"' });
     await auditWorkspace(ctx,'invoice.downloaded','invoice',id);
@@ -403,7 +417,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
     requirePosting();
     if(process.env.PRIYOPET_SQL_REFUND_ALLOCATION_APPROVED!=='1')throw Forbidden('Product refund allocation requires an approved policy');
     const id=uuid.parse(ctx.req.params.id);
-    const data=z.object({settlementId:uuid,amount,reason:label}).strict().parse(ctx.req.body);
+    const data=billingInputs.refundAllocation.parse(ctx.req.body);
     const {tx,actor}=ctx;
     const paid=await first<{invoice_id:string;requested_minor:string}>(tx,sql`SELECT p.invoice_id,r.requested_minor::text
       FROM priyopet_workspace.refund_requests r JOIN priyopet_workspace.receipts p ON p.id=r.receipt_id
@@ -436,7 +450,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
     return {id};
   },201));
   app.post(api + '/refunds', handle(approvals, async (ctx) => {
-    const data = z.object({ receiptId:uuid, amount, reason:label }).strict().parse(ctx.req.body);
+    const data = billingInputs.refund.parse(ctx.req.body);
     const receipt = await first<{ amount_minor:string }>(ctx.tx,sql`SELECT amount_minor::text FROM priyopet_workspace.receipts WHERE id=${data.receiptId}`);
     if (data.amount > BigInt(receipt.amount_minor)) throw BadRequest('Refund exceeds the original payment');
     const row = await first<{ id:string }>(ctx.tx,sql`INSERT INTO priyopet_workspace.refund_requests(receipt_id,requested_minor,reason,requested_by)
@@ -448,7 +462,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
     requirePosting();
     if (process.env.PRIYOPET_SQL_REFUND_POLICY_APPROVED !== '1') throw Forbidden('Refund approval requires an approved policy');
     const id=uuid.parse(ctx.req.params.id);
-    const {detail}=z.object({detail:label}).strict().parse(ctx.req.body);
+    const {detail}=billingInputs.authorizeRefund.parse(ctx.req.body);
     const {tx,actor}=ctx;
     const refund=await first<{requested_by:string;receipt_id:string;requested_minor:string}>(tx,sql`
       SELECT requested_by,receipt_id,requested_minor::text FROM priyopet_workspace.refund_requests WHERE id=${id} FOR UPDATE`);
@@ -475,7 +489,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
     requirePosting();
     if (process.env.PRIYOPET_SQL_REFUND_POLICY_APPROVED !== '1') throw Forbidden('Refund posting requires a separately approved policy');
     const id = uuid.parse(ctx.req.params.id);
-    const input = z.object({ approved:z.boolean(), detail:label, proof:label.optional() }).strict().parse(ctx.req.body);
+    const input = billingInputs.decideRefund.parse(ctx.req.body);
     if (input.approved !== Boolean(input.proof)) throw BadRequest('An approved refund needs evidence of external disposition');
     const {tx,actor}=ctx;
     const refund = await first<{ requested_by:string; receipt_id:string; requested_minor:string }>(tx,sql`
@@ -504,7 +518,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
   app.post(api + '/cash',handle(cashierRoles,async (ctx) => {
     requirePosting();
     if (process.env.PRIYOPET_SQL_CASH_POLICY_APPROVED !== '1') throw Forbidden('Cash closing policy is awaiting approval');
-    const {opening}=z.object({ opening:money }).strict().parse(ctx.req.body);
+    const {opening}=billingInputs.openCash.parse(ctx.req.body);
     const row=await first<{id:string}>(ctx.tx,sql`INSERT INTO priyopet_workspace.cash_sessions(cashier,business_day,opening_minor)
       VALUES (${ctx.actor},(now() AT TIME ZONE 'Asia/Dhaka')::date,${opening.toString()}) RETURNING id`);
     await auditWorkspace(ctx,'drawer.opened','drawer',row.id);
@@ -523,7 +537,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
     requirePosting();
     if(process.env.PRIYOPET_SQL_CASH_POLICY_APPROVED!=='1'||process.env.PRIYOPET_SQL_CASH_ADJUSTMENT_APPROVED!=='1')
       throw Forbidden('Cash movements require an approved policy');
-    const input=z.object({key:uuid,direction:z.enum(['in','out']),amount,reason:label}).strict().parse(ctx.req.body);
+    const input=billingInputs.adjustCash.parse(ctx.req.body);
     const active=await drawer(ctx);
     const delta=(input.direction==='in'?input.amount:-input.amount).toString();
     const insert=await ctx.tx.db.execute<{id:string}>(sql`INSERT INTO priyopet_workspace.cash_adjustments
@@ -543,7 +557,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
     if(process.env.PRIYOPET_SQL_CASH_POLICY_APPROVED!=='1'||process.env.PRIYOPET_SQL_CASH_ADJUSTMENT_APPROVED!=='1')
       throw Forbidden('Cash movements require an approved policy');
     const id=uuid.parse(ctx.req.params.id);
-    const input=z.object({approved:z.boolean(),reason:label}).strict().parse(ctx.req.body);
+    const input=billingInputs.decideCashAdjustment.parse(ctx.req.body);
     const prior=await first<{requested_by:string;closed_at:Date|null}>(ctx.tx,sql`SELECT x.requested_by,c.closed_at
       FROM priyopet_workspace.cash_adjustments x JOIN priyopet_workspace.cash_sessions c ON c.id=x.drawer_id
       WHERE x.id=${id} FOR UPDATE OF c`);
@@ -559,7 +573,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
     requirePosting();
     if (process.env.PRIYOPET_SQL_CASH_POLICY_APPROVED !== '1') throw Forbidden('Cash closing policy is awaiting approval');
     const id=uuid.parse(ctx.req.params.id);
-    const data=z.object({ counted:money,note:label }).strict().parse(ctx.req.body);
+    const data=billingInputs.closeCash.parse(ctx.req.body);
     const {tx,actor}=ctx;
     const session=await first<{ opening_minor:string; closed_at:Date|null }>(tx,sql`SELECT opening_minor::text,closed_at
       FROM priyopet_workspace.cash_sessions WHERE id=${id} AND cashier=${actor} FOR UPDATE`);

@@ -11,11 +11,11 @@ const enabled=()=>process.env.PRIYOPET_SQL_WEB_RETURNS_APPROVED==='1';
 const financial=()=>process.env.PRIYOPET_SQL_FINANCE_POSTING_APPROVED==='1'&&process.env.PRIYOPET_SQL_REFUND_POLICY_APPROVED==='1';
 const disposition=()=>process.env.PRIYOPET_SQL_RETURN_DISPOSITION_APPROVED==='1';
 const blocked=(message:string)=>Conflict(message,'WORKFLOW_CONFLICT');
-const requestInput=z.object({
+export const webReturnInput=z.object({
   key:uuid,lineId:uuid,units:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),reason:label,
   kind:z.enum(['physical_return','paid_cancellation']).default('physical_return'),
 }).strict();
-const operation=z.discriminatedUnion('action',[
+export const webReturnReview=z.discriminatedUnion('action',[
   z.object({action:z.literal('intake'),outcome:z.enum(['received','declined']),note:label}).strict(),
   z.object({action:z.literal('disposition'),outcome:z.enum(['quarantine','supplier_return','discard']),note:label}).strict(),
   z.object({action:z.literal('authorize'),outcome:z.enum(['refund','credit_adjustment','declined']),amount:money,note:label}).strict(),
@@ -74,7 +74,7 @@ export function webReturns(repository:CommerceRepository) {
     },
     request(actor:Actor,publicOrder:string,body:unknown) {
       if(!enabled()) throw Forbidden('Online return intake requires an approved policy');
-      const data=requestInput.parse(body);
+      const data=webReturnInput.parse(body);
       return repository.transact(async tx=>{
         await lockActor(tx,actor);
         const order=await loadOrder(tx,actor,publicOrder,true);
@@ -107,7 +107,7 @@ export function webReturns(repository:CommerceRepository) {
     review(actor:Actor,publicOrder:string,returnId:string,body:unknown) {
       if(actor.realm!=='staff'||!enabled())throw Forbidden('Online returns require an approved management policy');
       const id=uuid.parse(returnId);
-      const data=operation.parse(body);
+      const data=webReturnReview.parse(body);
       return repository.transact(async tx=>{
         await lockActor(tx,actor);
         const order=await loadOrder(tx,actor,publicOrder,true);

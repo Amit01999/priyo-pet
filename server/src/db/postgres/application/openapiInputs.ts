@@ -13,7 +13,7 @@ import {blockSlotSchema,unblockSlotSchema} from '../../../validators/slot.valida
 import {objectId} from '../../../validators/primitives.js';
 import {cartRevision,changePassword,deliveryCharge,mfaChallenge,mfaEnrollment,positivePage,resetMfa,shopDirectory} from './requestInputs.js';
 import {clinicInputs} from './clinic.js';
-import {invoiceDirectory,receiptInput} from './billing.js';
+import {billingInputs,invoiceDirectory,receiptInput} from './billing.js';
 import {pagination,uuid} from './workspaceSupport.js';
 import {auditDirectory,registryInputs,staffDirectory} from './workspace.js';
 import {commissionRange} from './business.js';
@@ -21,6 +21,13 @@ import {productReportInput} from './operationalReports.js';
 import {inventoryInputs} from './inventory.js';
 import {lotEvidenceQuery} from './stockReconciliation.js';
 import {smsCallback,smsSignature} from './smsGateway.js';
+import {whatsappEvent,whatsappSignature,whatsappVerification} from './messageTransports.js';
+import {documentDeliveryInput} from './documentDelivery.js';
+import {privateFileInputs} from './privateFiles.js';
+import {saveDocumentSettings} from './documentSettings.js';
+import {governanceInputs} from './governance.js';
+import {webReturnInput,webReturnReview} from './webReturns.js';
+import {logoutSchema,sessionRequest} from '../../../utils/sessionRequest.js';
 
 type Schema=Record<string,unknown>;
 type Operation={ parameters?:Schema[];requestBody?:Schema;[key:string]:unknown };
@@ -73,13 +80,18 @@ export function inputShape(source:z.ZodTypeAny):Schema {
     ...(source._def.exactLength?{minItems:source._def.exactLength.value,maxItems:source._def.exactLength.value}:{}),...description};
   if(source instanceof z.ZodUnion||source instanceof z.ZodDiscriminatedUnion)return {anyOf:source.options.map(inputShape),...description};
   if(source instanceof z.ZodIntersection)return {allOf:[inputShape(source._def.left),inputShape(source._def.right)],...description};
-  if(source instanceof z.ZodRecord)return {type:'object',additionalProperties:inputShape(source.valueSchema),...description};
+  if(source instanceof z.ZodRecord) {
+    const value=inputShape(source.valueSchema);
+    if(source.keySchema instanceof z.ZodEnum)
+      return {type:'object',properties:Object.fromEntries(source.keySchema.options.map((key:string)=>[key,value])),additionalProperties:false,...description};
+    return {type:'object',additionalProperties:value,...description};
+  }
   if(source instanceof z.ZodDate)return {type:'string',format:'date-time',...description};
   return {'x-priyopet-runtime-validation':source._def.typeName,...description};
 }
 
 export type RequestContract={body?:z.ZodTypeAny;query?:z.ZodTypeAny;params?:Record<string,z.ZodTypeAny>;
-  headers?:Record<string,z.ZodTypeAny>;bodyOptional?:boolean;queryOptions?:readonly z.ZodTypeAny[]};
+  headers?:Record<string,z.ZodTypeAny>;bodyOptional?:boolean;queryOptions?:readonly z.ZodTypeAny[];fileField?:string};
 
 export function applyRequestContract(operation:Operation,contract:RequestContract):Operation {
   const query=contract.query?inputShape(contract.query):undefined;
@@ -92,12 +104,21 @@ export function applyRequestContract(operation:Operation,contract:RequestContrac
     const schema=entry.in==='path'&&contract.params?.[String(entry.name)];
     if(schema)entry.schema=inputShape(schema);
   }
+  for(const [name,schema] of Object.entries(contract.params??{})) {
+    if(!parameters.some(entry=>entry.in==='path'&&entry.name===name))
+      parameters.push({name,in:'path',required:true,schema:inputShape(schema)});
+  }
   for(const [name,schema] of keys)parameters.push({name,in:'query',required:required.has(name),schema});
   for(const [name,schema] of Object.entries(contract.headers??{}))
     if(!parameters.some(entry=>entry.in==='header'&&entry.name===name))
       parameters.push({name,in:'header',required:!(schema instanceof z.ZodOptional),schema:inputShape(schema)});
-  return {...operation,parameters,...(contract.body?{
-    requestBody:{required:!contract.bodyOptional,content:{'application/json':{schema:inputShape(contract.body)}}},
+  const body=contract.body?inputShape(contract.body):undefined;
+  if(body&&contract.fileField) {
+    body.properties={...(body.properties as Schema),[contract.fileField]:{type:'string',format:'binary'}};
+    body.required=[...((body.required??[]) as string[]),contract.fileField];
+  }
+  return {...operation,parameters,...(body?{
+    requestBody:{required:!contract.bodyOptional,content:{[contract.fileField?'multipart/form-data':'application/json']:{schema:body}}},
   }:{}),...(alternatives&&{'x-priyopet-query-alternatives':alternatives}),'x-priyopet-request-source':'runtime-validator'};
 }
 
@@ -126,6 +147,10 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('patch',userAuth+'/profile',{body:updateCustomerProfileSchema});
   map('patch',staffAuth+'/password',{body:changePassword});
   map('patch',userAuth+'/password',{body:changePassword});
+  for(const realm of [staffAuth,userAuth]) {
+    map('post',realm+'/refresh',{body:sessionRequest,bodyOptional:true});
+    map('post',realm+'/logout',{body:logoutSchema,bodyOptional:true});
+  }
   map('post',staffAuth+'/mfa/challenge',{body:mfaChallenge},false);
   map('post',staffAuth+'/mfa/enrollment',{body:mfaEnrollment},false);
   map('post',staffAuth+'/mfa/reset/{id}',{params:{id:objectId},body:resetMfa});
@@ -147,6 +172,17 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('get',shop+'/orders',{query:adminListOrdersQuerySchema});
   map('patch',shop+'/orders/{id}/status',{params:{id:objectId},body:updateOrderStatusSchema});
   map('patch',shop+'/orders/{id}/reject-payment',{params:{id:objectId},body:rejectOrderPaymentSchema,bodyOptional:true});
+  for(const orders of [self,shop+'/orders']) {
+    const params={id:objectId};
+    map('get',orders+'/{id}',{params});
+    map('get',orders+'/{id}/invoice.pdf',{params});
+    map('get',orders+'/{id}/returns',{params});
+    map('post',orders+'/{id}/returns',{params,body:webReturnInput});
+  }
+  map('post',shop+'/orders/{id}/returns/{returnId}',{params:{id:objectId,returnId:uuid},body:webReturnReview});
+  map('post',shop+'/orders/{id}/recover-checkout',{params:{id:objectId}});
+  map('patch',shop+'/orders/{id}/verify-payment',{params:{id:objectId}});
+  map('patch',self+'/{id}/cancel',{params:{id:objectId}});
   map('get',publicCampaign+'/slots',{query:slotsQuerySchema});
   map('post',publicCampaign+'/appointments',{body:createAppointmentSchema});
   map('patch',campaign+'/config',{body:updateCampaignConfigSchema});
@@ -177,7 +213,7 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('post',workspace+'/visits/{id}/measurements',{params,body:clinicInputs.measurement});
   map('post',workspace+'/visits/{id}/preventive',{params,body:clinicInputs.preventive});
   map('get',workspace+'/preventive/due',{queryOptions:[clinicInputs.dueCare,clinicInputs.dueState]});
-  map('get',workspace+'/clients',{query:pagination});
+  map('get',workspace+'/clients',{query:registryInputs.directory});
   map('post',workspace+'/clients',{body:registryInputs.createClient});
   map('get',workspace+'/clients/{id}',{params});
   map('patch',workspace+'/clients/{id}',{params,body:registryInputs.editClient});
@@ -189,6 +225,21 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('delete',workspace+'/alerts/{id}',{params});
   map('get',workspace+'/prescriptions/{id}',{params});
   map('get',workspace+'/invoices',{query:invoiceDirectory});
+  map('post',workspace+'/invoices',{body:billingInputs.create});
+  map('get',workspace+'/invoices/{id}',{params});
+  map('patch',workspace+'/invoices/{id}/discount',{params,body:billingInputs.discount});
+  map('post',workspace+'/invoices/{id}/issue',{params,body:billingInputs.issue});
+  map('get',workspace+'/invoices/{id}/pdf',{params,query:billingInputs.invoiceFormat});
+  map('post',workspace+'/invoices/{id}/delivery',{params,body:documentDeliveryInput});
+  map('get',workspace+'/invoices/{id}/receipts',{params});
+  map('post',workspace+'/product-returns/{id}/refund-allocation',{params,body:billingInputs.refundAllocation});
+  map('post',workspace+'/refunds',{body:billingInputs.refund});
+  map('post',workspace+'/refunds/{id}/authorize',{params,body:billingInputs.authorizeRefund});
+  map('post',workspace+'/refunds/{id}/decision',{params,body:billingInputs.decideRefund});
+  map('post',workspace+'/cash',{body:billingInputs.openCash});
+  map('post',workspace+'/cash/adjustments',{body:billingInputs.adjustCash});
+  map('post',workspace+'/cash/adjustments/{id}/decision',{params,body:billingInputs.decideCashAdjustment});
+  map('post',workspace+'/cash/{id}/close',{params,body:billingInputs.closeCash});
   map('get',workspace+'/billing/clients',{query:pagination});
   map('get',workspace+'/billing/outstanding',{query:pagination.omit({search:true})});
   map('get',workspace+'/billing/clients/{id}',{params});
@@ -215,5 +266,23 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('post',workspace+'/lots/{id}/release',{params,body:inventoryInputs.release});
   map('post',workspace+'/lots/{id}/adjustments',{params,body:inventoryInputs.adjust});
   map('get',workspace+'/inventory/lot-evidence',{query:lotEvidenceQuery});
+  map('patch',workspace+'/settings/clinic-profile',{body:governanceInputs.profile});
+  map('patch',workspace+'/settings/medical-documents',{body:saveDocumentSettings});
+  map('patch',workspace+'/settings/system',{body:governanceInputs.system});
+  map('patch',workspace+'/settings/permissions',{body:governanceInputs.restrictions});
+  map('patch',workspace+'/preferences',{body:governanceInputs.preferences});
+  for(const resource of ['pets','visits']) {
+    const files=workspace+'/'+resource+'/{id}/files';
+    map('get',files,{params});
+    map('post',files,{params,body:privateFileInputs.fileFields,fileField:'file'});
+    map('get',files+'/upload-options',{params});
+    map('post',files+'/upload-intent',{params,body:privateFileInputs.uploadIntent});
+    map('post',files+'/upload-intent/{uploadId}/complete',{params:{id:uuid,uploadId:uuid}});
+  }
+  map('post',workspace+'/files/{id}/grant',{params});
+  map('post',workspace+'/files/{id}/download',{params,body:privateFileInputs.download});
+  map('delete',workspace+'/files/{id}',{params});
   map('post','/api/providers/sms/webhook',{body:smsCallback,headers:{'x-priyopet-sms-signature':smsSignature}},false);
+  map('get','/api/providers/whatsapp/webhook',{query:whatsappVerification},false);
+  map('post','/api/providers/whatsapp/webhook',{body:whatsappEvent,headers:{'x-hub-signature-256':whatsappSignature}},false);
 }

@@ -36,6 +36,7 @@ type Role='superadmin'|'admin'|'doctor'|'reviewer'|'manager'|'receptionist'|'des
 const tokens=new Map<Role,string>();
 let app:Express;
 let httpsApp:Express;
+let conditionalApp:Express;
 let connection:Awaited<ReturnType<typeof openPostgres>>;
 let repo:ReturnType<typeof postgresCommerceRepository>;
 let doctorId:string,reviewerId:string,clientId:string,petId:string,visitId:string,medicineId:string,rxId:string;
@@ -93,6 +94,10 @@ beforeAll(async()=>{
   const auth=createIdentityService(repository,{accessKey:randomBytes(32),mfaEncryptionKey:randomBytes(32)},{workspaceStaff:true});
   repo=postgresCommerceRepository(pool);
   app=createPostgresApplication({identity:{auth,repository},repository:repo,origin,ready:async()=>true,merchant:'01700000000',documentation:{}});
+  conditionalApp=createPostgresApplication({identity:{auth,repository},repository:repo,origin,ready:async()=>true,documentation:{},
+    whatsappReceiver:{phoneNumberId:'1000001',verifyToken:'x'.repeat(32),webhookSecret:'y'.repeat(32)},smsReceiverSecret:'z'.repeat(32),
+    privateUploads: {} as NonNullable<Parameters<typeof createPostgresApplication>[0]['privateUploads']>,
+    scheduled:serverlessMaintenance(repo,'fixture-only'),delivery:serverlessMaintenance(repo,'fixture-only')});
   httpsApp=createPostgresApplication({identity:{auth,repository},repository:repo,origin:'https://clinic.example.org',
     ready:async()=>true,httpsProxy:true});
   const email=(role:Role)=>role+'.'+run+'@example.test';
@@ -164,6 +169,30 @@ it('documents successful responses for every mounted operation and preserves cam
     .toEqual(expect.arrayContaining(['customer','stats','recentOrders','orderPage','orderPages']));
 });
 
+it('publishes conditional provider, worker and attachment contracts only when their routes are mounted',async()=>{
+  const {body:normal}=await request(app).get('/api/openapi.json').expect(200);
+  expect(normal.paths['/api/providers/whatsapp/webhook']).toBeUndefined();
+  expect(normal.paths['/api/internal/delivery']).toBeUndefined();
+  const {body}=await request(conditionalApp).get('/api/openapi.json').expect(200);
+  const coverage=body['x-priyopet-contract-coverage'];
+  expect(coverage.explicitResponses).toBe(coverage.operations);
+  expect(coverage.inventoryOnly).toBe(0);
+  expect(body.paths['/api/providers/whatsapp/webhook'].post.parameters).toContainEqual(expect.objectContaining({
+    name:'x-hub-signature-256',in:'header',required:true,
+  }));
+  expect(body.paths['/api/internal/delivery'].get.security).toEqual([{WorkerBearer:[]}]);
+  expect(body.paths['/api/internal/delivery'].get.responses['202']).toBeDefined();
+  const file=body.paths['/api/workspace/visits/{id}/files'].post.requestBody.content['multipart/form-data'].schema;
+  expect(file.required).toEqual(expect.arrayContaining(['file','kind']));
+  expect(file.properties.file.format).toBe('binary');
+  const invoice=body.paths['/api/workspace/invoices'].post.requestBody.content['application/json'].schema;
+  expect(invoice.properties.lines.items.anyOf).toHaveLength(4);
+  expect(body.paths['/api/admin/shop/orders/{id}/returns/{returnId}'].post.parameters).toContainEqual(expect.objectContaining({
+    name:'returnId',in:'path',required:true,schema:expect.objectContaining({format:'uuid'}),
+  }));
+  await request(conditionalApp).get('/api/internal/delivery').expect(401);
+});
+
 it('saves clinic branding with role and revision checks and keeps contact values out of audit snapshot data',async()=>{
   const settings=await data('admin','get','/settings/clinic-profile');
   const profile={displayName:'Synthetic clinic '+run,phone:'01700000000',email:'clinic@example.test',address:'Synthetic address',documentFooter:'Synthetic footer'};
@@ -205,6 +234,10 @@ it('registers a family, warns on normalized duplicates and protects the private 
   expect(duplicate.duplicatePhone).toBe(true);
   expect(duplicate.id).not.toBe(clientId);
   const profile=await data('receptionist','get','/clients/'+clientId);
+  expect(profile.client.shared_phone).toBe(true);
+  const matches=await data('receptionist','get','/clients?samePhoneAs='+clientId);
+  expect(matches.data.map((row:{id:string})=>row.id).sort()).toEqual([clientId,duplicate.id].sort());
+  await call('customer','get','/clients?samePhoneAs='+clientId).expect(401);
   expect(profile.pets).toHaveLength(2);
   expect(profile.pets.find((p:{id:string})=>p.id===petId).intake_warning).toBe('Guardian-reported synthetic concern');
   const audited=await connection.pool.query(`SELECT actor,source,after_state FROM priyopet_workspace.audit
@@ -366,6 +399,10 @@ it('posts a single mixed invoice with FEFO and an independently reconciled servi
   expect(report).toMatchObject([{basis:'9000',commission:'900',visits:'1'}]);
   const rateReport='/reports/commissions?from='+day()+'&to='+day()+'&serviceCode='+serviceCode+'&breakdown=rate';
   expect(await data('manager','get',rateReport)).toMatchObject([{service:serviceCode.toUpperCase(),rate_bps:1000,basis:'9000',commission:'900',visits:'1'}]);
+  const invoiceReport=rateReport.replace('breakdown=rate','breakdown=invoice');
+  expect(await data('manager','get',invoiceReport)).toMatchObject([{invoice_number:issued[0].number,issued_on:day(),basis:'9000',commission:'900'}]);
+  await call('manager','get',invoiceReport+'&format=csv').expect(200).expect('Content-Type',/text\/csv/);
+  await call('receptionist','get',invoiceReport).expect(403);
   await call('manager','get',rateReport+'&format=csv').expect(200).expect('Content-Type',/text\/csv/);
   const inventory=await data('manager','get','/reports/inventory?from='+day()+'&to='+day());
   expect(inventory.find((x:{id:string})=>x.id===medicineId)).toMatchObject({available:'8',expired:'12',purchase_priority:'reorder'});
@@ -476,7 +513,31 @@ it('reconciles historical missing allocations and a linked sale without inventin
   expect((await data('customer','get',shopExport+'?after='+current._id)).orders.every((row:{reference:string})=>row.reference>current._id)).toBe(true);
   const products=await data('manager','get','/reports/products?from='+day()+'&to='+day()+'&channel=web-verified&search='+run);
   expect(products).toContainEqual(expect.objectContaining({credit_minor:'500',return_intake:'1',after_allocations_minor:'3500'}));
+  const grouped=await data('manager','get','/reports/products?from='+day()+'&to='+day()+'&channel=web-verified&breakdown=product&search='+product._id);
+  expect(grouped).toEqual([expect.objectContaining({sku:product._id,units:'2',credit_minor:'500',return_intake:'1',after_allocations_minor:'3500',cogs_minor:null})]);
   expect((await data('admin','get',shop+'/products/'+product._id)).stock).toBe(7);
+});
+
+it('groups two verified variants by product without losing their distinct SKU totals or inventing refunds',async()=>{
+  const product=await data('admin','post',shop+'/products',{name:'Report rollup '+run,hasVariants:true,variants:[
+    {label:'Small',priceRegular:25,priceDiscounted:20,stock:3},
+    {label:'Large',priceRegular:35,priceDiscounted:30,stock:3},
+  ]});
+  for(const variant of product.variants)
+    await call('customer','post','/api/customer/cart/items',{productId:product._id,variantId:variant._id,quantity:1}).expect(200);
+  const order=await data('customer','post',orders,submission());
+  const orderPath=shop+'/orders/'+order._id;
+  await call('admin','patch',orderPath+'/verify-payment',{}).expect(200);
+  await call('admin','patch',orderPath+'/status',{orderStatus:'Cancelled'}).expect(200);
+  const path='/reports/products?from='+day()+'&to='+day()+'&channel=web-verified';
+  const skus=await data('manager','get',path+'&search=Report%20rollup%20'+run);
+  expect(skus.map((row:{sales_minor:string})=>row.sales_minor).sort()).toEqual(['2000','3000']);
+  const productPath=path+'&breakdown=product&search='+product._id;
+  expect(await data('manager','get',productPath)).toEqual([expect.objectContaining({sku:product._id,units:'2',
+    gross_minor:'6000',discount_minor:'1000',sales_minor:'5000',settled_refunds_minor:null,after_allocations_minor:'5000'})]);
+  await call('manager','get',productPath+'&format=csv').expect(200).expect('Content-Type',/text\/csv/);
+  await call('manager','get',productPath+'&format=pdf').expect(200).expect('Content-Type',/application\/pdf/);
+  await call('receptionist','get',productPath).expect(403);
 });
 
 it('queues preventive reminders once and blocks dispatch without opt-in',async()=>{

@@ -35,6 +35,12 @@ const settings = z.object({
 });
 const defaults:z.infer<typeof settings>={clinicLabel:'PriyoPet',defaultLocale:'bn-BD',refreshSeconds:30,
   inventoryVelocityDays:null,inventoryFastUnits:null,inventorySlowUnits:null,clientPhonePolicy:'warning'};
+export const governanceInputs = {
+  profile:z.object({revision:z.number().int().nonnegative(),profile:clinicProfileInput}).strict(),
+  preferences:z.object({locale}).strict(),
+  system:z.object({revision:z.number().int().nonnegative(),settings}).strict(),
+  restrictions:z.object({role:roles,area:areas,restricted:z.boolean()}).strict(),
+};
 
 export async function readWorkspaceSettings(tx:Scope) {
   const result=await tx.db.execute<{ value:unknown; revision:number }>(sql`SELECT value,revision FROM priyopet_workspace.workspace_settings
@@ -58,7 +64,7 @@ export function mountGovernance(app:Express,api:string,handle:WorkspaceHandler) 
   mountDocumentSettings(app,api,handle);
   app.get(api+'/settings/clinic-profile',handle(admins,async ({tx})=>readClinicProfile(tx)));
   app.patch(api+'/settings/clinic-profile',handle(admins,async ctx=>{
-    const input=z.object({revision:z.number().int().nonnegative(),profile:clinicProfileInput}).strict().parse(ctx.req.body);
+    const input=governanceInputs.profile.parse(ctx.req.body);
     await ctx.tx.db.execute(sql`SELECT pg_advisory_xact_lock(30901,12)`);
     const current=await readClinicProfile(ctx.tx);
     if(input.revision!==current.revision)throw Conflict('Clinic profile changed. Reload before saving.','WORKFLOW_CONFLICT');
@@ -104,14 +110,14 @@ export function mountGovernance(app:Express,api:string,handle:WorkspaceHandler) 
       refreshSeconds:config.settings.refreshSeconds,deniedAreas:denied.rows.map(r=>r.area)};
   }));
   app.patch(api+'/preferences',handle(all,async (ctx)=>{
-    const input=z.object({locale}).strict().parse(ctx.req.body);
+    const input=governanceInputs.preferences.parse(ctx.req.body);
     await ctx.tx.db.execute(sql`INSERT INTO priyopet_workspace.staff_preferences(account_id,locale) VALUES(${ctx.actor},${input.locale})
       ON CONFLICT(account_id) DO UPDATE SET locale=excluded.locale,changed_at=now()`);
     return input;
   }));
   app.get(api+'/settings/system',handle(admins,async ({tx})=>readWorkspaceSettings(tx)));
   app.patch(api+'/settings/system',handle(admins,async (ctx)=>{
-    const input=z.object({revision:z.number().int().nonnegative(),settings}).strict().parse(ctx.req.body);
+    const input=governanceInputs.system.parse(ctx.req.body);
     await ctx.tx.db.execute(sql`SELECT pg_advisory_xact_lock(30901,10)`);
     const old=await readWorkspaceSettings(ctx.tx);
     if(input.revision!==old.revision) throw Conflict('Workspace settings changed. Reload before saving.','WORKFLOW_CONFLICT');
@@ -131,7 +137,7 @@ export function mountGovernance(app:Express,api:string,handle:WorkspaceHandler) 
   app.get(api+'/settings/permissions',handle(admins,async ({tx})=>
     (await tx.db.execute(sql`SELECT role,area,added_at FROM priyopet_workspace.role_restrictions ORDER BY role,area`)).rows));
   app.patch(api+'/settings/permissions',handle(['superadmin'],async (ctx)=>{
-    const input=z.object({role:roles,area:areas,restricted:z.boolean()}).strict().parse(ctx.req.body);
+    const input=governanceInputs.restrictions.parse(ctx.req.body);
     await ctx.tx.db.execute(sql`SELECT pg_advisory_xact_lock(30901,11)`);
     const existing=await ctx.tx.db.execute(sql`SELECT role FROM priyopet_workspace.role_restrictions WHERE role=${input.role} AND area=${input.area}`);
     if(input.restricted) await ctx.tx.db.execute(sql`INSERT INTO priyopet_workspace.role_restrictions(role,area,added_by)
