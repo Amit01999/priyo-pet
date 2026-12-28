@@ -13,6 +13,19 @@ The owner confirmed zero repository webhooks and previously confirmed that both 
 
 PP-09, PP-14, PP-22, PP-37 and PP-46 moved out of partial implementation. The tracker records the implementation evidence and remaining approval, setup or verification for each. All 12 baseline protections and 24 parent owner decisions retain their IDs.
 
+## Deployment and verification
+
+| Environment | Verified application commit | Deployment IDs |
+| --- | --- | --- |
+| [Protected staging](https://priyopet-frontend-git-crm-bepros-projects.vercel.app/) | `48cc32896492cde296b78b4d31a13fa8c5c44e75` | Frontend `dpl_58L8DT7vTXX28ncZHNMZnGD345m5` and backend `dpl_ATobz6QvyjzwtNByzddzaRsCUib6` |
+| [Read-only candidate](https://priyopet-frontend-candidate-bepros-projects.vercel.app/) | `48cc32896492cde296b78b4d31a13fa8c5c44e75` | Frontend `dpl_E9dXxCmrYFvpar1qw7p46MpygsEP` and backend `dpl_4UAqTiw7uEKMrMuXpH6EmqRAAG6Q` |
+
+The staging schema has the two additive audit and prescription migrations. Production retains the previously prepared schema and stopped at a read-only preflight. The preflight verified the exact Neon endpoint and direct TLS connection. It reported the newer release schema and PostgreSQL writer fence as pending. The Vercel production-target builds used deployment-specific aliases with protection. The live site's homepage, shop and legacy API health returned HTTP 200. [Vercel routing](https://vercel.com/docs/routing/rewrites)
+
+The expanded hosted smoke found that rewrite captures caused the strict financial report validator to reject a legitimate date range. The final deployment strips only captures that mirror the request path. Tests verify that unexpected client fields and genuine report parameters survive. Fifteen hosted checks covered all six roles, including MFA, operational health, financial reports, a persisted consultation, CRM, invoice queues, pharmacy, purchasing and role denial. The customer scenario included persistent language changes, cart, order history, PDF access, cookie rotation and logout. Hosted workflow coverage used synthetic staging data. Stock posting, dispensing, refunds and provider delivery ran in isolated or mocked regression fixtures where applicable, with no production activation. The final candidate returned HTTP 302 to anonymous frontend and backend requests, HTTP 200 for authenticated same-origin readiness, and HTTP 503 `RELEASE_READ_ONLY` for registration.
+
+The updated frontend passed 41 regression tests, the release/workspace suites passed 46 and the rewrite proxy tests passed six. TypeScript and both builds passed. The disposable PostgreSQL rehearsal proved that a dry run leaves the target untouched, an unfenced writer blocks import, the archive identity is pinned, and replay leaves one customer with zero sessions and outbound jobs. The Atlas database-user inspection method still requires the owner's approved project-read credentials at the actual freeze. [MongoDB Atlas database-user listing](https://www.mongodb.com/docs/api/doc/atlas-admin-api-v2/2025-02-19/operation/operation-listgroupdatabaseusers)
+
 ## Implementation evidence and remaining requirements
 
 | Requirement | Round 9.3.1 evidence | Remaining dependency |
@@ -43,8 +56,8 @@ PP-09, PP-14, PP-22, PP-37 and PP-46 moved out of partial implementation. The tr
 ## Archive findings and recommended dispositions
 
 - Four archived carts refer to four distinct customer IDs absent from the verified snapshot. Keep the cart rows in the encrypted archive and preserve restricted review references. Require independent customer evidence before adopting any cart into an active account. The source snapshot alone cannot establish why those references became orphaned.
-- One historical order lacks original stock movement evidence. The archive contains no `stockmovements` collection. Keep the order, payment and SKU opening balances. Retain the order inventory hold and require receipts or independent stock evidence before a corrective effect.
-- Fourteen ordered image URLs lack proof pairing them with a verified provider record. Retain their URLs and order, review the protected mappings against provider inventory, and leave cleanup authorization off until ownership is proven.
+- One historical order's SKU maps to the catalogue, but no per-line deduction evidence was found. The archive contains no `stockmovements` collection. Keep the order, payment and SKU opening balances. Retain the order inventory hold and require receipts or independent stock evidence before a corrective effect.
+- Fourteen ordered image URLs lack a paired provider registration in the snapshot. Retain their URLs and order, review the protected mappings against provider inventory, and leave cleanup authorization off until ownership is proven.
 
 ## Final migration tooling
 
@@ -52,7 +65,7 @@ Use the guarded `atlas:rehearse` commands from `server`. `production-preflight` 
 
 `restore-and-migrate <archive>` restores into an isolated MongoDB process and plans against Neon without writes. A future `--apply` needs approval bound to the final archive SHA-256. It checks that the PostgreSQL application writer cannot log in and has no active connections, reconfirms source identity and frozen contents, binds the empty database to the archive under an advisory lock, and replays the same conversion if interrupted. Financial, stock, campaign and credential reconciliation runs before the checkpoint becomes ready. Review holds remain durable and prevent a ready result. The restricted report records only the needed identifiers and review details. The current round leaves both the Atlas writer and Neon application runtime configuration in place.
 
-Before actual freeze, record every old API instance, integration and worker, then drain them. Replace source-cluster application writers with read-only grants and verify propagation and zero remaining Atlas write-capable principals. Use distinct source-cluster account identities. Unrelated clusters, shared principals and elevated roles require operator review. The isolated rehearsal revoked writes through already connected MongoDB application clients and restored the original grants. Restoring old Atlas write capability after new PostgreSQL writes requires freezing both ends and reconciling post-cutover database and file activity first.
+Before actual freeze, record every old API instance, integration, Atlas trigger and worker, then drain them. Replace source-cluster application writers with read-only grants and verify propagation and zero remaining Atlas write-capable database principals. Use distinct source-cluster account identities. Unrelated clusters, shared principals and elevated roles require operator review. The isolated rehearsal revoked writes through already connected MongoDB application clients and restored the original grants. Restoring old Atlas write capability after new PostgreSQL writes requires freezing both ends and reconciling post-cutover database and file activity first.
 
 ## Owner decisions and configuration questionnaire
 
