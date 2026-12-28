@@ -48,6 +48,19 @@ MongoDB Atlas remains authoritative. Final import, source writer fence, unresolv
 
 ## Verification and release evidence
 
-The final verification record separates isolated, protected hosted and production-candidate checks. Staging and candidate storage activation remain pending owner-managed Backblaze credentials.
+The release regression suite passed 52 tests, the frontend suite passed 41 tests and the proxy suite passed six tests. Frontend, backend and foundation TypeScript checks and both production builds passed. The frontend build reported outdated Browserslist data and two large minified chunks. Synthetic B2 signing and byte validation were tested without uploading external files. The release diff passed the secret scan and whitespace check.
+
+Staging applied its guarded workspace chain. The dedicated Neon production project `gentle-pond-04205540` advanced to workspace migration 39, with 132 application tables, zero accounts, clients or orders and the PostgreSQL runtime writer login disabled. The new encrypted local archive passed checksum, archive inspection and a fresh loopback restore with the same migration and table counts. The scheduler recognized the valid archive for the same Dhaka day. Backblaze activation in both profiles awaits separate owner-managed credentials.
+
+The reviewed application commit is `8b3812a6095e36e8d6a2ec5cd50f7fb720547014` on `feature/priyopet-crm-upgrade`. The live homepage, shop and documented legacy API health endpoint each returned HTTP 200. GitHub `main` remains at `33bfc62f17ad69dcfafaba272405e27c349d9ff6`.
+
+| Protected release | Frontend deployment | Backend deployment |
+| --- | --- | --- |
+| [Staging](https://priyopet-frontend-git-crm-bepros-projects.vercel.app/) | `dpl_57cADydKaFesNB4ufGWBXXNJCwkC` | `dpl_3wCpfaoEQ2EVGDWX5qX7Q1a39mHc` |
+| [Read-only production candidate](https://priyopet-frontend-candidate-bepros-projects.vercel.app/) | `dpl_9PTYYMWAtnq4aVMmGGE9Jnk7BsmZ` | `dpl_bLJUWM5rYKcH6qGgAnXek3QqTnwq` |
+
+All four Vercel builds reached READY and the protected aliases resolve to the reviewed commit. The staging runtime uses its isolated Neon test data. The candidate still uses a separate restricted reader on the commissioned production database and has no live domain assignment.
+
+The browser passed 17 hosted staging checks across superadmin, administrator, doctor, receptionist, manager and customer. The check covered same-origin PostgreSQL readiness, staff MFA and realm isolation, the new clinic and medical settings reads, financial and pharmacy reporting, a persisted consultation, customer shop export, order ownership, document access, refresh and logout. The read-only candidate returned HTTP 302 for anonymous frontend and backend requests, HTTP 200 for signed-in readiness and HTTP 503 `RELEASE_READ_ONLY` for a write probe. Those checks used synthetic staging accounts and the empty production candidate.
 
 [Implementation tracker](PRIYOPET_IMPLEMENTATION_TRACKER.md) · [Previous readiness report](round-09-03-01-readiness.md)
