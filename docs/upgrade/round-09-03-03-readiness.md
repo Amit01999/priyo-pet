@@ -1,6 +1,6 @@
 # PriyoPet Round 9.3.3 readiness
 
-## Functional changes under verification
+## Functional changes
 
 - The API catalogue documents conditionally mounted WhatsApp, SMS, maintenance and delivery routes, including their authentication and actual response formats. Covered billing, returns, private file and governance request schemas are derived from the same validators as their routes.
 - The product profitability report groups either by SKU and sales channel or by product and sales channel. The screen, CSV and PDF use the same grouping and filters. Online rows still use verified payments, POS rows use issued invoices, and posted refunds and credits remain separate. Product totals leave COGS and margin unknown when any contributing SKU lacks cost evidence. Product grouping uses the product's stable identifier. The display uses the catalogue name for POS and historical name snapshots for online sales.
@@ -64,7 +64,7 @@ Across the 86 requirement and acceptance IDs, the tracker has 38 implemented and
 
 The existing `server/.env` connection was used for read-only extraction. The archive tool streams BSON directly to age encryption from a primary read. It checks collection inventory and a full content digest before and after export. Strictly matching these checks and a verified restore are necessary because a database-scoped `mongodump` without a writer freeze can see changes during execution. [MongoDB archive behavior](https://www.mongodb.com/docs/database-tools/mongodump/)
 
-The encrypted `atlas-BuhxL2` snapshot restored all 73 documents from 12 collections into a fresh loopback MongoDB. Collection counts, index counts and the full content digest matched. The existing converter used a fresh loopback PostgreSQL database and replayed the same snapshot without duplicate imports. Order totals and verified payment totals, order-line snapshots, campaign relationships, stock balances, journals and all four password hashes reconciled with zero differences. The converter left four orphan carts in restricted evidence, preserved 14 image URLs with unresolved ownership, and retained one historical order inventory hold. The guarded result is **review required**. MongoDB remains authoritative. The rehearsal issued no production identity, order, notification or inventory writes.
+The encrypted `atlas-BuhxL2` snapshot restored all 73 documents from 12 collections into a fresh loopback MongoDB. Collection counts, index counts and the full content digest matched. The existing converter used a fresh loopback PostgreSQL database and replayed the same snapshot without duplicate imports. It converted four accounts, 13 products, 14 SKUs, one order and 45 campaign appointments. Order totals and verified payment totals, order-line snapshots, campaign relationships, stock balances, journals and all four password hashes reconciled with zero differences. The converter left four orphan carts in restricted evidence, preserved 14 image URLs with unresolved ownership, and retained one historical order inventory hold. The guarded result is **review required**. MongoDB remains authoritative. The rehearsal issued no production identity, order, notification or inventory writes.
 
 ### Manual writer-freeze gate for a later approved window
 
@@ -79,3 +79,29 @@ The extraction connection currently has roles beyond the migration reader role. 
 ### Rollback boundary
 
 Before the website switch, retain MongoDB as the system of record. If the window is abandoned, keep the Neon writer disabled and restore the exact original Atlas role assignments and worker configuration from the protected inventory under authorized operator control. Preserve the candidate's migration checkpoint and report. An interrupted conversion resumes only with the same archive and a matching freeze. If the source has changed and a new archive is required, use a separately approved clean Neon destination or recovery procedure. A target populated by another archive rejects rebind. After a live switch accepts new writes, stop both writers and reconcile post-switch changes before routing traffic back to Atlas. The migration does not silently discard them.
+
+## Protected release
+
+The initial Vercel uploads omitted tracked modules from the release snapshots. The alias guard rejected those builds. Full Git exports restored the missing files, all four replacement builds reached READY, and only the existing protected aliases were updated to application commit `81e86bf370527829cc58e65b03cf9ee0bbb2457a`.
+
+| Protected release | Frontend deployment | Backend deployment |
+| --- | --- | --- |
+| [Staging](https://priyopet-frontend-git-crm-bepros-projects.vercel.app/) | `dpl_Fxv8ejTJBUrg1dR6qw7Rq5Ahjfz5` | `dpl_FF1Bc6NfzGySF6bXazfjDdnzyYA3` |
+| [Read-only production candidate](https://priyopet-frontend-candidate-bepros-projects.vercel.app/) | `dpl_Aj3Jv319kK3DeLZMXLRVe1c3o7Z8` | `dpl_8RvawoFbshHUFjoaubDqeuuWyqqw` |
+
+The separate authenticated Neon preflight confirmed project `gentle-pond-04205540`, branch `br-dark-sunset-bnlshru0`, schema readiness and disabled application writer login on `priyopet_production`. The public homepage, storefront and legacy API health each returned HTTP 200. GitHub `main` remained at `33bfc62f17ad69dcfafaba272405e27c349d9ff6`.
+
+## Verification results
+
+| Suite or check | Result |
+| --- | --- |
+| Legacy backend | 129 passed across 20 files. |
+| PostgreSQL compatibility and domain regression | 184 passed across 30 files. The initial run passed 175 tests and hit a fixture hook timeout in the HTTP parity file. Its nine tests passed in an isolated rerun with a 60-second setup allowance. Assertions and the repository timeout configuration were preserved. |
+| Release and workspace regression | 55 passed across five files. A focused rerun also passed all five Atlas cutover cases. The focused rerun is included in the 55 total. |
+| Frontend and proxy | 41 frontend and six proxy tests passed. |
+| TypeScript, lint and builds | Frontend, backend and PostgreSQL type checks passed. Frontend and PostgreSQL lint passed, and both local production builds passed. The frontend build reported outdated Browserslist data and large chunks. Four verified Vercel builds reached READY. |
+| Hosted staging | 19 checks passed across all six synthetic roles. Checks included the new same-phone directory filter, product totals, invoice commission breakdown and realm isolation. The storefront passed at viewport widths of 390 and 1024 pixels. A separate generated fixture verified that a sold-out option is skipped by default and a disabled option is excluded. The fixture was archived afterward. |
+| Read-only candidate | Anonymous frontend and backend requests returned 302, authenticated readiness returned 200 and a write probe returned 503 `RELEASE_READ_ONLY`. |
+| Backup scheduler | Windows script parsing, schedule description and the no-connection backup inspection passed. Registered daily execution remains unverified. |
+
+The distinct automated checks total 415 passing tests after the parity rerun. The protected release verification exercised synthetic data. Live B2 uploads, independent recovery, source freeze and the final import remain pending.
