@@ -1,5 +1,7 @@
 # PriyoPet implementation tracker
 
+**Round 9.4.2.** The [86-ID assessment](round-09-04-02-requirement-assessment.md) updates the open requirements, with source paths, synthetic restore evidence and remaining work in the [release and handover report](round-09-04-02-readiness.md). The 12 baseline protections, 24 owner decisions and five deferred IDs retain their previous scope and approval gates.
+
 **Round 9.4.1.** The [separate engineering and operational assessment](round-09-04-01-requirement-assessment.md) retains all 86 requirement and acceptance IDs, 12 baseline protections and 24 owner decisions. The [release evidence](round-09-04-01-readiness.md) covers setup progress, service prices, operating policy, public/editorial and original image preservation, and local recovery. Existing acceptance definitions and history remain in this tracker.
 
 **Round 9.4.** PP-01 and PP-02 gained an initial setup wizard, configurable public branding and verified merchant instructions. PP-12 and PP-45 gained non-destructive media migration, checked B2 renditions and archive-bound catalogue image mapping. PP-66 and PP-67 gained guarded activation and explicit settings and image API contracts. The remaining individual acceptance gates and all 86 requirement and acceptance IDs, 12 baseline protections and 24 decisions are retained. [Round 9.4 evidence and remaining gaps](round-09-04-readiness.md)

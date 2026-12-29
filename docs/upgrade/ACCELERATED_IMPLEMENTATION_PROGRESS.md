@@ -1,8 +1,10 @@
 # Accelerated implementation progress
 
-The isolated PostgreSQL application uses the migration chain through `0039_invoice_clinic_profile.sql`. MongoDB remains the operational system of record. The [individual tracker](PRIYOPET_IMPLEMENTATION_TRACKER.md) retains all 86 requirement and acceptance IDs, 12 baseline IDs and 24 owner decisions.
+The isolated PostgreSQL application uses the migration chain through `0040_doctor_signatures.sql`. MongoDB remains the operational system of record. The [individual tracker](PRIYOPET_IMPLEMENTATION_TRACKER.md) retains all 86 requirement and acceptance IDs, 12 baseline IDs and 24 owner decisions.
 
 ## Round 8 release preparation
+
+**Round 9.4.2.** Application revision `746b0c1` adds variant photo mapping, bilingual sign-in, revisioned appointment message policies, private doctor signatures, verified B2 object version links and combined synthetic recovery evidence. The [release report](round-09-04-02-readiness.md) records verification and the independent cutover gates. Resume from the [19 partial requirements](round-09-04-02-requirement-assessment.md), starting with shared-phone approval and restricted privacy disposition, then the cross-channel ledger, reversal and reporting gaps. In parallel, commission scoped B2 Preview verification and independent daily archive/restore evidence. Atlas remains live and the Neon production writer is fenced.
 
 **Round 9.4.1.** Protected staging and the read-only candidate run application commit `93cd474`. All 424 automated tests passed, both builds passed and Chromium verified six roles, the seven-step wizard, settings, storefront and synthetic PostgreSQL image replacement. The local migration rehearsal replayed 11 image replacements and aliases, and the Windows task captured a verified encrypted backup while the live writer stayed fenced. Hosted B2 checks require the separately scoped temporary Preview key. Resume additional engineering from the [individual assessment](round-09-04-01-requirement-assessment.md), including private doctor signatures, per-variant media and supported financial corrections. [Current release record](round-09-04-01-readiness.md).
 
