@@ -18,7 +18,7 @@ The saved clinic profile supplies public branding, phone, address and opening ho
 
 ## Remaining requirement work
 
-The tracker keeps 86 requirement and acceptance IDs, 12 baseline protections and 24 decision records. The latest classification remains 38 implemented awaiting verification, 17 partially implemented, 14 awaiting broader verification, 6 awaiting external configuration, 6 awaiting owner decisions and 5 future scope. Settings and B2 evidence contribute to PP-01, PP-02, PP-12, PP-45, PP-66 and PP-67. This evidence does not close their wider acceptance criteria.
+The tracker keeps 86 requirement and acceptance IDs, 12 baseline protections and 24 decision records. The current classification is 38 `IMPLEMENTED — UNVERIFIED`, 17 `PARTIALLY IMPLEMENTED`, 14 `AWAITING VERIFICATION`, 6 `AWAITING EXTERNAL CONFIGURATION`, 6 `AWAITING OWNER DECISION` and 5 `FUTURE SCOPE`. Settings and B2 evidence contribute to PP-01, PP-02, PP-12, PP-45, PP-66 and PP-67. Their wider acceptance criteria remain open.
 
 | Area | Remaining work |
 | --- | --- |
@@ -26,6 +26,13 @@ The tracker keeps 86 requirement and acceptance IDs, 12 baseline protections and
 | Admin and UX | Complete role-level, responsive bilingual coverage and connect the remaining business policy controls and reporting actions. Initial setup links to existing policy controls where they exist. |
 | Clinical and finance | Owner-approved dosage and disposition policies, audited discounts, taxes, refund rules, cash close and commission definitions. Existing evidence and financial history remain preserved. |
 | Communications and operations | Approved providers and recipients, recorded consent and delivery acceptance, accountable recovery operators, and restore verification for protected database and file backups. Independent cloud backup activation remains deferred. |
+
+### Owner and external gates
+
+- Confirm the published clinic hours and contacts, owner dashboard review, and business workflow acceptance under D01 and D12–D14. Record the named source-freeze reviewer, production onboarding owner and recovery approver.
+- Confirm stock conversion and lot policy, financial recognition, tender and reference handling, refund authority, drawer closing, return disposition and commission rules under D05–D07 and D18–D21. Configure only approved merchant payment instructions.
+- Approve clinical policy and document/QR privacy under D10–D11, D15–D17 and D22b. The veterinarian supplies dosage decisions. The operator records independent staff account recovery under D02 and D22a.
+- The Backblaze key already supplied is available locally. Approved hosted configuration still needs the restricted key, scoped CORS for direct uploads where enabled, and clinical file acceptance. D08–D10 and D23 also cover protected backup recovery, communications consent and credential handoff. Meta, SMS and SMTP activation depend on approved provider accounts, settings, templates and recipients. See the [owner decision register](phase-03a-v2/09-owner-decisions.md).
 
 ## Approved launch sequence
 
@@ -40,4 +47,19 @@ The tracker keeps 86 requirement and acceptance IDs, 12 baseline protections and
 
 Private bucket, source archive and media read-back verified. The isolated SQL rehearsal registered and replaced 11 product image positions, then replayed without another change. It matched 13 products, 14 SKUs, 1,302 units, one historical order, 45 appointments and four password hashes. Payment, order line, campaign and inventory checks matched. The review remains open for four orphaned carts, an unresolved inventory hold and three external catalogue image references. The source evidence still records all 14 originally unconfirmed references.
 
-The release suite passed 59 tests, the frontend passed 41 and the preview proxy passed six. Backend and frontend production builds and TypeScript checks passed. Full MongoDB and PostgreSQL parity regression and protected hosted verification remain in progress. The protected release and the live production environment are separate acceptance targets.
+All 419 automated tests passed with zero failures in the completed runs. These include 129 legacy backend, 184 PostgreSQL, 59 release, 41 frontend and six Preview proxy tests. The frontend and backend production builds, application and foundation TypeScript checks, scoped lint and whitespace checks passed. The frontend build reported its existing bundle-size and Browserslist warnings. The Windows sandbox initially blocked esbuild and Node test worker creation. The reruns with subprocess access passed. The protected release and the live production environment are separate acceptance targets.
+
+### Hosted release evidence
+
+Both protected release profiles use application commit `5402477ea2bca660fc0f6f7209babf998d38688b`. GitHub `main` remains at `33bfc62f17ad69dcfafaba272405e27c349d9ff6`.
+
+| Profile | Frontend | Frontend deployment | Backend deployment |
+| --- | --- | --- | --- |
+| Protected staging | [Application](https://priyopet-frontend-git-crm-bepros-projects.vercel.app/) · [Setup Wizard](https://priyopet-frontend-git-crm-bepros-projects.vercel.app/admin/workspace?view=settings&section=setup) | `dpl_AGacYBR21YDCx7pe1WXm9d8fL2L4` | `dpl_Drm4w8BBvfwgM2BQLGPyF9UBexWX` |
+| Read-only candidate | [Application](https://priyopet-frontend-candidate-bepros-projects.vercel.app/) | `dpl_FXUdnyt6VLtQnQ1xyaVr312Km28D` | `dpl_FeRWrXgLqpzNFZvS7mRZXVG8RiFJ` |
+
+The hosted candidate returned 302 for anonymous frontend and backend requests, HTTP 200 for authenticated readiness and HTTP 503 `RELEASE_READ_ONLY` for a write attempt. The independent Neon preflight confirmed `gentle-pond-04205540`, `br-dark-sunset-bnlshru0`, `priyopet_production`, schema readiness and a disabled runtime login. The live website remains on Atlas.
+
+Protected Chromium verification passed across all six synthetic roles. Staff checks covered administrator MFA and the four-step Setup Wizard, clinical, reception and manager scope, and finance, pharmacy and recovery views. Customer checks passed for private cart and order history, eligible invoice PDF, account export, refresh rotation after reload and logout. The first browser script raced its own explicit refresh against the application's automatic restore and received `409 REFRESH_CONFLICT`. The focused rerun observed the real cookie rotation and serialized the explicit check with the application lock, then passed. The storefront passed at 390 and 1024 pixels. A separate temporary synthetic product proved default selection of a purchasable variant and exclusion of a disabled variant, and was archived after the check.
+
+Live application routing to B2, approved clinical upload/download with the live key, final Atlas freeze, final import, writer activation and live cutover remain pending. The protected deployment did not receive the production bucket key.
