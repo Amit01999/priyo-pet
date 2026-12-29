@@ -10,6 +10,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { useAdminAuth } from '@/contexts/AdminAuthContext';
 import { adminSession, getApiErrorMessage } from '@/lib/api/client';
 import { StaffFactorRequired } from '@/lib/api/sessionClient';
+import { parseStaffCode, type StaffCodeKind } from '@/lib/staffMfa';
 import logo from '../../../public/logo1.png';
 
 const loginSchema = z.object({
@@ -24,6 +25,7 @@ const AdminLogin = () => {
   const [error, setError] = useState<string | null>(null);
   const [factor, setFactor] = useState<StaffFactorRequired['factor'] | null>(null);
   const [code, setCode] = useState('');
+  const [codeKind, setCodeKind] = useState<StaffCodeKind>('totp');
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const navigate = useNavigate();
   const location = useLocation();
@@ -47,6 +49,8 @@ const AdminLogin = () => {
     } catch (err) {
       if (err instanceof StaffFactorRequired) {
         setFactor(err.factor);
+        setCodeKind('totp');
+        setCode('');
         form.resetField('password');
       } else setError(getApiErrorMessage(err, 'Invalid email or password'));
     } finally {
@@ -57,19 +61,30 @@ const AdminLogin = () => {
   async function verifyFactor(event: React.FormEvent) {
     event.preventDefault();
     if (!factor || submitting) return;
+    const kind = factor.kind === 'enrollment' ? 'totp' : codeKind;
+    const proof = parseStaffCode(kind, code);
+    if (!proof) {
+      setError(kind === 'totp'
+        ? 'Enter the six-digit code shown in your authenticator app. Add a setup key inside the app to generate the code.'
+        : 'Enter a saved one-time recovery code.');
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
       if (factor.kind === 'challenge') {
-        await adminSession.authenticate('mfa/challenge', { token: factor.challengeToken, kind: code.trim().length === 6 ? 'totp' : 'recovery', code: code.trim() });
+        await adminSession.authenticate('mfa/challenge', { token: factor.challengeToken, kind, code: proof });
         navigate('/admin', { replace: true });
       } else {
-        setRecoveryCodes(await adminSession.confirmEnrollment({ id: factor.id, token: factor.enrollmentToken, code: code.trim() }));
+        setRecoveryCodes(await adminSession.confirmEnrollment({ id: factor.id, token: factor.enrollmentToken, code: proof }));
         setFactor(null);
       }
       setCode('');
-    } catch (err) {
-      setError(getApiErrorMessage(err, 'Could not verify the authenticator'));
+    } catch {
+      setCode('');
+      setError(kind === 'totp'
+        ? 'Verification failed. Wait for a fresh code, then try again. If this sign-in has expired, select Start over.'
+        : 'Verification failed. Use a saved, unused recovery code. If this sign-in has expired, select Start over.');
     } finally {
       setSubmitting(false);
     }
@@ -99,13 +114,23 @@ const AdminLogin = () => {
           </div>
         ) : factor ? (
           <form onSubmit={verifyFactor} className="space-y-4">
-            {factor.kind === 'enrollment' && <p>Enter this setup key in your authenticator app <code className="break-all">{factor.secret}</code></p>}
-            <label className="block">Authenticator or recovery code
-              <Input value={code} onChange={e => setCode(e.target.value)} required autoComplete="one-time-code" maxLength={64} />
+            {factor.kind === 'enrollment' && <p>Add PriyoPet in your authenticator app with this setup key. <code className="block break-all">{factor.secret}</code></p>}
+            <p id="staff-code-help" className="text-sm text-muted-foreground">
+              {codeKind === 'totp' ? 'Open your authenticator and enter the current six-digit PriyoPet code.' : 'Enter one unused recovery code saved during setup.'}
+            </p>
+            <label className="block">{codeKind === 'totp' ? 'Authenticator code' : 'Recovery code'}
+              <Input value={code} onChange={e => { setCode(e.target.value); setError(null); }} required autoComplete="one-time-code"
+                inputMode={codeKind === 'totp' ? 'numeric' : 'text'} spellCheck={false} autoCapitalize="none" maxLength={96}
+                aria-describedby={error ? 'staff-code-help staff-code-error' : 'staff-code-help'} aria-invalid={Boolean(error)} />
             </label>
-            {error && <p role="alert" className="text-destructive">{error}</p>}
+            {error && <p id="staff-code-error" role="alert" className="text-destructive">{error}</p>}
             <Button disabled={submitting} type="submit">Verify</Button>
-            <Button type="button" variant="ghost" onClick={() => { setFactor(null); setCode(''); setError(null); }}>Start over</Button>
+            {factor.kind === 'challenge' && <Button type="button" variant="ghost" disabled={submitting} onClick={() => {
+              setCodeKind(codeKind === 'totp' ? 'recovery' : 'totp'); setCode(''); setError(null);
+            }}>{codeKind === 'totp' ? 'Use a recovery code' : 'Use an authenticator code'}</Button>}
+            <Button type="button" variant="ghost" disabled={submitting} onClick={() => {
+              setFactor(null); setCodeKind('totp'); setCode(''); setError(null);
+            }}>Start over</Button>
           </form>
         ) : <Form {...form}>
           <form onSubmit={onSubmit} className="space-y-5">
