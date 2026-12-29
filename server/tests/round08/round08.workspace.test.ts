@@ -136,6 +136,36 @@ it('keeps customer, staff and origin boundaries and denies financial reports and
   await call('admin','get','/audit/1').expect(403);
 });
 
+it('publishes clinic settings with revision checks and restricts merchant instructions to superadmins',async()=>{
+  const pool=connection.pool;
+  const keys=['business_setup','clinic_profile'];
+  const original=(await pool.query('SELECT * FROM priyopet_workspace.workspace_settings WHERE key=ANY($1)',[keys])).rows;
+  try {
+    const path='/settings/business';
+    await call('customer','get',path).expect(401);
+    await call('receptionist','get',path).expect(403);
+    const existing=await data('admin','get',path);
+    const clinic=await data('admin','get','/settings/clinic-profile');
+    const profile={displayName:'Synthetic Clinic',phone:'01700000000',email:'clinic@example.test',address:'Fixture address',documentFooter:''};
+    await data('admin','patch','/settings/clinic-profile',{revision:clinic.revision,profile});
+    const settings={...existing.settings,shop:{mode:'manual',merchant:'01800000000',qrId:null,qrVerified:false},
+      website:{published:true,logoId:null,hoursEn:'Test hours',hoursBn:'পরীক্ষার সময়'}};
+    await call('admin','patch',path,{revision:existing.revision,settings}).expect(403);
+    const saved=await data('superadmin','patch',path,{revision:existing.revision,settings});
+    await call('superadmin','patch',path,{revision:existing.revision,settings}).expect(409);
+    await request(app).get('/api/public/business-profile').expect(200)
+      .expect(({body})=>expect(body.data).toMatchObject({displayName:profile.displayName,hoursBn:settings.website.hoursBn}));
+    await request(app).get('/api/public/shop/payment-info').expect(200)
+      .expect(({body})=>expect(body.data.bkashNumber).toBe('01800000000'));
+    const complete=await data('superadmin','post',path+'/complete',{revision:saved.revision,reviewed:true},200);
+    expect(complete.completedAt).toBeTruthy();
+  } finally {
+    await pool.query('DELETE FROM priyopet_workspace.workspace_settings WHERE key=ANY($1)',[keys]);
+    for(const row of original)await pool.query(`INSERT INTO priyopet_workspace.workspace_settings(key,value,revision,updated_by,updated_at)
+      VALUES($1,$2::jsonb,$3,$4,$5)`,[row.key,JSON.stringify(row.value),row.revision,row.updated_by,row.updated_at]);
+  }
+});
+
 it('requires HTTPS at the reverse-proxy boundary and scopes the released refresh cookie',async()=>{
   await request(httpsApp).get('/api/health').expect(400);
   await request(httpsApp).get('/api/health').set('X-Forwarded-Proto','https').expect(200);

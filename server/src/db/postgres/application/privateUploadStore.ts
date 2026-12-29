@@ -8,6 +8,7 @@ export type PrivateUploadStore = {
   grant: (upload: PrivateUpload) => Promise<{ url: string; headers: Record<string, string> }>;
   read: (upload: PrivateUpload) => Promise<Buffer>;
 };
+export const isBackblazeProvider=(value?:string)=>['b2','backblaze','backblazeb2'].includes(value?.trim().toLowerCase().replace(/[\s_-]+/g,'')??'');
 
 export function privateUploadConfiguration(env: NodeJS.ProcessEnv, profile: 'staging' | 'production') {
   const settings = z.object({
@@ -18,7 +19,7 @@ export function privateUploadConfiguration(env: NodeJS.ProcessEnv, profile: 'sta
   }).parse(env);
   const bucket = settings.PRIYOPET_PRIVATE_UPLOAD_BUCKET;
   if (!bucket.endsWith('-' + profile)) throw new Error('Private upload bucket does not match the deployment profile');
-  const provider = z.enum(['aws','b2']).default('aws').parse(env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER);
+  const provider = isBackblazeProvider(env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER)?'b2':z.literal('aws').default('aws').parse(env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER);
   const region = settings.PRIYOPET_PRIVATE_UPLOAD_REGION;
   const endpoint = env.PRIYOPET_PRIVATE_UPLOAD_ENDPOINT;
   if (provider==='b2' ? bucket!=='priyopet-medical-'+profile || endpoint!==`https://s3.${region}.backblazeb2.com` : Boolean(endpoint))

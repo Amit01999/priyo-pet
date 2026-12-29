@@ -5,7 +5,7 @@ import type {CommerceRepository} from '../commerce/repository.js';
 import {uuid} from './workspaceSupport.js';
 import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { privateUploadConfiguration, readCheckedPrivateObject } from './privateUploadStore.js';
+import { isBackblazeProvider, privateUploadConfiguration, readCheckedPrivateObject } from './privateUploadStore.js';
 
 const digest=(payload:Buffer)=>createHash('sha256').update(payload).digest('hex');
 const config=z.object({origin:z.string().url(),store:z.string().regex(/^[a-z][a-z0-9-]{0,47}$/),token:z.string().min(24)});
@@ -51,7 +51,7 @@ export function createPrivateObjects(settings:z.infer<typeof config>) {
 
 export function configuredPrivateObjects(env=process.env, profile?:'staging'|'production'):PrivateObjectStore|null {
   if(env.PRIYOPET_SQL_PRIVATE_OBJECTS_APPROVED!=='1')return null;
-  if(env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER==='b2') {
+  if(isBackblazeProvider(env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER)) {
     const namespace=z.enum(['staging','production']).parse(profile??env.PRIYOPET_RELEASE_PROFILE);
     const {bucket,client}=privateUploadConfiguration(env,namespace);
     const target=(id:string)=>({Bucket:bucket,Key:'attachments/'+uuid.parse(id)});

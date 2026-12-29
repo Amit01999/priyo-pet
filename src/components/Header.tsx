@@ -20,6 +20,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import logo from '../../public/logo1.png';
+import { managedMediaUrl,usePublicBusiness } from '@/lib/publicMedia';
 import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
 import * as shopApi from '@/lib/api/shop.api';
 import { scrollToSectionId } from '@/lib/scrollToSection';
@@ -31,6 +32,7 @@ const Header = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { customer, logout, privateKey } = useCustomerAuth();
+  const profile=usePublicBusiness().data;
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
 
@@ -96,7 +98,7 @@ const Header = () => {
         <div className="flex items-center justify-between">
           {/* Logo */}
           <Link to="/">
-            <img src={logo} alt="PrioPet" className="h-12 w-auto" />
+            <img src={managedMediaUrl(profile?.logoUrl)??logo} alt={profile?.displayName||'PriyoPet'} className="h-12 w-auto" />
           </Link>
 
           {/* Desktop Navigation */}

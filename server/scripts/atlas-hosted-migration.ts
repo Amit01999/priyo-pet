@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { parseNeonUrl } from '../src/db/postgres/application/neonConfig.js';
 import { convertAtlas, inspectAtlasExceptions, type AtlasData } from './atlas-conversion.js';
 import { writeAtlasDispositionEvidence } from './atlas-dispositions.js';
+import { approvedAtlasB2Map } from './atlas-b2-images.js';
 
 const exec = promisify(execFile);
 const projectId = 'gentle-pond-04205540';
@@ -42,7 +43,7 @@ async function requireNoApplicationWriter(client:PoolClient) {
   if(!fence?.ready)throw new Error('Production runtime login or existing writer connections remain enabled');
 }
 
-async function checkpoint(client: PoolClient, proof:MigrationProof) {
+async function checkpoint(client: PoolClient, proof:MigrationProof,mediaHash:string|null) {
   await client.query('BEGIN');
   try{
     await client.query(`CREATE SCHEMA IF NOT EXISTS priyopet_atlas_migration;
@@ -51,13 +52,14 @@ async function checkpoint(client: PoolClient, proof:MigrationProof) {
         source_fingerprint text NOT NULL, content_sha256 text NOT NULL,
         status text NOT NULL CHECK(status IN ('converting','review','ready')),
         created_at timestamptz NOT NULL DEFAULT clock_timestamp(), updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
-      ); REVOKE ALL ON SCHEMA priyopet_atlas_migration FROM PUBLIC;
+      ); ALTER TABLE priyopet_atlas_migration.checkpoint ADD COLUMN IF NOT EXISTS media_sha256 text;
+      REVOKE ALL ON SCHEMA priyopet_atlas_migration FROM PUBLIC;
       GRANT USAGE ON SCHEMA priyopet_atlas_migration TO priyopet_release_backup;
       GRANT SELECT ON priyopet_atlas_migration.checkpoint TO priyopet_release_backup;`);
-    const {rows:[previous]}=await client.query<{archive_sha256:string;source_fingerprint:string;content_sha256:string}>(
-      'SELECT archive_sha256,source_fingerprint,content_sha256 FROM priyopet_atlas_migration.checkpoint WHERE singleton FOR UPDATE');
+    const {rows:[previous]}=await client.query<{archive_sha256:string;source_fingerprint:string;content_sha256:string;media_sha256:string|null}>(
+      'SELECT archive_sha256,source_fingerprint,content_sha256,media_sha256 FROM priyopet_atlas_migration.checkpoint WHERE singleton FOR UPDATE');
     if(previous){
-      if(previous.archive_sha256!==proof.archiveSha256||previous.source_fingerprint!==proof.sourceFingerprint||previous.content_sha256!==proof.contentSha256)
+      if(previous.archive_sha256!==proof.archiveSha256||previous.source_fingerprint!==proof.sourceFingerprint||previous.content_sha256!==proof.contentSha256||previous.media_sha256!==mediaHash)
         throw new Error('PostgreSQL is bound to a different migration archive');
     } else {
       const {rows:[existing]}=await client.query<{ populated:boolean }>(`SELECT
@@ -66,8 +68,8 @@ async function checkpoint(client: PoolClient, proof:MigrationProof) {
         OR EXISTS(SELECT FROM priyopet_workspace.clients) OR EXISTS(SELECT FROM priyopet_workspace.message_jobs)
         OR EXISTS(SELECT FROM priyopet_workspace.invoices) AS populated`);
       if(existing.populated) throw new Error('Unbound production migration target already contains application records');
-      await client.query(`INSERT INTO priyopet_atlas_migration.checkpoint(archive_sha256,source_fingerprint,content_sha256,status)
-        VALUES($1,$2,$3,'converting')`,[proof.archiveSha256,proof.sourceFingerprint,proof.contentSha256]);
+      await client.query(`INSERT INTO priyopet_atlas_migration.checkpoint(archive_sha256,source_fingerprint,content_sha256,status,media_sha256)
+        VALUES($1,$2,$3,'converting',$4)`,[proof.archiveSha256,proof.sourceFingerprint,proof.contentSha256,mediaHash]);
     }
     await client.query('COMMIT');
     return Boolean(previous);
@@ -78,19 +80,20 @@ export async function runAtlasMigration(pool:Pool, connection:{database:string;u
   options:{apply:boolean;requireTls:boolean}) {
   if(![input.archiveSha256,input.sourceFingerprint,input.contentSha256].every(value=>checksum.test(value)))
     throw new Error('Migration evidence is incomplete');
+  const media=await approvedAtlasB2Map(input.archiveSha256,input.data);
   const client=await pool.connect();
   try{
     await verifyTarget(client,connection,options.requireTls);
     if(!options.apply){
       const reasons=inspectAtlasExceptions(input.data).counts;
-      return {dryRun:true,target:connection.database,sourceCollections:input.present.size,exceptions:reasons};
+      return {dryRun:true,target:connection.database,sourceCollections:input.present.size,exceptions:reasons,mappedImages:media?.plan.images.length??0};
     }
     const {rows:[lock]}=await client.query<{ locked:boolean }>('SELECT pg_try_advisory_lock(30993,1) AS locked');
     if(!lock.locked)throw new Error('Another production migration process holds the target lock');
     await requireNoApplicationWriter(client);
     await input.verifySource();
-    const resumed=await checkpoint(client,input);
-    const result=await convertAtlas(pool,input.data,input.present);
+    const resumed=await checkpoint(client,input,media?.hash??null);
+    const result=await convertAtlas(pool,input.data,input.present,media?.plan);
     await writeAtlasDispositionEvidence(input.resultDirectory,input.archiveSha256,result.review);
     const reportPath=join(input.resultDirectory,'production-migration-review.json');
     await writeFile(reportPath,JSON.stringify({ ...result.report,review:result.review },null,2),{flag:'wx',mode:0o600});

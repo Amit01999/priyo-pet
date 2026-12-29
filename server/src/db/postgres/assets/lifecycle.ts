@@ -69,15 +69,19 @@ export async function assetReferences(tx: AssetScope, asset: Asset) {
 
 export function fileAssets(repository: CommerceRepository, provider: AssetProvider, clock = () => new Date(), options?: {
   localProductOrigin: string;
+  providerName?: string;
 }) {
+  const providerName=options?.providerName??'priyopet-local-product';
   const supported = options ? assetEvidence.extend({
     url: z.string().url().refine((value) => {
       const url = new URL(value);
+      const parts=url.pathname.split('/');
+      const productPath=providerName==='priyopet-b2-product'?'b2-images':'product-images';
       return url.origin === options.localProductOrigin && !url.username && !url.password && !url.search && !url.hash &&
-        /^\/api\/files\/product-images\/[\da-f-]{36}$/.test(url.pathname);
+        parts.length===5&&parts[1]==='api'&&parts[2]==='files'&&parts[3]===productPath&&z.string().uuid().safeParse(parts[4]).success;
     }),
     aliases: z.array(z.never()).default([]),
-    provider: z.literal('priyopet-local-product'),
+    provider: z.literal(providerName),
   }) : assetEvidence;
   function change<T>(staff: CommerceSession, work: (tx: AssetScope) => Promise<T>) {
     return commerceWrite(repository, async (base) => {
@@ -98,7 +102,11 @@ export function fileAssets(repository: CommerceRepository, provider: AssetProvid
     if (asset.ownership === 'unverified' || asset.state === 'Review')
       throw Conflict('Image ownership is awaiting review', ERROR_CODES.WORKFLOW_CONFLICT);
     const refs = await assetReferences(tx, asset);
-    if (refs.products || refs.orders || refs.ambiguousAlias)
+    const savedInSettings=tx.assetNamespace==='priyopet_files'&&['priyopet-local-product','priyopet-b2-product'].includes(asset.provider)&&
+      (await tx.db.execute(sql`SELECT 1 FROM priyopet_workspace.workspace_settings WHERE key='business_setup' AND
+        ${asset.providerKey} IN (value->'settings'->'website'->>'logoId',value->'settings'->'shop'->>'qrId',
+          value->'settings'->'campaign'->>'qrId')`)).rows.length>0;
+    if (refs.products || refs.orders || refs.ambiguousAlias || savedInSettings)
       throw Conflict('This image is still referenced or requires historical review', ERROR_CODES.WORKFLOW_CONFLICT);
   }
   async function transition(tx: AssetScope, id: string, state: CleanupAction['state'], issue?: string) {

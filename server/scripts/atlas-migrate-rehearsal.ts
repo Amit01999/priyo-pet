@@ -10,6 +10,7 @@ import { migrateCampaign } from '../src/db/postgres/campaign/migrate.js';
 import { migrateWorkspace } from '../src/db/postgres/workspaceMigrations.js';
 import { convertAtlas, readAtlasData } from './atlas-conversion.js';
 import { writeAtlasDispositionEvidence } from './atlas-dispositions.js';
+import { approvedAtlasB2Map } from './atlas-b2-images.js';
 
 const dataset = 'priyopet_atlas_rehearsal';
 async function main() {
@@ -41,6 +42,7 @@ async function main() {
     if (resolve(options.parsed?.storage?.dbPath ?? '') !== join(restored,'data') || options.parsed?.net?.bindIp !== '127.0.0.1')
       throw new Error('Unexpected source daemon for the restored archive');
     const {data,present}=await readAtlasData(source.db(dataset),backup.restored);
+    const media=await approvedAtlasB2Map(manifest.sha256,data);
 
     await migrate(target.db,{ migrationsFolder:resolve('drizzle') });
     await migrateIdentity(target.pool);
@@ -48,7 +50,7 @@ async function main() {
     await migrateSales(target.pool);
     await migrateCampaign(target.pool);
     await migrateWorkspace(target.pool);
-    const outcome=await convertAtlas(target.pool,data,present);
+    const outcome=await convertAtlas(target.pool,data,present,media?.plan);
     await writeAtlasDispositionEvidence(restored,manifest.sha256,outcome.review);
     await writeFile(join(restored,'migration-reconciliation.json'),JSON.stringify({ ...outcome.report,review:outcome.review },null,2),{flag:'wx',mode:0o600});
     console.info(JSON.stringify(outcome.report));

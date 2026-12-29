@@ -12,6 +12,7 @@ import { inspectAtlasExceptions, readAtlasData } from './atlas-conversion.js';
 import { inspectAtlasFence, requireAtlasFence } from './atlas-writer-fence.js';
 import { inspectNeonProductionMigration, openNeonProductionMigration, runAtlasMigration } from './atlas-hosted-migration.js';
 import { recordAtlasDispositions } from './atlas-dispositions.js';
+import { copyAtlasB2Images } from './atlas-b2-images.js';
 
 const sourceDatabase = 'priyopet';
 const restoreDatabase = 'priyopet_atlas_rehearsal';
@@ -214,6 +215,10 @@ async function restore(root: string, name: string, action: string, apply: boolea
       const issues=inspectAtlasExceptions(data);
       await writeFile(join(target,'exception-inventory.json'),JSON.stringify(issues,null,2),{flag:'wx',mode:0o600});
       console.info(JSON.stringify(issues.counts));
+    } else if(action==='inspect-b2-images'||action==='copy-b2-images'){
+      if(sameContent!==true)throw new Error('Restored content differs from the verified archive');
+      const {data}=await readAtlasData(client.db(restoreDatabase),restored);
+      console.info(JSON.stringify(await copyAtlasB2Images(data,manifest.sha256,target,action==='copy-b2-images')));
     } else if (action==='restore-and-migrate') {
       const proof=manifest.final!;
       if(proof.contentSha256!==await contentDigest(client.db(restoreDatabase),restored))throw new Error('Restored content differs from the frozen Atlas source');
@@ -241,6 +246,8 @@ async function restore(root: string, name: string, action: string, apply: boolea
       const conversion = spawn(process.execPath, ['--import', 'tsx', 'scripts/atlas-migrate-rehearsal.ts', basename(target), String(port)],
         { windowsHide: true, stdio: 'inherit', env: { ...cleanEnv, POSTGRES_TEST_DATABASE_URL: process.env.POSTGRES_TEST_DATABASE_URL,
           POSTGRES_CONNECT_TIMEOUT_MS: process.env.POSTGRES_CONNECT_TIMEOUT_MS ?? '15000',
+          PRIYOPET_ATLAS_B2_REVIEW:process.env.PRIYOPET_ATLAS_B2_REVIEW,
+          PRIYOPET_ATLAS_B2_MAP_SHA256:process.env.PRIYOPET_ATLAS_B2_MAP_SHA256,
           PRIYOPET_ATLAS_REHEARSAL_APPROVED: manifest.sha256 } });
       process.exitCode = await new Promise<number>((resolve, reject) => {
         conversion.once('error', reject);
@@ -260,7 +267,7 @@ async function restore(root: string, name: string, action: string, apply: boolea
 
 async function main() {
   const [action = 'inventory', name, mode, extra] = process.argv.slice(2);
-  if (!['inventory', 'backup', 'final-backup', 'restore', 'restore-and-convert','inspect-exceptions','restore-and-migrate','production-preflight','verify-fence','record-dispositions'].includes(action)||
+  if (!['inventory', 'backup', 'final-backup', 'restore', 'restore-and-convert','inspect-exceptions','inspect-b2-images','copy-b2-images','restore-and-migrate','production-preflight','verify-fence','record-dispositions'].includes(action)||
     (mode!==undefined&&(action!=='restore-and-migrate'||mode!=='--apply'))||extra!==undefined)
     throw new Error('Select a supported Atlas migration action');
   if(action==='production-preflight'){

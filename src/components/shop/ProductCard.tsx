@@ -8,6 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
 import {useCommerceLocale} from '@/pages/account/AccountLocale';
 import {formatBdt} from '@/lib/commercialFormat';
+import { b2ImageSrcSet,managedMediaUrl } from '@/lib/publicMedia';
 import * as shopApi from '@/lib/api/shop.api';
 import { getApiErrorMessage } from '@/lib/api/client';
 import type { Product } from '@/lib/api/types';
@@ -62,7 +63,9 @@ const ProductCard = ({ product }: ProductCardProps) => {
         className="relative block aspect-[4/3] overflow-hidden border-b border-[#1a3d1a]/[0.07]"
       >
         <img
-          src={product.images[0] ?? '/placeholder.svg'}
+          src={managedMediaUrl(product.images[0])??product.images[0]??'/placeholder.svg'}
+          srcSet={b2ImageSrcSet(product.images[0])}
+          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 300px"
           alt={product.name}
           className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
         />

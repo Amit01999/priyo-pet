@@ -18,6 +18,7 @@ import { getApiErrorCode } from '@/lib/api/client';
 import { customerSession } from '@/lib/api/customerClient';
 import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
 import { getCheckoutFailureMessage, getOrderConfirmationMessage } from '@/lib/paymentMessages';
+import { managedMediaUrl } from '@/lib/publicMedia';
 import { readCheckoutKey, writeCheckoutKey } from '@/lib/checkoutAttempt';
 import { refreshCustomerOrders } from '@/lib/shopQueries';
 import { CommerceLanguage,useCommerceLocale } from '@/pages/account/AccountLocale';
@@ -61,6 +62,7 @@ const Checkout = () => {
   const { data: cart, isLoading: cartLoading, isError: cartError } = useQuery({ queryKey: privateKey('cart'), queryFn: shopApi.fetchCart });
   const { data: paymentInfo, isLoading: paymentLoading } = useQuery({ queryKey: ['shop-payment-info'], queryFn: shopApi.fetchPaymentInfo });
   const bkashNumber = paymentInfo?.bkashNumber?.trim();
+  const qr=managedMediaUrl(paymentInfo?.qrUrl);
 
   const form = useForm<CheckoutValues>({
     resolver: zodResolver(checkoutSchema(t)),
@@ -264,8 +266,9 @@ const Checkout = () => {
                     )}
                     {bkashNumber && (
                       <div className="bg-[#E86A10]/[0.06] border border-[#E86A10]/20 rounded-[20px] p-5 flex flex-col sm:flex-row gap-5 items-center">
-                        <div className="w-28 h-28 rounded-xl border border-[#1a3d1a]/10 bg-white flex-shrink-0 grid place-items-center" aria-hidden="true">
-                          <Smartphone className="w-10 h-10 text-[#E86A10]" />
+                        <div className="w-28 h-28 rounded-xl border border-[#1a3d1a]/10 bg-white flex-shrink-0 grid place-items-center">
+                          {qr?<img src={qr} alt={t('Verified bKash merchant QR','যাচাইকৃত বিকাশ মার্চেন্ট QR')} className="h-full w-full object-contain p-2"/>:
+                            <Smartphone aria-hidden="true" className="w-10 h-10 text-[#E86A10]" />}
                         </div>
                         <div className="flex-1 space-y-2 text-center sm:text-left">
                           <div className="flex items-center justify-center sm:justify-start gap-2">

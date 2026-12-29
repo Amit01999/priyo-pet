@@ -2,8 +2,15 @@ import { Button } from '@/components/ui/button';
 import { CalendarCheck, Clock, Phone, MapPin, Stethoscope } from 'lucide-react';
 import { SERVICE_HOURS } from '@/config/serviceHours';
 import { CLINIC_PHONE, CLINIC_TEL } from '@/config/clinicContact';
+import { publicClinicPhone,usePublicBusiness } from '@/lib/publicMedia';
 
 const BookingSection = () => {
+  const profile=usePublicBusiness().data;
+  const phone=publicClinicPhone(profile?.phone);
+  const tel=phone?.href??CLINIC_TEL;
+  const number=phone?.number??CLINIC_PHONE;
+  const hours=profile?.hoursEn||profile?.hoursBn;
+  const mapQuery=profile?.address||'House 105/A, Road 02, Nirjon Residential Area, Nirala, Khulna, Bangladesh';
   return (
     <section id="contact" className="relative bg-white py-24 overflow-hidden">
       <div
@@ -32,7 +39,7 @@ const BookingSection = () => {
                 <h3 className="font-serif-display text-xl text-[#1a3d1a]">Request a clinic visit by phone</h3>
                 <p className="text-[#1a3d1a]/70">Call during the listed service hours to ask about availability and arrange a visit.</p>
                 <Button asChild className="w-full bg-[#E86A10] hover:bg-[#d45e0d] text-white py-6 rounded-full text-base font-semibold shadow-lg">
-                  <a href={CLINIC_TEL}><Phone className="w-5 h-5 mr-2" /> Call {CLINIC_PHONE}</a>
+                  <a href={tel}><Phone className="w-5 h-5 mr-2" /> Call {number}</a>
                 </Button>
               </div>
             </div>
@@ -52,7 +59,7 @@ const BookingSection = () => {
                   </div>
                   <div>
                     <h4 className="font-semibold text-[#1a3d1a] mb-1">Phone</h4>
-                    <a href={CLINIC_TEL} className="text-[#1a3d1a]/60">{CLINIC_PHONE}</a>
+                    <a href={tel} className="text-[#1a3d1a]/60">{number}</a>
                   </div>
                 </div>
 
@@ -63,8 +70,7 @@ const BookingSection = () => {
                   <div>
                     <h4 className="font-semibold text-[#1a3d1a] mb-1">Location</h4>
                     <p className="text-[#1a3d1a]/60">
-                      House 105/A, Road 02, Nirjon Residential Area, Nirala,
-                      Khulna, Bangladesh
+                      {mapQuery}
                     </p>
                   </div>
                 </div>
@@ -76,7 +82,7 @@ const BookingSection = () => {
                   <div>
                     <h4 className="font-semibold text-[#1a3d1a] mb-1">Operating Hours</h4>
                     <div className="text-[#1a3d1a]/60 space-y-1 leading-relaxed">
-                      {SERVICE_HOURS.map(({ day, hours, closed }) => (
+                      {hours?<p className="whitespace-pre-line">{hours}</p>:SERVICE_HOURS.map(({ day, hours, closed }) => (
                         <p key={day} className={closed ? 'text-[#E86A10] font-semibold' : undefined}>
                           <span className={closed ? undefined : 'font-medium text-[#1a3d1a]/80'}>{day}:</span>{' '}
                           <span className="inline-block">{hours}</span>
@@ -97,9 +103,9 @@ const BookingSection = () => {
               <p className="mb-3 text-white/90 text-sm">
                 For urgent pet emergencies, call us immediately at:
               </p>
-              <a href={CLINIC_TEL} className="text-2xl font-bold">{CLINIC_PHONE}</a>
+              <a href={tel} className="text-2xl font-bold">{number}</a>
               <div className="text-sm mt-3 text-white/80 space-y-0.5 leading-relaxed">
-                {SERVICE_HOURS.map(({ day, hours }) => (
+                {hours?<p className="whitespace-pre-line">{hours}</p>:SERVICE_HOURS.map(({ day, hours }) => (
                   <p key={day}>
                     <span className="font-semibold text-white">{day}:</span>{' '}
                     <span className="inline-block">{hours}</span>
@@ -113,7 +119,7 @@ const BookingSection = () => {
               <div className="h-64">
                 <iframe
                   title="Priyo Pet & Vet Care location"
-                  src="https://www.google.com/maps?q=House+105/A,+Road+02,+Nirjon+Residential+Area,+Nirala,+Khulna,+Bangladesh&output=embed"
+                  src={'https://www.google.com/maps?q='+encodeURIComponent(mapQuery)+'&output=embed'}
                   width="100%"
                   height="100%"
                   allowFullScreen

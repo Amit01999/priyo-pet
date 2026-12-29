@@ -3,6 +3,7 @@ import { useAdminAuth } from '@/contexts/AdminAuthContext';
 import { Button } from '@/components/ui/button';
 import { Panel, Rows, FormFields, download, useText, useWorkspace, useCommand, type Row } from './ui';
 import { WorkspaceSections,useWorkspaceSection } from './WorkspaceSections';
+import { BusinessConfiguration,SetupWizard } from './BusinessSetup';
 
 export type WorkspacePreferences={locale:'bn-BD'|'en-BD';clinicLabel:string;refreshSeconds:number;deniedAreas:string[]};
 type Settings={clinicLabel:string;defaultLocale:string;refreshSeconds:number;inventoryVelocityDays:number|null;inventoryFastUnits:number|null;
@@ -12,8 +13,11 @@ export default function Governance(){
   const {admin}=useAdminAuth();
   const t=useText();
   const sections=[
+    {key:'setup',label:t('Setup wizard','সেটআপ উইজার্ড')},
     {key:'business',label:t('Business settings','ব্যবসার সেটিংস')},
     {key:'clinic-profile',label:t('Clinic details and documents','ক্লিনিকের তথ্য ও নথি')},
+    {key:'website',label:t('Website and branding','ওয়েবসাইট ও পরিচিতি')},
+    {key:'payments',label:t('Payment methods','পেমেন্ট পদ্ধতি')},
     {key:'medical-documents',label:t('Medical file policy','চিকিৎসা ফাইলের নীতি')},
     {key:'permissions',label:t('Permissions','অনুমতি')},
     {key:'operations',label:t('Worker and backup health','ব্যাকআপ ও স্বয়ংক্রিয় কার্যক্রম')},
@@ -33,6 +37,8 @@ export default function Governance(){
   const options=(items:Record<string,string>)=>Object.entries(items).map(([value,label])=>({value,label}));
   return <>
     <WorkspaceSections sections={sections} {...section}/>
+    {section.current==='setup'&&<SetupWizard clinic={<ClinicProfile/>}/>}
+    {(section.current==='website'||section.current==='payments')&&<BusinessConfiguration section={section.current}/>}
     {section.current==='clinic-profile'&&<ClinicProfile/>}
     {section.current==='medical-documents'&&<MedicalDocumentSettings/>}
     {section.current==='business'&&<Panel title={t('Workspace settings','কর্মক্ষেত্রের সেটিংস')}>

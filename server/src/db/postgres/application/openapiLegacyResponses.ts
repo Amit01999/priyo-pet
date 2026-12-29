@@ -84,6 +84,12 @@ export function addLegacyResponses(paths:Paths) {
   qrOperation.description='Available when public minimal document verification has been approved. Returns status only.';
   response('get',qr,shape({status:choice('valid','no_longer_current','unrecognized')}));
   operation('get','/api/files/product-images/{id}','shop.productImage',{'image/jpeg':binary,'image/png':binary,'image/webp':binary});
+  const b2Image=operation('get','/api/files/b2-images/{id}','shop.privateBucketPublicImage',{'image/webp':binary});
+  b2Image.parameters=[{name:'id',in:'path',required:true,schema:{type:'string',format:'uuid'}},
+    {name:'width',in:'query',required:false,schema:{...choice('480','1280'),default:'1280'}}];
+  operation('get','/api/public/business-profile','website.businessProfile',{});
+  response('get','/api/public/business-profile',nullable(shape({displayName:text,phone:text,email:text,address:text,
+    hoursEn:text,hoursBn:text,logoUrl:nullable(text)})));
   for(const realm of ['admin','customer']){
     const login=operation('post','/api/'+realm+'/auth/logout',realm+'.logout',success);
     login.security=[{},...sessionRequired,{[realm==='admin'?'StaffRefresh':'CustomerRefresh']:[]}];
@@ -137,7 +143,7 @@ export function addLegacyResponses(paths:Paths) {
   response('get',store+'/products',page(product));
   response('get',store+'/products/{slug}',shape({product,related:array(product)}));
   response('get',store+'/categories',array(category));
-  response('get',store+'/payment-info',shape({method:choice('bKash'),bkashNumber:text,deliveryChargeBdt:number}));
+  response('get',store+'/payment-info',shape({method:choice('bKash'),bkashNumber:text,deliveryChargeBdt:number},{qrUrl:text}));
   response('get',shop+'/products',page(product));
   response('get',shop+'/products/{id}',product);
   response('post',shop+'/products',product,201);
@@ -167,7 +173,7 @@ export function addLegacyResponses(paths:Paths) {
   const publicCampaign='/api/public/campaigns/{slug}';
   const adminCampaign='/api/admin/campaigns/{slug}';
   const appointments=adminCampaign+'/appointments';
-  response('get',publicCampaign,shape({...campaignFields,paymentInfo:shape({method:choice('bKash'),bkashNumber:text,amountBdt:number})}));
+  response('get',publicCampaign,shape({...campaignFields,paymentInfo:shape({method:choice('bKash'),bkashNumber:text,amountBdt:number},{qrUrl:text})}));
   response('get',publicCampaign+'/slots',availability);
   response('post',publicCampaign+'/appointments',receipt,201);
   response('get','/api/admin/campaigns',array(shape(campaignSummary)));

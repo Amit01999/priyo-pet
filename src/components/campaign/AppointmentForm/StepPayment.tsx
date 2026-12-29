@@ -6,6 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import type { AppointmentFormValues } from '@/lib/validation/campaignFormSchema';
 import type { PublicCampaign } from '@/lib/api/types';
+import { managedMediaUrl } from '@/lib/publicMedia';
 
 const inputCls =
   'h-11 rounded-xl border-[#1a3d1a]/15 bg-[#F7FFF8]/60 focus-visible:ring-[#1a3d1a]/25 focus:border-[#1a3d1a]/40 transition-colors';
@@ -18,6 +19,7 @@ const StepPayment = ({ campaign }: StepPaymentProps) => {
   const { t, number, translateError } = useAppointmentLocale();
   const { control } = useFormContext<AppointmentFormValues>();
   const bkashNumber = campaign.paymentInfo?.bkashNumber?.trim();
+  const qr=bkashNumber?managedMediaUrl(campaign.paymentInfo?.qrUrl):undefined;
   const amountBdt = campaign.paymentInfo.amountBdt;
 
   return (
@@ -27,8 +29,9 @@ const StepPayment = ({ campaign }: StepPaymentProps) => {
       {!bkashNumber && <p role="alert">{t('The payment number is unavailable. Please contact the clinic.','পেমেন্টের নম্বর এখন পাওয়া যাচ্ছে না। অনুগ্রহ করে ক্লিনিকে যোগাযোগ করুন।')}</p>}
 
       <div className="bg-[#E86A10]/[0.06] border border-[#E86A10]/20 rounded-[20px] p-5 flex flex-col sm:flex-row gap-5 items-center">
-        <div className="w-32 h-32 rounded-xl border border-[#1a3d1a]/10 bg-white flex-shrink-0 grid place-items-center" aria-hidden="true">
-          <Smartphone className="w-10 h-10 text-[#E86A10]" />
+        <div className="w-32 h-32 rounded-xl border border-[#1a3d1a]/10 bg-white flex-shrink-0 grid place-items-center">
+          {qr?<img src={qr} alt={t('Verified bKash merchant QR','যাচাইকৃত বিকাশ মার্চেন্ট QR')} className="h-full w-full object-contain p-2"/>:
+            <Smartphone aria-hidden="true" className="w-10 h-10 text-[#E86A10]" />}
         </div>
         <div className="flex-1 space-y-3 text-center sm:text-left">
           <div className="flex items-center justify-center sm:justify-start gap-2">

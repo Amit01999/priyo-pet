@@ -78,7 +78,8 @@ export function campaignView(campaign: Campaign, days: Day[], merchant: string) 
     paymentInfo: { method: 'bKash' as const, bkashNumber: merchant, amountBdt: bdt(campaign.fee) } };
 }
 
-export function campaignSchedule(repository: CommerceRepository, options: { clock?: () => Date; merchant?: string } = {}) {
+export function campaignSchedule(repository: CommerceRepository, options: { clock?: () => Date; merchant?: string;
+  payment?: (tx:Scope) => Promise<{merchant:string;qrUrl:string|null}> } = {}) {
   const clock = options.clock ?? (() => new Date());
   function staffWrite<T>(staff: CommerceSession, slug: string, work: (tx: CampaignScope, row: Campaign) => Promise<T>, inactive = false) {
     return commerceWrite(repository, async (base) => {
@@ -96,7 +97,9 @@ export function campaignSchedule(repository: CommerceRepository, options: { cloc
       if (staff) await accountFor(tx, staff, 'staff');
       const campaign = await findCampaign(tx, slug, { inactive: !!staff });
       const days = await daysOf(tx, campaign);
-      const view = campaignView(campaign, days, options.merchant ?? '');
+      const method=await options.payment?.(base);
+      const detail=campaignView(campaign,days,method?.merchant??options.merchant??'');
+      const view={...detail,paymentInfo:{...detail.paymentInfo,...(method?.qrUrl?{qrUrl:method.qrUrl}:{})}};
       return staff ? { ...view, _id: campaign.publicId, isActive: campaign.active, revision: campaign.revision,
         slotDurationLocked: campaign.durationLocked, dayCapacity: Object.fromEntries(days.map((d) => [d.day, capacityOf(campaign, d)])) } : view;
     }),

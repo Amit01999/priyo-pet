@@ -103,6 +103,11 @@ const staffSettings=object({clinicLabel:short,defaultLocale:locale,refreshSecond
   inventoryVelocityDays:{...revision,nullable:true},inventoryFastUnits:{...revision,nullable:true},inventorySlowUnits:{...revision,nullable:true}});
 const clinicProfile=object({displayName:short,phone:{type:'string',maxLength:40},email:{type:'string',maxLength:254},
   address:{type:'string',maxLength:250},documentFooter:{type:'string',maxLength:250}});
+const publicPayment={oneOf:[object({mode:choice('inherit')}),object({mode:choice('disabled')}),object({mode:choice('manual'),
+  merchant:{type:'string',pattern:'^01[3-9]\\d{8}$'},qrId:nullableId,qrVerified:bool})]};
+const businessSettings=object({website:object({published:bool,hoursEn:{type:'string',maxLength:800},hoursBn:{type:'string',maxLength:800},logoId:nullableId}),
+  shop:publicPayment,campaign:publicPayment});
+const businessSetup=object({settings:businessSettings,revision,clinicConfigured:bool,completedAt:timestamp});
 const medicalDocumentClass=object({maxBytes:{type:'integer',minimum:1,maximum:16*1024*1024},
   types:{type:'array',minItems:1,maxItems:3,uniqueItems:true,items:choice('application/pdf','image/jpeg','image/png')}});
 const medicalDocumentPolicies=object({laboratory:medicalDocumentClass,xray:medicalDocumentClass,medical_pdf:medicalDocumentClass,consent:medicalDocumentClass},[]);
@@ -145,6 +150,10 @@ const staffOperations=[
   method('/doctors/{id}/profile','patch','workspace.doctorProfile',adminRole,{idType:staffId,
     body:object({registration:short,specialty:short},['registration']),result:object({id:staffId})}),
   method('/settings/system','get','workspace.settings',adminRole,{result:object({settings:staffSettings,revision})}),
+  method('/settings/business','get','workspace.businessSettings',adminRole,{result:businessSetup}),
+  method('/settings/business','patch','workspace.updateBusinessSettings','Administrator, superadmin. Payment instructions require superadmin.',
+    {body:object({revision,settings:businessSettings}),result:businessSetup}),
+  method('/settings/business/complete','post','workspace.completeBusinessSetup',adminRole,{body:object({revision,reviewed:trueFlag}),result:businessSetup}),
   method('/settings/system','patch','workspace.saveSettings',adminRole,{
     body:object({settings:staffSettings,revision}),result:object({settings:staffSettings,revision}),
   }),

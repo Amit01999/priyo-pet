@@ -3,8 +3,12 @@ import { CLINIC_FACEBOOK, CLINIC_PHONE, CLINIC_TEL } from '@/config/clinicContac
 import { Phone, MapPin, Clock } from 'lucide-react';
 import logo from '../../public/logo1.png';
 import { SERVICE_HOURS } from '@/config/serviceHours';
+import { managedMediaUrl,publicClinicPhone,usePublicBusiness } from '@/lib/publicMedia';
 
 const Footer = () => {
+  const profile=usePublicBusiness().data;
+  const phone=publicClinicPhone(profile?.phone);
+  const hours=profile?.hoursEn||profile?.hoursBn;
   const services = [
     'General Checkups',
     'Surgery & Emergency',
@@ -38,7 +42,7 @@ const Footer = () => {
           {/* Brand & Contact */}
           <div className="space-y-4">
             <div>
-              <img src={logo} alt="Priyo Pet & Vet Care" className="h-16 w-auto rounded-lg" />
+              <img src={managedMediaUrl(profile?.logoUrl)??logo} alt={profile?.displayName||'Priyo Pet & Vet Care'} className="h-16 w-auto rounded-lg" />
               <p className="text-sm text-white/50 mt-2">Khulna, Bangladesh</p>
             </div>
 
@@ -50,19 +54,19 @@ const Footer = () => {
             <div className="space-y-2.5 pt-1">
               <div className="flex items-center gap-2.5 text-sm text-white/70">
                 <Phone className="w-4 h-4 text-[#E86A10] flex-shrink-0" />
-                <a href={CLINIC_TEL}>{CLINIC_PHONE}</a>
+                <a href={phone?.href??CLINIC_TEL}>{phone?.number??CLINIC_PHONE}</a>
               </div>
               <div className="flex items-start gap-2.5 text-sm text-white/70">
                 <MapPin className="w-4 h-4 text-[#E86A10] flex-shrink-0 mt-0.5" />
-                <span>
+                <span>{profile?.address||<>
                   House 105/A, Road 02, Nirjon Residential Area, Nirala,
                   <br /> Khulna, Bangladesh
-                </span>
+                </>}</span>
               </div>
               <div className="flex items-start gap-2.5 text-sm text-white/70">
                 <Clock className="w-4 h-4 text-[#E86A10] flex-shrink-0 mt-0.5" />
                 <div className="space-y-1 leading-relaxed">
-                  {SERVICE_HOURS.map(({ day, hours, closed }) => (
+                  {hours?<p className="whitespace-pre-line">{hours}</p>:SERVICE_HOURS.map(({ day, hours, closed }) => (
                     <p key={day} className={closed ? 'text-[#E86A10] font-semibold' : undefined}>
                       <span className={closed ? undefined : 'font-medium text-white/90'}>{day}:</span>{' '}
                       <span className="inline-block">{hours}</span>

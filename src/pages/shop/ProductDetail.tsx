@@ -13,6 +13,7 @@ import * as shopApi from '@/lib/api/shop.api';
 import { getApiErrorMessage } from '@/lib/api/client';
 import {CommerceLanguage,useCommerceLocale} from '@/pages/account/AccountLocale';
 import {formatBdt} from '@/lib/commercialFormat';
+import {b2ImageSrcSet,managedMediaUrl} from '@/lib/publicMedia';
 
 const ProductDetail = () => {
   const { slug = '' } = useParams<{ slug: string }>();
@@ -110,7 +111,9 @@ function ProductDetailPage({slug}:{slug:string}) {
             <div>
               <div className="aspect-square rounded-[20px] overflow-hidden bg-[#F7FFF8] mb-4">
                 <img
-                  src={product.images[activeImage] ?? product.images[0] ?? '/placeholder.svg'}
+                  src={managedMediaUrl(product.images[activeImage]??product.images[0])??product.images[activeImage]??product.images[0]??'/placeholder.svg'}
+                  srcSet={b2ImageSrcSet(product.images[activeImage]??product.images[0])}
+                  sizes="(max-width: 768px) 90vw, 520px"
                   alt={product.name}
                   className="w-full h-full object-cover"
                 />
@@ -128,7 +131,7 @@ function ProductDetailPage({slug}:{slug:string}) {
                         i === activeImage ? 'border-[#E86A10]' : 'border-transparent'
                       }`}
                     >
-                      <img src={img} alt="" className="w-full h-full object-cover" />
+                      <img src={managedMediaUrl(img)??img} alt="" className="w-full h-full object-cover" />
                     </button>
                   ))}
                 </div>

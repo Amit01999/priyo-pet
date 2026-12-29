@@ -9,6 +9,9 @@ import { runScheduledWorkspaceWork } from './automation.js';
 import { approvedAppointmentMessaging } from './communicationQueue.js';
 import { localProductFiles } from './localProductFiles.js';
 import { readReleaseConfig } from './releaseConfig.js';
+import { approvedB2ProductFiles } from './b2ProductFiles.js';
+import { configuredPrivateObjects } from './privateObjects.js';
+import { configuredPrivateUploads, isBackblazeProvider } from './privateUploadStore.js';
 
 async function main(){
   const mode=process.argv[2]??'api';
@@ -52,10 +55,16 @@ async function main(){
     }
     const identity=createPostgresIdentityRepository(pool);
     const files=localProductFiles(repository,config.origin);
+    const production=config.profile==='production';
+    const b2=production?approvedB2ProductFiles(repository,config.origin,process.env):undefined;
+    const privateObjects=configuredPrivateObjects(process.env,config.profile);
+    const privateUploads=configuredPrivateUploads(process.env,config.profile);
     const app=createPostgresApplication({repository,identity:{repository:identity,
       auth:createIdentityService(identity,config.identity,{workspaceStaff:true,enforceAdministratorMfa:true})},
       origin:config.origin,httpsProxy:true,ready:schemaReady,merchant:config.merchant,campaignRegistration:config.campaignRegistration,
-      files:files.router,provider:files.provider,localProductOrigin:files.mediaOrigin});
+      allowBusinessPayments:production,privateUploads,
+      privateObjects:isBackblazeProvider(process.env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER)||process.env.PRIYOPET_SQL_PRIVATE_OBJECT_READ_APPROVED==='1'?privateObjects:null,
+      files:files.router,b2Files:b2?.router,provider:production?b2?.provider:files.provider,localProductOrigin:files.mediaOrigin});
     const server=app.listen(config.apiPort,'127.0.0.1',()=>console.info('PriyoPet release API listening on loopback'));
     let stopping=false;
     const stop=()=>{

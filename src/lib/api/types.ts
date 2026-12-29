@@ -30,6 +30,7 @@ export interface PublicCampaign {
   paymentInfo: {
     method: 'bKash';
     bkashNumber: string;
+    qrUrl?: string;
     amountBdt: number;
   };
 }

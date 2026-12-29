@@ -42,11 +42,12 @@ import { webReturns } from './webReturns.js';
 import { withBusinessActor } from '../auditContext.js';
 import { campaignReferenceLookup } from '../campaign/appointments.js';
 import { fileAssets, type AssetProvider } from '../assets/lifecycle.js';
-import type { CommerceSession } from '../commerce/repository.js';
+import type { CommerceSession, Scope } from '../commerce/repository.js';
 import {directRoutes,mountLocalOpenApi} from './openapi.js';
 import {cartRevision,changePassword,deliveryCharge,mfaChallenge,mfaEnrollment,positivePage,resetMfa,shopDirectory} from './requestInputs.js';
 import type { PrivateUploadStore } from './privateUploadStore.js';
 import type { PrivateObjectStore } from './privateObjects.js';
+import { businessPayment, publicBusinessProfile } from './businessSettings.js';
 
 const bearer = (header?: string) => header?.startsWith('Bearer ') ? header.slice(7) : undefined;
 const send = (res: Response, data?: unknown, status = 200, message?: string) =>
@@ -138,9 +139,11 @@ export type ApplicationDependencies = {
   identity: { auth: Identity; repository: IdentityRepository };
   origin: string;
   merchant?: string;
+  allowBusinessPayments?: boolean;
   provider?: UploadProvider;
   ready: () => Promise<boolean>;
   files?: express.Router;
+  b2Files?: express.Router;
   localProductOrigin?: string;
   httpsProxy?: boolean;
   vercel?: boolean;
@@ -192,8 +195,10 @@ export function createPostgresApplication(config: ApplicationDependencies) {
   if(config.whatsappReceiver) mountWhatsAppReceiver(app,repo,config.whatsappReceiver);
   if(config.smsReceiverSecret!==undefined)mountSmsGatewayReceiver(app,repo,config.smsReceiverSecret);
   app.use(compression(), express.json({ limit: '1mb' }), cookieParser());
+  const payment=(tx:Scope,channel:'shop'|'campaign')=>businessPayment(tx,channel,{enabled:!config.readOnly&&config.allowBusinessPayments!==false,
+    legacyMerchant:config.merchant,legacyEnabled:channel==='shop'||!secure||Boolean(config.campaignRegistration)});
   const f = { repo, identity, catalogue: commerceCatalogue(repo), cart: commerceCart(repo),
-    settings: commerceSettings(repo, { readOnly: config.readOnly }), schedule: campaignSchedule(repo, { merchant: config.merchant }),
+    settings: commerceSettings(repo, { readOnly: config.readOnly }), schedule: campaignSchedule(repo, {payment:tx=>payment(tx,'campaign')}),
     reads: campaignReads(repo), appointments: campaignAppointments(repo) };
   const sales = commerceOrderReads(f.repo, campaignReferenceLookup(f.repo));
   const workflow = commerceOrderWorkflow(f.repo);
@@ -203,7 +208,7 @@ export function createPostgresApplication(config: ApplicationDependencies) {
   const returns = webReturns(f.repo);
   const invoice = shopInvoiceDocuments(f.repo);
   const assets = provider && fileAssets(f.repo, provider, undefined,
-    config.localProductOrigin ? { localProductOrigin:config.localProductOrigin } : undefined);
+    config.localProductOrigin ? { localProductOrigin:config.localProductOrigin,providerName:provider.name } : undefined);
   const slug = (req: Request) => req.params.slug;
 
   async function principal(req: Request, realm: CommerceSession['realm']) {
@@ -233,6 +238,7 @@ export function createPostgresApplication(config: ApplicationDependencies) {
   if (config.scheduled) app.get('/api/internal/maintenance', config.scheduled);
   if (config.delivery) app.get('/api/internal/delivery', config.delivery);
   if (config.files) app.use('/api/files', config.files);
+  if (config.b2Files) app.use('/api/files', config.b2Files);
   app.get('/api/readiness', asyncHandler(async (_req, res) => {
     if (!(await config.ready())) throw new AppError(503, 'Database unavailable', ERROR_CODES.INTERNAL_ERROR);
     return send(res, undefined, 200, 'ready');
@@ -256,8 +262,15 @@ export function createPostgresApplication(config: ApplicationDependencies) {
   app.get('/api/public/shop/products', asyncHandler(async (req,res) => send(res, await f.catalogue.list(listProductsQuerySchema.parse(req.query)))));
   app.get('/api/public/shop/products/:slug', asyncHandler(async (req,res) => send(res, await f.catalogue.detail(slug(req)))));
   app.get('/api/public/shop/categories', asyncHandler(async (_req,res) => send(res, await f.catalogue.categories())));
-  app.get('/api/public/shop/payment-info', asyncHandler(async (_req,res) => send(res, { method: 'bKash', bkashNumber: config.merchant ?? '',
-    deliveryChargeBdt: (await f.settings.read()).deliveryChargeBdt })));
+  app.get('/api/public/business-profile',asyncHandler(async (_req,res)=>{
+    res.set('Cache-Control','public, max-age=0, s-maxage=30');
+    return send(res,await repo.read(publicBusinessProfile));
+  }));
+  app.get('/api/public/shop/payment-info', asyncHandler(async (_req,res) => {
+    const method=await repo.read(tx=>payment(tx,'shop'));
+    noStore(res);
+    return send(res,{method:'bKash',bkashNumber:method.merchant,...(method.qrUrl?{qrUrl:method.qrUrl}:{}),deliveryChargeBdt:(await f.settings.read()).deliveryChargeBdt});
+  }));
   app.get('/api/customer/cart', customer(async (actor,_req,res) => send(res, await f.cart.getWithRecovery(actor))));
   app.post('/api/customer/cart/items', customer(async (actor,req,res) => send(res, (await f.cart.add(actor, addCartItemSchema.parse(req.body),
     cartRevision.parse(req.body).revision)).view, 200, 'Added to cart')));
@@ -267,7 +280,9 @@ export function createPostgresApplication(config: ApplicationDependencies) {
     cartRevision.parse(req.body).revision)).view, 200, 'Item removed')));
   const orders = '/api/customer/orders';
   app.post(orders, customer(async (actor,req,res) => {
-    if(secure&&!config.merchant)throw new AppError(503,'Checkout payment details are unavailable',ERROR_CODES.INTERNAL_ERROR);
+    const method=await repo.read(tx=>payment(tx,'shop'));
+    if(method.blocked||(secure&&!method.merchant))
+      throw new AppError(503,'Checkout payment details are unavailable',ERROR_CODES.INTERNAL_ERROR);
     return send(res, await checkout.submit(actor, req.body), 201, 'Order placed');
   }));
   app.post(`${orders}/checkout/recover`, customer(async (actor,req,res) => send(res, await checkout.recover(actor,
@@ -331,7 +346,8 @@ export function createPostgresApplication(config: ApplicationDependencies) {
   app.get(pub, asyncHandler(async (req,res) => send(res, await f.schedule.detail(slug(req)))));
   app.get(`${pub}/slots`, asyncHandler(async (req,res) => send(res, await f.schedule.availability(slug(req), slotsQuerySchema.parse(req.query).date))));
   app.post(`${pub}/appointments`, ...(secure?[credentialLimiter()]:[]), asyncHandler(async (req,res) => {
-    if(secure&&(!config.merchant||!config.campaignRegistration))
+    const method=await repo.read(tx=>payment(tx,'campaign'));
+    if(method.blocked||(secure&&!method.merchant))
       throw new AppError(503,'Online campaign registration is unavailable',ERROR_CODES.INTERNAL_ERROR);
     return send(res,await withBusinessActor({source:'public'},()=>f.appointments.register(slug(req),req.body,req.get('Idempotency-Key'))),
       201,'Appointment request submitted');
@@ -375,7 +391,7 @@ export function createPostgresApplication(config: ApplicationDependencies) {
     res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="ticket-${req.params.id}.pdf"` }).send(file);
   }));
   app.delete(`${ap}/:id`, staff(async (actor,req,res) => { await f.appointments.archive(actor, slug(req), req.params.id); return send(res, undefined, 200, 'Appointment deleted'); }));
-  if(config.documentation)mountLocalOpenApi(app,[...identityPaths,...(config.files?directRoutes(config.files,'/api/files'):[])],
+  if(config.documentation)mountLocalOpenApi(app,[...identityPaths,...[config.files,config.b2Files].flatMap(router=>router?directRoutes(router,'/api/files'):[])],
     config.documentation.swaggerUi);
   return app.use(notFound, errorHandler);
 }

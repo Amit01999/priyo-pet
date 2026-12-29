@@ -7,6 +7,8 @@ import { importCommerceFixture } from '../src/db/postgres/commerce/legacy.js';
 import { importSalesFixture } from '../src/db/postgres/sales/legacy.js';
 import { importCampaignFixture } from '../src/db/postgres/campaign/legacy.js';
 import { importAssetFixture } from '../src/db/postgres/assets/legacy.js';
+import { applyAtlasB2Map } from './atlas-b2-apply.js';
+import type { AtlasB2Map } from './atlas-b2-images.js';
 
 export const sourceNames = [
   'admins', 'customers', 'categories', 'products', 'carts', 'shopsettings', 'orders', 'stockmovements',
@@ -66,7 +68,7 @@ export function inspectAtlasExceptions(data: AtlasData) {
     unconfirmedImages:images.length, sourceMovements:data.stockmovements.length } };
 }
 
-export async function convertAtlas(pool: Pool, data: AtlasData, present: ReadonlySet<string>) {
+export async function convertAtlas(pool: Pool, data: AtlasData, present: ReadonlySet<string>,media?:AtlasB2Map) {
   const identities = createPostgresIdentityRepository(pool);
   const repository = postgresCommerceRepository(pool);
   async function apply() {
@@ -104,8 +106,10 @@ export async function convertAtlas(pool: Pool, data: AtlasData, present: Readonl
     (SELECT count(*)::int FROM priyopet_identity.sessions) AS sessions,
     (SELECT count(*)::int FROM priyopet_workspace.message_jobs) AS message_jobs`)).rows[0];
   const first = await apply();
+  const imageMigration=media?await applyAtlasB2Map(repository,data,media):undefined;
   const beforeReplay = await summarize();
   const replay = await apply();
+  if(media&&(await applyAtlasB2Map(repository,data,media)).replaced!==0)throw new Error('Media conversion did not replay safely');
   const afterReplay = await summarize();
   const replayStable = JSON.stringify(beforeReplay) === JSON.stringify(afterReplay) &&
     [replay.summary.admins,replay.summary.commerce,replay.summary.sales,replay.summary.campaign,replay.summary.assets].every(counts=>!counts.imported);
@@ -191,5 +195,5 @@ export async function convertAtlas(pool: Pool, data: AtlasData, present: Readonl
       [admins,commerce,sales,campaign,assets].some(counts=>counts.review||counts.held);
   const exceptionEvidence=inspectAtlasExceptions(data);
   return { report:{...report,exceptionCounts:exceptionEvidence.counts}, blocked,
-    review:{...first.review,orphanCarts:exceptionEvidence.orphanCarts,unconfirmedImages:exceptionEvidence.images} };
+    review:{...first.review,orphanCarts:exceptionEvidence.orphanCarts,unconfirmedImages:exceptionEvidence.images,imageMigration} };
 }

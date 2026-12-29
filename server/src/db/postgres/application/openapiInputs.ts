@@ -26,6 +26,7 @@ import {documentDeliveryInput} from './documentDelivery.js';
 import {privateFileInputs} from './privateFiles.js';
 import {saveDocumentSettings} from './documentSettings.js';
 import {governanceInputs} from './governance.js';
+import {finishSetupInput,saveBusinessSettings} from './businessSettings.js';
 import {webReturnInput,webReturnReview} from './webReturns.js';
 import {logoutSchema,sessionRequest} from '../../../utils/sessionRequest.js';
 
@@ -269,6 +270,8 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('patch',workspace+'/settings/clinic-profile',{body:governanceInputs.profile});
   map('patch',workspace+'/settings/medical-documents',{body:saveDocumentSettings});
   map('patch',workspace+'/settings/system',{body:governanceInputs.system});
+  map('patch',workspace+'/settings/business',{body:saveBusinessSettings});
+  map('post',workspace+'/settings/business/complete',{body:finishSetupInput});
   map('patch',workspace+'/settings/permissions',{body:governanceInputs.restrictions});
   map('patch',workspace+'/preferences',{body:governanceInputs.preferences});
   for(const resource of ['pets','visits']) {

@@ -14,6 +14,7 @@ import { mountClinic } from './clinic.js';
 import { mountBusiness } from './business.js';
 import { mountExtensions } from './extensions.js';
 import { areaFor, mountGovernance, readWorkspaceSettings } from './governance.js';
+import { mountBusinessSettings } from './businessSettings.js';
 import { mountClientReview } from './clientReview.js';
 import { mountClinicalReview } from './clinicalReview.js';
 import { mountOperationalReports } from './operationalReports.js';
@@ -313,6 +314,7 @@ export function mountWorkspace(app: Express, identity: { auth: IdentityService }
   mountBusiness(app, api, handle);
   mountExtensions(app, api, handle);
   mountGovernance(app,api,handle);
+  mountBusinessSettings(app,api,handle);
   mountClientReview(app,api,handle);
   mountClinicalReview(app,api,handle);
   mountOperationalReports(app,api,handle);

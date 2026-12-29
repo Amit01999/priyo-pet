@@ -35,6 +35,7 @@ export async function listCategories(): Promise<Category[]> {
 export interface ShopPaymentInfo {
   method: 'bKash';
   bkashNumber: string;
+  qrUrl?: string;
   deliveryChargeBdt: number;
 }
 
