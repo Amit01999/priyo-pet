@@ -596,6 +596,22 @@ it('groups two verified variants by product without losing their distinct SKU to
   await call('receptionist','get',productPath).expect(403);
 });
 
+it('preserves variant photo assignments through the HTTP validators on creation and update',async()=>{
+  const cover='https://example.test/fixture-cover.png';
+  const alt='https://example.test/fixture-variant.png';
+  const created=await data('admin','post',shop+'/products',{name:'HTTP variant photo '+run,
+    hasVariants:true,images:[cover,alt],variants:[{label:'Photo SKU',priceRegular:'20.00',priceDiscounted:'19.00',stock:'4',imageUrl:alt}]});
+  expect(created.variants[0]).toMatchObject({imageUrl:alt,stock:4});
+  const updated=await data('admin','patch',shop+'/products/'+created._id,{
+    catalogRevision:created.catalogRevision,inventoryRevision:created.inventoryRevision,
+    variants:[{_id:created.variants[0]._id,label:'Renamed photo SKU',priceRegular:20,priceDiscounted:19,imageUrl:cover}],
+  });
+  expect(updated.variants[0]).toMatchObject({_id:created.variants[0]._id,imageUrl:cover,stock:4});
+  await request(app).get('/api/public/shop/products/'+created.slug).expect(200)
+    .expect(({body})=>expect(body.data.product.variants[0].imageUrl).toBe(cover));
+  await call('admin','delete',shop+'/products/'+created._id).expect(200);
+});
+
 it('uses approved bilingual appointment settings, safely invalidates a queued rule and rejects stale edits',async()=>{
   const path='/settings/appointment-messages';
   const code='appointment-'+run;

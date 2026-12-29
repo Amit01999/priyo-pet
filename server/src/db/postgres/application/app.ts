@@ -28,7 +28,7 @@ import { expectedSessionId, logoutRequest } from '../../../utils/sessionRequest.
 import { loginSchema } from '../../../validators/auth.validators.js';
 import { customerLoginSchema, registerSchema } from '../../../validators/customerAuth.validators.js';
 import { addCartItemSchema, removeCartItemSchema, updateCartItemSchema } from '../../../validators/cart.validators.js';
-import { adminListProductsQuerySchema, createProductSchema, listProductsQuerySchema, updateProductSchema } from '../../../validators/shopCatalog.validators.js';
+import { adminListProductsQuerySchema, createPostgresProductSchema, listProductsQuerySchema, updatePostgresProductSchema } from '../../../validators/shopCatalog.validators.js';
 import { slotsQuerySchema, updateCampaignConfigSchema } from '../../../validators/campaign.validators.js';
 import { checkoutRecoverySchema } from '../../../validators/order.validators.js';
 import { objectId } from '../../../validators/primitives.js';
@@ -308,7 +308,7 @@ export function createPostgresApplication(config: ApplicationDependencies) {
 
   const shop = '/api/admin/shop';
   app.get(`${shop}/products`, staff(async (actor,req,res) => send(res, await f.catalogue.listAdmin(actor, adminListProductsQuerySchema.parse(req.query)))));
-  app.post(`${shop}/products`, staff(async (actor,req,res) => send(res, await f.catalogue.createProduct(actor, createProductSchema.parse(req.body)), 201, 'Product created')));
+  app.post(`${shop}/products`, staff(async (actor,req,res) => send(res, await f.catalogue.createProduct(actor, createPostgresProductSchema.parse(req.body)), 201, 'Product created')));
   app.post(`${shop}/products/upload-image`, (req,res,next) => {
     noStore(res);
     void principal(req,'staff').then(actor=>withBusinessActor({id:actor.accountId,source:'staff',
@@ -330,7 +330,7 @@ export function createPostgresApplication(config: ApplicationDependencies) {
   }));
   app.get(`${shop}/products/:id`, staff(async (actor,req,res) => send(res, await f.catalogue.detailAdmin(actor, req.params.id))));
   app.patch(`${shop}/products/:id`, staff(async (actor,req,res) => send(res, await f.catalogue.updateProductCompatible(actor, req.params.id,
-    updateProductSchema.parse(req.body)), 200, 'Product updated')));
+    updatePostgresProductSchema.parse(req.body)), 200, 'Product updated')));
   app.delete(`${shop}/products/:id`, staff(async (actor,req,res) => { await f.catalogue.archiveProduct(actor, req.params.id); return send(res, undefined, 200, 'Product deleted'); }));
   app.get(`${shop}/categories`, staff(async (actor,_req,res) => send(res, await f.catalogue.categories(actor))));
   app.post(`${shop}/categories`, staff(async (actor,req,res) => send(res, await f.catalogue.createCategory(actor, req.body), 201, 'Category created')));

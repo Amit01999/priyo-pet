@@ -4,9 +4,8 @@ import {customerLoginSchema,registerSchema,updateCustomerProfileSchema} from '..
 import {addCartItemSchema,removeCartItemSchema,updateCartItemSchema} from '../../../validators/cart.validators.js';
 import {checkoutSchema,checkoutRecoverySchema,listMyOrdersQuerySchema,adminListOrdersQuerySchema,
   updateOrderStatusSchema,rejectOrderPaymentSchema} from '../../../validators/order.validators.js';
-import {listProductsQuerySchema,adminListProductsQuerySchema,
+import {listProductsQuerySchema,adminListProductsQuerySchema,createPostgresProductSchema,updatePostgresProductSchema,
   createCategorySchema,updateCategorySchema} from '../../../validators/shopCatalog.validators.js';
-import {createCatalogueProduct,updateCatalogueProduct} from '../commerce/catalogue.js';
 import {createAppointmentSchema,adminCreateAppointmentSchema,listAppointmentsQuerySchema,exportQuerySchema,
   updateStatusSchema,updateNotesSchema,rejectPaymentSchema} from '../../../validators/appointment.validators.js';
 import {slotsQuerySchema,updateDayStatusSchema,updateCampaignConfigSchema} from '../../../validators/campaign.validators.js';
@@ -163,8 +162,8 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('post',staffAuth+'/mfa/reset/{id}',{params:{id:objectId},body:resetMfa});
   map('get','/api/public/shop/products',{query:listProductsQuerySchema});
   map('get',shop+'/products',{query:adminListProductsQuerySchema});
-  map('post',shop+'/products',{body:createCatalogueProduct});
-  map('patch',shop+'/products/{id}',{params:{id:objectId},body:updateCatalogueProduct});
+  map('post',shop+'/products',{body:createPostgresProductSchema});
+  map('patch',shop+'/products/{id}',{params:{id:objectId},body:updatePostgresProductSchema});
   map('post',shop+'/categories',{body:createCategorySchema});
   map('patch',shop+'/categories/{id}',{params:{id:objectId},body:updateCategorySchema});
   map('patch',shop+'/settings',{body:deliveryCharge});

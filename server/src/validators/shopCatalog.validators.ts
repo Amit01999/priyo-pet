@@ -19,8 +19,7 @@ const variantInputSchema = z.object({
   isEnabled: z.boolean().optional(),
 });
 
-export const createProductSchema = z
-  .object({
+const productCreationFields = z.object({
     name: z.string().trim().min(1, 'Product name is required'),
     slug: z.string().trim().min(1).optional(),
     description: z.string().trim().max(4000).optional(),
@@ -33,15 +32,22 @@ export const createProductSchema = z
     stock: numberInput.pipe(z.number().int().safe().min(0)).optional(),
     variants: z.array(variantInputSchema).default([]),
     isEnabled: z.boolean().default(true),
-  })
-  .refine((v) => v.hasVariants || (v.priceRegular !== undefined && v.priceDiscounted !== undefined), {
-    message: 'priceRegular and priceDiscounted are required for a product without variants',
-    path: ['priceRegular'],
-  })
-  .refine((v) => !v.hasVariants || v.variants.length > 0, {
-    message: 'At least one variant is required when hasVariants is true',
-    path: ['variants'],
   });
+function requireProductPrices(v: Pick<z.infer<typeof productCreationFields>,'hasVariants'|'priceRegular'|'priceDiscounted'|'variants'>,
+  context: z.RefinementCtx) {
+  if(!v.hasVariants && (v.priceRegular===undefined || v.priceDiscounted===undefined)) context.addIssue({
+    code:'custom',message:'priceRegular and priceDiscounted are required for a product without variants',path:['priceRegular'],
+  });
+  if(v.hasVariants && !v.variants.length) context.addIssue({
+    code:'custom',message:'At least one variant is required when hasVariants is true',path:['variants'],
+  });
+}
+const galleryAssignment=z.string().trim().min(1).max(4096).nullable().optional()
+  .describe('An image from this product gallery, or null to clear the assignment.');
+export const createProductSchema = productCreationFields.superRefine(requireProductPrices);
+export const createPostgresProductSchema = productCreationFields.extend({
+  variants:z.array(variantInputSchema.extend({imageUrl:galleryAssignment})).default([]),
+}).superRefine(requireProductPrices);
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 
 export const updateProductSchema = z.object({
@@ -63,6 +69,11 @@ export const updateProductSchema = z.object({
   isEnabled: z.boolean().optional(),
 });
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
+export const updatePostgresProductSchema = updateProductSchema.extend({
+  variants:z.array(variantInputSchema.partial({stock:true}).extend({
+    _id:objectId.optional(),imageUrl:galleryAssignment,
+  })).optional(),
+});
 
 export const listProductsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),

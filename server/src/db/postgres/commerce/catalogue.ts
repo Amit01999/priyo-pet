@@ -60,7 +60,7 @@ const variant = z.object({
     .describe('An image from this product gallery, or null to clear the assignment.'),
   isEnabled: z.boolean().default(true),
 });
-export const createCatalogueProduct = z.object({
+const createCatalogueProduct = z.object({
   name: z.string().trim().min(1),
   slug: z.string().trim().min(1).optional(),
   description: z.string().trim().max(4000).optional(),
@@ -78,7 +78,7 @@ export const createCatalogueProduct = z.object({
   inventoryRevision: qty.optional(),
   catalogRevision: qty.optional(),
 });
-export const updateCatalogueProduct = createCatalogueProduct.partial();
+const updateCatalogueProduct = createCatalogueProduct.partial();
 
 function categoryView(row: Category) {
   return {
