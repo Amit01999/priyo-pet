@@ -788,3 +788,91 @@ it('gates private direct uploads by staff and record and completes a signed inte
   await request(hosted).post(file+'/download').set('Authorization',identityHeader(token)).send({token:key,transport:'signed'}).expect(404);
   expect(sign).toHaveBeenCalledTimes(1);
 });
+
+async function withWorkspaceSetting(key:string,run:()=>Promise<void>) {
+  const pool=connection.pool;
+  const {rows:[previous]}=await pool.query('SELECT * FROM priyopet_workspace.workspace_settings WHERE key=$1',[key]);
+  try {await run();}
+  finally {
+    await pool.query('DELETE FROM priyopet_workspace.workspace_settings WHERE key=$1',[key]);
+    if(previous)await pool.query(`INSERT INTO priyopet_workspace.workspace_settings(key,value,revision,updated_by,updated_at)
+      VALUES($1,$2::jsonb,$3,$4,$5)`,[key,JSON.stringify(previous.value),previous.revision,previous.updated_by,previous.updated_at]);
+  }
+}
+
+it('saves resumable setup progress and rejects a stale or unauthorized update',async()=>{
+  await withWorkspaceSetting('setup_progress',async()=>{
+    const path='/settings/setup-progress';
+    await call('manager','get',path).expect(403);
+    const current=await data('admin','get',path);
+    const next={step:'payments',reviewed:[],skipped:['website']};
+    await data('admin','patch',path,{revision:current.revision,value:next});
+    await call('admin','patch',path,{revision:current.revision,value:{...next,step:'policies'}}).expect(409);
+    const persisted=await data('superadmin','get',path);
+    expect(persisted.value).toEqual(next);
+    await call('admin','patch',path,{revision:persisted.revision,value:{...next,skipped:['clinic']}}).expect(400);
+  });
+});
+
+it('updates ordinary service prices while keeping draft snapshots and applies the approved financial limits',async()=>{
+  await withWorkspaceSetting('operating_policy',async()=>{
+    const policyPath='/settings/operating-policy';
+    const old=await data('admin','get',policyPath);
+    const value={...old.value,invoicePrefix:'FIXTURE',invoicePrint:'thermal',maximumDiscountBps:1000,
+      maximumRefundMinor:'1000',expiryAlertDays:65,allowOnlineRegistration:false};
+    await call('admin','patch',policyPath,{revision:old.revision,value}).expect(403);
+    await call('superadmin','patch',policyPath,{revision:old.revision,value:{...value,expiryAlertDays:59}}).expect(400);
+    const updated=await data('superadmin','patch',policyPath,{revision:old.revision,value});
+    expect(updated.value.expiryAlertDays).toBe(65);
+    await request(app).post('/api/customer/auth/register').send({name:'Blocked fixture',email:'paused.'+run+'@example.test',password}).expect(403);
+    expect((await data('receptionist','get','/preferences')).invoicePrint).toBe('thermal');
+
+    const service=await data('admin','post','/services',{code:'CFG-'+run,label:'Settings fixture service',price:'100'});
+    const invoices=(key:string)=>({key,clientId,lines:[{kind:'service',serviceId:service.id,quantity:1}]});
+    const earlier=(await data('receptionist','post','/invoices',invoices(randomUUID()))).id;
+    const {items}=await data('admin','get','/settings/services?search=Settings fixture service');
+    const live=items.find((row:{id:string})=>row.id===service.id);
+    expect(live).toMatchObject({active:true,price_minor:'10000'});
+    const update={expected:{label:live.label,price_minor:live.price_minor,active:live.active},label:'Updated settings fixture',price:'120',active:true};
+    await call('receptionist','patch','/settings/services/'+service.id,update).expect(403);
+    await data('admin','patch','/settings/services/'+service.id,update);
+    await call('admin','patch','/settings/services/'+service.id,update).expect(409);
+    const current=(await data('receptionist','post','/invoices',invoices(randomUUID()))).id;
+    expect((await data('receptionist','get','/invoices/'+current)).invoice.total_minor).toBe('12000');
+    const draft=await data('receptionist','get','/invoices/'+earlier);
+    expect(draft.invoice.total_minor).toBe('10000');
+    const discount={lineId:draft.lines[0].id,discount:'11',reason:'Fixture limit',revision:0};
+    await call('manager','patch','/invoices/'+earlier+'/discount',discount).expect(400);
+    await call('manager','patch','/invoices/'+earlier+'/discount',{...discount,discount:'10'}).expect(200);
+    const issued=await data('receptionist','post','/invoices/'+earlier+'/issue',{confirmed:true,revision:1},200);
+    expect(issued.number).toMatch(/^FIXTURE-\d{8}-\d+$/);
+    expect((await data('receptionist','get','/invoices/'+earlier)).invoice.total_minor).toBe('9000');
+    await call('admin','get','/settings/storage').expect(200).expect(({body})=>expect(body.data.status).toBe('unavailable'));
+  });
+});
+
+it('publishes only attested owner-selected editorial media and resolves active listings',async()=>{
+  await withWorkspaceSetting('editorial_content',async()=>{
+    const pool=connection.pool;
+    const {rows:[actor]}=await pool.query('SELECT id FROM priyopet_identity.accounts WHERE email=$1',['admin.'+run+'@example.test']);
+    const asset=randomUUID();
+    const {rows:[registered]}=await pool.query(`INSERT INTO priyopet_files.assets(provider,provider_key,visibility,purpose,state,ownership,uploaded_by)
+      VALUES('priyopet-local-product',$1,'public','product','Available','attested',$2) RETURNING id`,[asset,actor.id]);
+    const route='/settings/editorial';
+    try {
+      await call('doctor','get',route).expect(403);
+      const current=await data('admin','get',route);
+      const homepage={heading:{en:'Fixture title',bn:'পরীক্ষার শিরোনাম'},description:{en:'',bn:''},heroImage:asset};
+      await call('superadmin','patch',route+'/homepage',{revision:current.revision,homepage}).expect(409);
+      const initial=await data('admin','patch',route+'/homepage',{revision:current.revision,homepage});
+      await call('admin','patch',route+'/placement',{revision:initial.revision,kind:'category',target:'a'.repeat(24),asset}).expect(409);
+      const {items}=await data('admin','get',route+'/targets?kind=doctor');
+      expect(items.some((row:{id:string})=>row.id===doctorId)).toBe(true);
+      await data('admin','patch',route+'/placement',{revision:initial.revision,kind:'doctor',target:doctorId,asset});
+      await request(app).get('/api/public/editorial').expect(200).expect(({body})=>expect(body.data).toMatchObject({
+        heading:homepage.heading,heroImage:'/api/files/product-images/'+asset,
+        placements:[{kind:'doctor',id:doctorId,image:'/api/files/product-images/'+asset}],
+      }));
+    } finally {await pool.query('DELETE FROM priyopet_files.assets WHERE id=$1',[registered.id]);}
+  });
+});

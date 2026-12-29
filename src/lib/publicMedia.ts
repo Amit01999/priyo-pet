@@ -2,10 +2,22 @@ import { useQuery } from '@tanstack/react-query';
 import { API_BASE_URL,postgresWorkspace,publicApi } from '@/lib/api/publicClient';
 
 type PublicBusiness={displayName:string;phone:string;email:string;address:string;hoursEn:string;hoursBn:string;logoUrl:string|null};
+type LocalizedCopy={en:string;bn:string};
+type ListingMedia={kind:'category'|'campaign'|'doctor';id:string;name:string;slug:string|null;specialty:string|null;image:string};
+type EditorialContent={heading:LocalizedCopy;description:LocalizedCopy;heroImage:string|null;placements:ListingMedia[]};
 
 export function usePublicBusiness() {
   return useQuery({queryKey:['public-business-profile'],enabled:postgresWorkspace,staleTime:30_000,
     queryFn:async()=> (await publicApi.get<{data:PublicBusiness|null}>('/public/business-profile')).data.data});
+}
+
+export function usePublicEditorial() {
+  return useQuery({queryKey:['public-editorial'],enabled:postgresWorkspace,staleTime:30_000,
+    queryFn:async()=> (await publicApi.get<{data:EditorialContent}>('/public/editorial')).data.data});
+}
+
+export function localizedCopy(copy:LocalizedCopy|undefined,locale:'bn-BD'|'en-BD') {
+  return locale==='bn-BD'?(copy?.bn||copy?.en):(copy?.en||copy?.bn);
 }
 
 export function publicClinicPhone(value:string|undefined) {

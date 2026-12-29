@@ -14,6 +14,7 @@ export async function applyAtlasB2Map(repository:CommerceRepository,data:AtlasDa
     const {db,f,t}=tx;
     const mapped=new Map(map.images.map(image=>[image.sourceUrl,image]));
     const urls=new Map<string,string>();
+    let aliases=0;
     for(const image of map.images){
       const main=image.variants['1280'];
       const url=publicOrigin+'/api/files/b2-images/'+image.id;
@@ -28,6 +29,10 @@ export async function applyAtlasB2Map(repository:CommerceRepository,data:AtlasDa
       await db.insert(f.urls).values({url,assetId:existing.id,evidence:'provider'}).onConflictDoNothing();
       const [delivery]=await db.select().from(f.urls).where(eq(f.urls.url,url));
       if(delivery?.assetId!==existing.id)throw new Error('Conflicting migrated asset delivery URL');
+      // A pre-existing source registration remains authoritative for that exact URL.
+      await db.insert(f.urls).values({url:image.sourceUrl,assetId:existing.id,evidence:'approved-alias'}).onConflictDoNothing();
+      const [alias]=await db.select({assetId:f.urls.assetId}).from(f.urls).where(eq(f.urls.url,image.sourceUrl));
+      if(alias?.assetId===existing.id)aliases++;
       urls.set(image.sourceUrl,url);
     }
     let replaced=0;
@@ -47,6 +52,6 @@ export async function applyAtlasB2Map(repository:CommerceRepository,data:AtlasDa
         replaced++;
       }
     }
-    return {registered:map.images.length,replaced};
+    return {registered:map.images.length,replaced,aliases};
   });
 }

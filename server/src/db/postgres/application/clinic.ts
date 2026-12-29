@@ -6,6 +6,7 @@ import { calendarDate } from '../../../validators/primitives.js';
 import { auditWorkspace, clinicians, first, label, notes, pagination, reception, operational, uuid, type ActionContext, type WorkspaceHandler } from './workspaceSupport.js';
 import { mountPrivateFiles, type PrivateFileOptions } from './privateFiles.js';
 import { mountPrescriptions } from './prescriptions.js';
+import type { DocumentLogoReader } from './documentBranding.js';
 import { queueAppointmentNotice } from './communicationQueue.js';
 
 const instant = z.string().datetime({ offset: true }).transform((value) => new Date(value));
@@ -80,7 +81,7 @@ export async function visitForDoctor(ctx: ActionContext, id: string, lock = fals
   );
 }
 
-export function mountClinic(app: Express, api: string, handle: WorkspaceHandler, fileGate: RequestHandler, privateFiles?: PrivateFileOptions) {
+export function mountClinic(app: Express, api: string, handle: WorkspaceHandler, fileGate: RequestHandler, privateFiles?: PrivateFileOptions,documentLogo?:DocumentLogoReader) {
   app.get(api+'/preventive/due',handle([...queueRoles,...operational],async({tx,req,role,actor})=>{
     if(req.query.state!==undefined||(!req.query.from&&!req.query.to&&role!=='doctor'&&role!=='receptionist')){
       if(role==='doctor'||role==='receptionist')throw Forbidden('Choose an assigned-care date range');
@@ -343,5 +344,5 @@ export function mountClinic(app: Express, api: string, handle: WorkspaceHandler,
   }));
 
   mountPrivateFiles(app,api,handle,fileGate,privateFiles);
-  mountPrescriptions(app,api,handle);
+  mountPrescriptions(app,api,handle,documentLogo);
 }

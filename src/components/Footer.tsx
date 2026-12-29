@@ -4,11 +4,13 @@ import { Phone, MapPin, Clock } from 'lucide-react';
 import logo from '../../public/logo1.png';
 import { SERVICE_HOURS } from '@/config/serviceHours';
 import { managedMediaUrl,publicClinicPhone,usePublicBusiness } from '@/lib/publicMedia';
+import {useCommerceLocale} from '@/pages/account/AccountLocale';
 
 const Footer = () => {
   const profile=usePublicBusiness().data;
+  const {locale}=useCommerceLocale();
   const phone=publicClinicPhone(profile?.phone);
-  const hours=profile?.hoursEn||profile?.hoursBn;
+  const hours=locale==='bn-BD'?(profile?.hoursBn||profile?.hoursEn):(profile?.hoursEn||profile?.hoursBn);
   const services = [
     'General Checkups',
     'Surgery & Emergency',

@@ -108,6 +108,16 @@ const publicPayment={oneOf:[object({mode:choice('inherit')}),object({mode:choice
 const businessSettings=object({website:object({published:bool,hoursEn:{type:'string',maxLength:800},hoursBn:{type:'string',maxLength:800},logoId:nullableId}),
   shop:publicPayment,campaign:publicPayment});
 const businessSetup=object({settings:businessSettings,revision,clinicConfigured:bool,completedAt:timestamp});
+const setupStage=choice('clinic','website','operations','payments','policies','privacy','review');
+const setupProgress=object({value:object({step:setupStage,reviewed:array(setupStage),skipped:array(setupStage)}),revision});
+const operatingPolicy=object({invoicePrefix:text,invoicePrint:choice('a4','thermal'),maximumDiscountBps:{...revision,nullable:true},
+  maximumRefundMinor:{...minor,nullable:true},expiryAlertDays:revision,allowOnlineRegistration:bool,
+  notificationChannels:object({email:bool,sms:bool,whatsapp:bool})});
+const localizedCopy=object({en:text,bn:text});
+const homepage=object({heading:localizedCopy,description:localizedCopy,heroImage:nullableId});
+const placementKind=choice('category','campaign','doctor');
+const editorialSnapshot=object({value:object({homepage,placements:array(object({kind:placementKind,target:staffId,asset:uuid}))}),revision});
+const serviceSettings=object({id:uuid,code:text,label:text,price_minor:minor,active:bool});
 const medicalDocumentClass=object({maxBytes:{type:'integer',minimum:1,maximum:16*1024*1024},
   types:{type:'array',minItems:1,maxItems:3,uniqueItems:true,items:choice('application/pdf','image/jpeg','image/png')}});
 const medicalDocumentPolicies=object({laboratory:medicalDocumentClass,xray:medicalDocumentClass,medical_pdf:medicalDocumentClass,consent:medicalDocumentClass},[]);
@@ -154,6 +164,20 @@ const staffOperations=[
   method('/settings/business','patch','workspace.updateBusinessSettings','Administrator, superadmin. Payment instructions require superadmin.',
     {body:object({revision,settings:businessSettings}),result:businessSetup}),
   method('/settings/business/complete','post','workspace.completeBusinessSetup',adminRole,{body:object({revision,reviewed:trueFlag}),result:businessSetup}),
+  method('/settings/setup-progress','get','workspace.setupProgress',adminRole,{result:setupProgress}),
+  method('/settings/setup-progress','patch','workspace.saveSetupProgress',adminRole,{body:setupProgress,result:setupProgress}),
+  method('/settings/operating-policy','get','workspace.operatingPolicy',adminRole,{result:object({value:operatingPolicy,revision})}),
+  method('/settings/operating-policy','patch','workspace.saveOperatingPolicy',adminRole,{body:object({value:operatingPolicy,revision}),result:object({value:operatingPolicy,revision})}),
+  method('/settings/editorial','get','workspace.editorialSettings',adminRole,{result:editorialSnapshot}),
+  method('/settings/editorial/targets','get','workspace.editorialTargets',adminRole,{parameters:[...lookup,query('kind',placementKind,true)],
+    result:object({items:array(object({id:staffId,name:text,slug:nullableText,specialty:nullableText})),hasMore:bool})}),
+  method('/settings/editorial/homepage','patch','workspace.saveHomepage',adminRole,{body:object({revision,homepage}),result:editorialSnapshot}),
+  method('/settings/editorial/placement','patch','workspace.savePlacement',adminRole,{body:object({revision,kind:placementKind,target:staffId,asset:nullableId}),result:editorialSnapshot}),
+  method('/settings/services','get','workspace.serviceSettings',management,{parameters:lookup,result:object({items:array(serviceSettings),hasMore:bool})}),
+  method('/settings/services/{id}','patch','workspace.updateService',management,{body:object({label:short,price:positiveMoney,active:bool,
+    expected:object({label:short,price_minor:minor,active:bool})}),result:serviceSettings}),
+  method('/settings/storage','get','workspace.storageUsage',adminRole,{result:object({status:choice('available','partial','unavailable'),
+    retainedBytes:{...revision,nullable:true},allowanceBytes:revision,warning:{type:'integer',enum:[70,85,95,null],nullable:true},versions:revision,checkedAt:timestamp})}),
   method('/settings/system','patch','workspace.saveSettings',adminRole,{
     body:object({settings:staffSettings,revision}),result:object({settings:staffSettings,revision}),
   }),
@@ -487,7 +511,7 @@ const records=[
     result:array(object({id:staffId,name:text,email:{type:'string',format:'email'},active:bool,
       role:choice('admin','superadmin','doctor','receptionist','manager')})),
   }),
-  method('/preferences','get','workspace.preferences',all,{result:object({locale,clinicLabel:short,refreshSeconds:revision,deniedAreas:array(short)})}),
+  method('/preferences','get','workspace.preferences',all,{result:object({locale,clinicLabel:short,refreshSeconds:revision,deniedAreas:array(short),invoicePrint:choice('a4','thermal')})}),
   method('/preferences','patch','workspace.setPreferences',all,{body:object({locale}),result:object({locale})}),
   method('/settings/clinic-profile','get','workspace.clinicProfile','Administrator or superadmin',{result:object({profile:clinicProfile,revision})}),
   method('/settings/clinic-profile','patch','workspace.setClinicProfile','Administrator or superadmin',{

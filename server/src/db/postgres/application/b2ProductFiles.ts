@@ -5,7 +5,8 @@ import { BadRequest, NotFound } from '../../../errors/httpErrors.js';
 import { asyncHandler } from '../../../middlewares/asyncHandler.js';
 import { generateOpaqueToken, hashToken } from '../../../utils/tokens.js';
 import type { CommerceRepository, CommerceSession } from '../commerce/repository.js';
-import { b2PublicProvider, createB2Media, imageId, imageKey, imageWidth, optimizePublicImage, productionMediaConfiguration } from './b2Media.js';
+import { b2PublicProvider, createB2Media, imageId, imageKey, imageWidth, mediaDigest, optimizePublicImage, originalImageKey, productionMediaConfiguration } from './b2Media.js';
+import { cachedStorageUsage } from './b2Usage.js';
 
 const path='/b2-images/';
 const missing=(error:unknown)=>[404].includes((error as {$metadata?:{httpStatusCode?:number}})?.$metadata?.httpStatusCode??0);
@@ -32,7 +33,8 @@ export function b2ProductFiles(repository:CommerceRepository,origin:string,store
   async function present(key:string) {
     try {return await store.head(key);} catch(error) {if(!missing(error))throw error; return undefined;}
   }
-  return {router,mediaOrigin:origin,provider:{
+  return {router,mediaOrigin:origin,readLogo:async(id:string,integrity:{bytes:number;checksum:string})=>
+    (await store.read(imageKey(id,'1280'),integrity)).data,provider:{
     name:b2PublicProvider,
     async stageUpload(file:Express.Multer.File,actor:CommerceSession) {
       const variants=await optimizePublicImage(file.buffer,file.mimetype)
@@ -41,6 +43,9 @@ export function b2ProductFiles(repository:CommerceRepository,origin:string,store
       const secret=generateOpaqueToken();
       const pending=[];
       try {
+        const source=originalImageKey(id);
+        pending.push(await store.put(source,file.buffer,file.mimetype));
+        await store.read(source,{bytes:file.buffer.length,checksum:mediaDigest(file.buffer)});
         for(const width of widths){
           const key=imageKey(id,width);
           const asset=variants[width];
@@ -66,8 +71,7 @@ export function b2ProductFiles(repository:CommerceRepository,origin:string,store
     async remove(asset:{provider:string;key:string}) {
       if(asset.provider!==b2PublicProvider||!imageId.safeParse(asset.key).success)return 'failed' as const;
       let removed=false;
-      for(const width of widths){
-        const key=imageKey(asset.key,width);
+      for(const key of [originalImageKey(asset.key),...widths.map(width=>imageKey(asset.key,width))]){
         const item=await present(key);
         if(item){await store.remove({key,version:item.version});removed=true;}
       }
@@ -75,7 +79,7 @@ export function b2ProductFiles(repository:CommerceRepository,origin:string,store
     },
     async presence(asset:{provider:string;key:string}) {
       if(asset.provider!==b2PublicProvider||!imageId.safeParse(asset.key).success)return 'unknown' as const;
-      for(const width of widths)if(await present(imageKey(asset.key,width)))return 'present' as const;
+      for(const key of [originalImageKey(asset.key),...widths.map(width=>imageKey(asset.key,width))])if(await present(key))return 'present' as const;
       return 'absent' as const;
     },
   }};
@@ -83,5 +87,6 @@ export function b2ProductFiles(repository:CommerceRepository,origin:string,store
 
 export function approvedB2ProductFiles(repository:CommerceRepository,origin:string,env:NodeJS.ProcessEnv) {
   if(env.PRIYOPET_B2_PUBLIC_IMAGES_APPROVED!=='1')return;
-  return b2ProductFiles(repository,origin,createB2Media(productionMediaConfiguration(env)));
+  const config=productionMediaConfiguration(env);
+  return {...b2ProductFiles(repository,origin,createB2Media(config)),usage:cachedStorageUsage(config.client,config.bucket)};
 }

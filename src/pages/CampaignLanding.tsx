@@ -18,12 +18,15 @@ import { campaignBookingAvailable } from '@/config/appointmentBooking';
 import NotFound from './NotFound';
 import { toBengaliDigits } from '@/lib/bengaliDate';
 import { CommerceLanguage, useCommerceLocale } from '@/pages/account/AccountLocale';
+import { managedMediaUrl,usePublicEditorial } from '@/lib/publicMedia';
 import { Locale } from '@/workspace/ui';
 
 const CampaignLanding = () => {
   const { locale, t, changeLocale } = useCommerceLocale();
   const { slug = '' } = useParams<{ slug: string }>();
   const content = getCampaignContent(slug);
+  const editorial=usePublicEditorial().data;
+  const banner=managedMediaUrl(editorial?.placements.find(row=>row.kind==='campaign'&&row.slug===slug)?.image);
 
   const {
     data: campaign,
@@ -82,7 +85,7 @@ const CampaignLanding = () => {
         <div
           aria-hidden
           className="absolute inset-0 pointer-events-none opacity-20 mix-blend-multiply bg-cover bg-center z-0"
-          style={{ backgroundImage: "url('/hero-bg.png')" }}
+          style={{ backgroundImage: `url('${banner??'/hero-bg.png'}')` }}
         />
 
         <div className="relative z-10 container mx-auto px-4">

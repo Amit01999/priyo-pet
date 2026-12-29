@@ -10,9 +10,12 @@ import * as shopApi from '@/lib/api/shop.api';
 import ListPager from '@/components/ListPager';
 import { Checkbox } from '@/components/ui/checkbox';
 import {CommerceLanguage,useCommerceLocale} from '@/pages/account/AccountLocale';
+import { managedMediaUrl,usePublicEditorial } from '@/lib/publicMedia';
 
 const Shop = () => {
   const {locale,t,changeLocale}=useCommerceLocale();
+  const editorial=usePublicEditorial().data;
+  const categoryImages=new Map(editorial?.placements.filter(row=>row.kind==='category').map(row=>[row.id,managedMediaUrl(row.image)]));
   const [search, setSearch] = useState('');
   const [categorySlug, setCategorySlug] = useState<string>('all');
   const [page, setPage] = useState(1);
@@ -80,7 +83,8 @@ const Shop = () => {
                 <SelectItem value="all">{t('All categories','সব ক্যাটাগরি')}</SelectItem>
                 {categories?.map((c) => (
                   <SelectItem key={c.slug} value={c.slug}>
-                    {c.name}
+                    <span className="inline-flex items-center gap-2">{categoryImages.get(c._id)&&<img src={categoryImages.get(c._id)}
+                      alt="" width={24} height={24} className="h-6 w-6 rounded object-cover"/>}{c.name}</span>
                   </SelectItem>
                 ))}
               </SelectContent>

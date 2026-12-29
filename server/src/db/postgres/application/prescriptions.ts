@@ -12,7 +12,7 @@ import { visitForDoctor } from './clinic.js';
 import { auditWorkspace, clinicians, first, label, notes, uuid, type ActionContext, type WorkspaceHandler } from './workspaceSupport.js';
 import { issueVerification, verificationForDocument } from './verifications.js';
 import { documentDeliveryInput, enqueuePrivateDocument } from './documentDelivery.js';
-import { readClinicProfile } from './governance.js';
+import { snapshotDocumentBranding,type DocumentBranding,type DocumentLogoReader } from './documentBranding.js';
 
 const font = fileURLToPath(new URL('../../../..' + '/assets/fonts/NotoSansBengali-Regular.ttf', import.meta.url));
 const boldFont=fileURLToPath(new URL('../../../../assets/fonts/NotoSansBengali-Bold.ttf',import.meta.url));
@@ -22,7 +22,7 @@ const entry = z.object({ medicine:label, strength:label, dose:label, frequency:l
 const templateBody=z.object({name:label,directions:notes.default(''),items:z.array(entry.omit({doseReviewId:true})).min(1).max(30)}).strict();
 
 export async function workspacePdf(title: string, lines: string[], format: 'a4' | 'thermal' = 'a4', verification?:string,
-  clinic?:Awaited<ReturnType<typeof readClinicProfile>>['profile']) {
+  clinic?:DocumentBranding) {
   const qr = verification ? await QRCode.toBuffer(verification,{width:112,margin:2}) : undefined;
   const paper: [number,number] = [226.8, Math.max(290, 100 + lines.length * 29)];
   return new Promise<Buffer>((resolve,reject) => {
@@ -32,7 +32,8 @@ export async function workspacePdf(title: string, lines: string[], format: 'a4' 
     pdf.on('data', (chunk: Buffer) => chunks.push(chunk));
     pdf.on('error', reject);
     pdf.on('end', () => resolve(Buffer.concat(chunks)));
-    if (existsSync(logo)) pdf.image(logo, { width:format === 'thermal' ? 52 : 90 });
+    const image=clinic?.logoPng?Buffer.from(clinic.logoPng,'base64'):existsSync(logo)?logo:undefined;
+    if(image)pdf.image(image,{width:format==='thermal'?52:90});
     pdf.font(boldFont).fillColor('#134c46').fontSize(format==='thermal'?14:22).text(clinic?.displayName??'PriyoPet');
     const contact=clinic?[clinic.address,clinic.phone,clinic.email].filter(Boolean):[];
     if(contact.length)pdf.font(font).fontSize(format==='thermal'?8:10).text(contact.join(' · '));
@@ -45,7 +46,7 @@ export async function workspacePdf(title: string, lines: string[], format: 'a4' 
   });
 }
 
-export function mountPrescriptions(app: Express, api: string, handle: WorkspaceHandler) {
+export function mountPrescriptions(app: Express, api: string, handle: WorkspaceHandler,documentLogo?:DocumentLogoReader) {
   const path = api + '/visits/:id/prescriptions';
   app.get(api+'/prescription-templates',handle(clinicians,async({tx,actor})=>
     (await tx.db.execute(sql`SELECT id,name,directions,items,revision FROM priyopet_workspace.prescription_templates
@@ -144,7 +145,7 @@ export function mountPrescriptions(app: Express, api: string, handle: WorkspaceH
       WHERE id=${id} RETURNING id,issued_at`);
     await issueVerification(ctx.tx,'prescription',id);
     const snapshot=await readPrescription(ctx,id);
-    const payload=await renderPrescription(ctx,id,snapshot,(await readClinicProfile(ctx.tx)).profile);
+    const payload=await renderPrescription(ctx,id,snapshot,await snapshotDocumentBranding(ctx.tx,documentLogo));
     const sha256=createHash('sha256').update(payload).digest('hex');
     await ctx.tx.db.execute(sql`INSERT INTO priyopet_workspace.prescription_artifacts(prescription_id,payload,sha256)
       VALUES(${id},${payload},${sha256})`);
@@ -169,7 +170,7 @@ export function mountPrescriptions(app: Express, api: string, handle: WorkspaceH
     await visitForDoctor(ctx,item.visit_id);
     return item;
   }
-  async function renderPrescription(ctx:ActionContext,id:string,item:Awaited<ReturnType<typeof readPrescription>>,clinic?:Awaited<ReturnType<typeof readClinicProfile>>['profile']) {
+  async function renderPrescription(ctx:ActionContext,id:string,item:Awaited<ReturnType<typeof readPrescription>>,clinic?:DocumentBranding) {
     const result = await ctx.tx.db.execute<z.infer<typeof entry>>(sql`SELECT medicine,strength,dose,frequency,duration,instructions
       FROM priyopet_workspace.prescription_items WHERE prescription_id=${id} ORDER BY position`);
     const issued=formatDhakaTimestamp(item.issued_at,'en-BD');

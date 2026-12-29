@@ -102,7 +102,7 @@ foreach ($name in $names) {
     if (Test-Path -LiteralPath $record) { Assert-PrivatePath $record $false }
     $pending = Join-Path $safeFolder ([guid]::NewGuid().ToString('N') + '.pending')
     [IO.File]::WriteAllText($pending, ($entry | ConvertTo-Json -Compress))
-    if ([IO.File]::Exists($record)) { [IO.File]::Replace($pending,$record,$null) }
+    if ([IO.File]::Exists($record)) { [IO.File]::Replace($pending,$record,[NullString]::Value) }
     else { [IO.File]::Move($pending,$record) }
 }
 if ($status -in @('failed','capture-in-progress')) { exit 1 }

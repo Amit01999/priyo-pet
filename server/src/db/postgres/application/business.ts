@@ -14,6 +14,8 @@ import type { CommerceRepository } from '../commerce/repository.js';
 import { queueCallbackFallbacks, queuePreventiveReminders, reconcileExpiredClaims, reconcileProviderDelivery, reminderChoice } from './communicationQueue.js';
 import { documentDeliveryApproved } from './documentDelivery.js';
 import { customerReleaseApproved } from './customerPrivacy.js';
+import { readDispatchPolicy,readOperatingPolicy } from './operatingPolicy.js';
+import type { DocumentLogoReader } from './documentBranding.js';
 
 const channel = z.enum(['whatsapp','sms','email']);
 const audience = z.enum(['care_reminder','operational','marketing']);
@@ -103,7 +105,8 @@ export async function dispatchWorkspaceJob(repository: CommerceRepository, trans
             AND c.archived_at IS NULL AND lower(${field})=${destination.toLowerCase()})`);
       document=payload.rows[0];
     }
-    if (appointmentAllowed && preventiveAllowed && replyAllowed && parentFailed && !suppressed && !client.archived_at &&
+    const available=await readDispatchPolicy(tx);
+    if (available[job.channel] && appointmentAllowed && preventiveAllowed && replyAllowed && parentFailed && !suppressed && !client.archived_at &&
         consent.rows[0]?.allowed && destination && template && (!privateDocument||document)) {
       try {
         await tx.db.execute(sql`SELECT set_config('idle_in_transaction_session_timeout','35s',true)`);
@@ -171,10 +174,10 @@ export async function runWorkspaceDispatchBatch(repository:CommerceRepository,tr
   return processed;
 }
 
-export function mountBusiness(app: Express, api: string, handle: WorkspaceHandler) {
+export function mountBusiness(app: Express, api: string, handle: WorkspaceHandler,documentLogo?:DocumentLogoReader) {
   mountInventory(app,api,handle);
   mountInventoryDigest(app,api,handle);
-  mountBilling(app,api,handle);
+  mountBilling(app,api,handle,documentLogo);
 
   app.get(api+'/dashboard',handle([...contactRoles,'doctor'],async ({tx,actor,role}) => {
     const appointmentScope=role==='doctor'?sql`AND doctor_id=${actor}`:sql``;
@@ -196,8 +199,9 @@ export function mountBusiness(app: Express, api: string, handle: WorkspaceHandle
     const inventory = await first(tx,sql`SELECT count(*)::int AS low_stock FROM priyopet_workspace.medicines m
       WHERE m.archived_at IS NULL AND m.low_units > (SELECT coalesce(sum(on_hand),0) FROM priyopet_workspace.stock_lots
         WHERE medicine_id=m.id AND state='sellable' AND expires_on>(now() AT TIME ZONE 'Asia/Dhaka')::date)`);
+    const expiryDays=(await readOperatingPolicy(tx)).value.expiryAlertDays;
     const expiring = await first(tx,sql`SELECT count(*)::int AS lots_due FROM priyopet_workspace.stock_lots WHERE on_hand>0
-      AND expires_on <= (now() AT TIME ZONE 'Asia/Dhaka')::date + 60`);
+      AND expires_on <= (now() AT TIME ZONE 'Asia/Dhaka')::date + ${expiryDays}::int`);
     const finance = await first(tx,sql`SELECT
       coalesce((SELECT sum(total_minor) FROM priyopet_workspace.invoices WHERE status='issued'
         AND (issued_at AT TIME ZONE 'Asia/Dhaka')::date=(now() AT TIME ZONE 'Asia/Dhaka')::date),0)::text AS issued_minor,

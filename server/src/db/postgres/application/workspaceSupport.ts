@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import { NotFound } from '../../../errors/httpErrors.js';
+import { Conflict, NotFound } from '../../../errors/httpErrors.js';
 import type { asyncHandler } from '../../../middlewares/asyncHandler.js';
 import type { Scope } from '../commerce/repository.js';
 
@@ -30,4 +30,21 @@ export async function auditWorkspace({ tx, actor }: Pick<ActionContext,'tx'|'act
   await tx.db.execute(sql`INSERT INTO priyopet_workspace.audit(actor,action,resource_kind,resource_id,before_state,after_state)
     VALUES (${actor}, ${action}, ${kind}, ${id ?? null},${changes?.before ? JSON.stringify(changes.before) : null}::jsonb,
       ${changes?.after ? JSON.stringify(changes.after) : null}::jsonb)`);
+}
+
+export async function readWorkspaceRecord<T>(tx:Scope,key:string,schema:z.ZodType<T>,fallback:T) {
+  if(tx.t.schema.schemaName!=='priyopet_commerce')return {value:fallback,revision:0};
+  const {rows:[record]}=await tx.db.execute<{value:unknown;revision:number}>(sql`SELECT value,revision
+    FROM priyopet_workspace.workspace_settings WHERE key=${key}`);
+  return record?{value:schema.parse(record.value),revision:record.revision}:{value:fallback,revision:0};
+}
+
+export async function saveWorkspaceRecord<T>(ctx:ActionContext,key:string,revision:number,value:T) {
+  const result=revision===0?await ctx.tx.db.execute<{revision:number}>(sql`INSERT INTO priyopet_workspace.workspace_settings(key,value,updated_by)
+    VALUES(${key},${JSON.stringify(value)}::jsonb,${ctx.actor}) ON CONFLICT(key) DO NOTHING RETURNING revision`):
+    await ctx.tx.db.execute<{revision:number}>(sql`UPDATE priyopet_workspace.workspace_settings
+      SET value=${JSON.stringify(value)}::jsonb,revision=revision+1,updated_by=${ctx.actor},updated_at=now()
+      WHERE key=${key} AND revision=${revision} RETURNING revision`);
+  if(!result.rows.length)throw Conflict('Settings changed. Reload before saving.','WORKFLOW_CONFLICT');
+  return {value,revision:result.rows[0].revision};
 }

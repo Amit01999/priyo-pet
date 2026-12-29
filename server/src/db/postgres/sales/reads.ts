@@ -9,6 +9,8 @@ import { accountFor, bdt, escapeLike, type CommerceRepository, type CommerceSess
 import type { CustomerSummaryReader } from '../commerce/customer.js';
 import type { SalesTables } from './schema.js';
 import { orderPublicId, staffRecoveryFilter } from './recovery.js';
+import { assetScope } from '../assets/lifecycle.js';
+import { b2PublicProvider } from '../assets/providerNames.js';
 
 export type Order = SalesTables['orders']['$inferSelect'];
 export type Claim = SalesTables['claims']['$inferSelect'];
@@ -34,6 +36,15 @@ export async function orderViews(tx: Scope, entries: Entry[]) {
   const { db, s } = tx;
   const ids = entries.map(({ order }) => order.id);
   const lines = groupByOrder(await db.select().from(s.lines).where(inArray(s.lines.orderId, ids)).orderBy(asc(s.lines.position)));
+  const references=[...new Set([...lines.values()].flatMap(rows=>rows.flatMap(row=>row.image?.startsWith('https://res.cloudinary.com/')?[row.image]:[])))];
+  const aliases=new Map<string,string>();
+  if(references.length&&tx.t.schema.schemaName==='priyopet_commerce'){
+    const {f}=assetScope(tx);
+    const rows=await db.select({source:f.urls.url,id:f.assets.providerKey}).from(f.urls).innerJoin(f.assets,eq(f.assets.id,f.urls.assetId))
+      .where(and(inArray(f.urls.url,references),eq(f.urls.evidence,'approved-alias'),eq(f.assets.provider,b2PublicProvider),
+        eq(f.assets.visibility,'public'),eq(f.assets.purpose,'product'),eq(f.assets.state,'Available'),eq(f.assets.ownership,'attested')));
+    for(const row of rows)aliases.set(row.source,'/api/files/b2-images/'+row.id);
+  }
   const history = groupByOrder(await db.select().from(s.history).where(inArray(s.history.orderId, ids)).orderBy(asc(s.history.position)));
   const decisions = new Map((await db.select().from(s.decisions).where(inArray(s.decisions.orderId, ids)))
     .map((row) => [row.orderId, row]));
@@ -43,7 +54,7 @@ export async function orderViews(tx: Scope, entries: Entry[]) {
       _id: order.publicId, orderNumber: order.number, customerId: customer,
       items: (lines.get(order.id) ?? []).map((line) => ({
         productId: line.productPublicId, variantId: line.variantPublicId, name: line.name,
-        image: line.image ?? '', variantLabel: line.variantLabel, quantity: line.quantity,
+        image: line.image?(aliases.get(line.image)??line.image):'', variantLabel: line.variantLabel, quantity: line.quantity,
         unitPriceRegular: bdt(line.regular), unitPriceDiscounted: bdt(line.selling), lineTotal: bdt(line.total),
       })),
       shippingName: order.shippingName, shippingPhone: order.shippingPhone, shippingAddress: order.shippingAddress,

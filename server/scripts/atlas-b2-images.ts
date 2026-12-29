@@ -5,12 +5,13 @@ import { parseEnv } from 'node:util';
 import { GetBucketAclCommand } from '@aws-sdk/client-s3';
 import { v2 as cloudinary } from 'cloudinary';
 import { z } from 'zod';
-import { createB2Media, digest, imageId, imageKey, imageTypes, maxImageBytes, mediaDigest, optimizePublicImage,
+import { createB2Media, digest, imageId, imageKey, imageTypes, maxImageBytes, mediaDigest, optimizePublicImage,originalImageKey,
   productionMediaConfiguration } from '../src/db/postgres/application/b2Media.js';
 import type { AtlasData } from './atlas-conversion.js';
 
 const rendition=z.object({bytes:z.number().int().positive().max(maxImageBytes),sha256:digest,version:z.string().optional()}).strict();
 const mapping=z.object({sourceUrl:z.string().url().max(2048),publicId:z.string().min(1).max(300),id:imageId,sourceSha256:digest,
+  original:rendition.extend({type:imageTypes}).optional(),
   variants:z.object({'480':rendition,'1280':rendition}).strict()}).strict();
 const manifest=z.object({archiveSha256:digest,images:z.array(mapping).max(10000)}).strict();
 const widths=['480','1280'] as const;
@@ -72,7 +73,8 @@ export function validateAtlasB2Map(input:unknown,archiveSha256:string,data:Atlas
   const source=atlasImageReferences(data);
   if(plan.archiveSha256!==archiveSha256||new Set(plan.images.map(row=>row.sourceUrl)).size!==plan.images.length||
     new Set(plan.images.map(row=>row.id)).size!==plan.images.length||plan.images.some(row=>!source.has(row.sourceUrl)||
-      row.id!==stableId(row.sourceUrl,row.variants['1280'].sha256)))throw new Error('Image evidence does not match this archive');
+      row.id!==stableId(row.sourceUrl,row.variants['1280'].sha256)||
+      (row.original&&row.original.sha256!==row.sourceSha256)))throw new Error('Image evidence does not match this archive');
   return plan;
 }
 
@@ -93,9 +95,15 @@ export async function approvedAtlasB2Map(archiveSha256:string,data:AtlasData) {
   const config=productionMediaConfiguration(env);
   const store=createB2Media(config);
   try {
-    for(const image of plan.images)for(const width of widths){
-      const variant=image.variants[width];
-      await store.read(imageKey(image.id,width),{bytes:variant.bytes,checksum:variant.sha256});
+    for(const image of plan.images){
+      if(image.original){
+        const original=await store.read(originalImageKey(image.id),{bytes:image.original.bytes,checksum:image.original.sha256});
+        if(original.type!==image.original.type)throw new Error('Original media type differs from its archive evidence');
+      }
+      for(const width of widths){
+        const variant=image.variants[width];
+        await store.read(imageKey(image.id,width),{bytes:variant.bytes,checksum:variant.sha256});
+      }
     }
   } finally {config.client.destroy();}
   return {plan,hash};
@@ -111,6 +119,17 @@ export async function copyAtlasB2Images(data:AtlasData,archiveSha256:string,fold
   const images:AtlasB2Map['images']=[];
   const findings:{sourceUrl:string;status:string}[]=[];
   let verified=0;
+  async function copy(key:string,data:Buffer,type:string) {
+    const expected={bytes:data.length,checksum:mediaDigest(data)};
+    let existing;
+    try { existing=await s3.head(key); }
+    catch(error){if((error as {$metadata?:{httpStatusCode?:number}})?.$metadata?.httpStatusCode!==404)throw error;}
+    if(existing&&(existing.bytes!==expected.bytes||existing.checksum!==expected.checksum||existing.type!==type))
+      throw new Error('An existing media object has conflicting contents');
+    const object=existing??await s3.put(key,data,type);
+    await s3.read(key,expected);
+    return {bytes:expected.bytes,sha256:expected.checksum,version:object.version};
+  }
   try {
     const acl=await config.client.send(new GetBucketAclCommand({Bucket:config.bucket}),{abortSignal:AbortSignal.timeout(8000)});
     if(!acl.Grants?.length||acl.Grants.some(grant=>grant.Grantee?.Type!=='CanonicalUser'||
@@ -135,25 +154,18 @@ export async function copyAtlasB2Images(data:AtlasData,archiveSha256:string,fold
       catch { findings.push({sourceUrl,status:'source_download_or_image_validation_failed'});continue; }
       const id=stableId(sourceUrl,variants['1280'].sha256);
       const stored={} as AtlasB2Map['images'][number]['variants'];
+      const original=await copy(originalImageKey(id),source.bytes,source.type);
       for(const width of widths){
-        const key=imageKey(id,width);
-        const variant=variants[width];
-        const expected={bytes:variant.bytes,checksum:variant.sha256};
-        let existing;
-        try { existing=await s3.head(key); }
-        catch(error){if((error as {$metadata?:{httpStatusCode?:number}})?.$metadata?.httpStatusCode!==404)throw error;}
-        if(existing&&(existing.bytes!==expected.bytes||existing.checksum!==expected.checksum))throw new Error('An existing media object has conflicting contents');
-        const object=existing??await s3.put(key,variant.data,'image/webp');
-        await s3.read(key,expected);
-        stored[width]={bytes:expected.bytes,sha256:expected.checksum,version:object.version};
+        stored[width]=await copy(imageKey(id,width),variants[width].data,'image/webp');
       }
-      images.push({sourceUrl,publicId,id,sourceSha256:mediaDigest(source.bytes),variants:stored});
+      images.push({sourceUrl,publicId,id,sourceSha256:original.sha256,original:{...original,type:source.type},variants:stored});
     }
     if(write)await writeFile(join(folder,'b2-image-map.json'),JSON.stringify(validateAtlasB2Map({archiveSha256,images},archiveSha256,data),null,2),{flag:'wx',mode:0o600});
     await writeFile(join(folder,'b2-image-review.json'),JSON.stringify({archiveSha256,findings},null,2),{flag:'wx',mode:0o600});
     const reasons:Record<string,number>={};
     for(const row of findings)reasons[row.status]=(reasons[row.status]??0)+1;
     return {references:atlasImageReferences(data).size,verified,copied:images.length,unresolved:findings.length,reasons,
-      storedBytes:images.reduce((total,image)=>total+image.variants['480'].bytes+image.variants['1280'].bytes,0)};
+      originals:images.filter(image=>image.original).length,
+      storedBytes:images.reduce((total,image)=>total+(image.original?.bytes??0)+image.variants['480'].bytes+image.variants['1280'].bytes,0)};
   } finally { config.client.destroy(); }
 }

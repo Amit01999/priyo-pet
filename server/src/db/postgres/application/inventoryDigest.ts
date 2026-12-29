@@ -5,6 +5,7 @@ import { Forbidden } from '../../../errors/httpErrors.js';
 import type { CommerceRepository, Scope } from '../commerce/repository.js';
 import type { MessageTransport } from './business.js';
 import { auditWorkspace, type WorkspaceHandler } from './workspaceSupport.js';
+import { readDispatchPolicy,readOperatingPolicy } from './operatingPolicy.js';
 
 const approved=()=>process.env.PRIYOPET_SQL_INVENTORY_DIGEST_APPROVED==='1';
 const managers=['manager'] as const;
@@ -64,12 +65,13 @@ export async function dispatchInventoryDigest(repository:CommerceRepository,tran
       AND NOT EXISTS(SELECT 1 FROM priyopet_workspace.role_restrictions WHERE role='manager' AND area='inventory')
       FOR SHARE OF a,p`);
     let status='blocked';
-    if(target.rows[0]){
+    if(target.rows[0]&&(await readDispatchPolicy(tx)).email){
       const person=target.rows[0];
+      const days=(await readOperatingPolicy(tx)).value.expiryAlertDays;
       const records=await tx.db.execute<{sku:string;name:string;available:string;expired:string;soon:string;low:boolean}>(sql`WITH stock AS(
         SELECT m.id,m.sku,m.name,m.low_units,coalesce(sum(l.on_hand) FILTER(WHERE l.state='sellable' AND l.expires_on>day.today),0) AS available,
         coalesce(sum(l.on_hand) FILTER(WHERE l.expires_on<=day.today),0) AS expired,
-        coalesce(sum(l.on_hand) FILTER(WHERE l.expires_on>day.today AND l.expires_on<=day.today+60),0) AS soon
+        coalesce(sum(l.on_hand) FILTER(WHERE l.expires_on>day.today AND l.expires_on<=day.today+${days}::int),0) AS soon
         FROM priyopet_workspace.medicines m CROSS JOIN (SELECT (now() AT TIME ZONE 'Asia/Dhaka')::date AS today) day
         LEFT JOIN priyopet_workspace.stock_lots l ON l.medicine_id=m.id WHERE m.archived_at IS NULL GROUP BY m.id
       ) SELECT sku,name,available::text,expired::text,soon::text,available<low_units AS low
@@ -77,7 +79,8 @@ export async function dispatchInventoryDigest(repository:CommerceRepository,tran
       if(records.rows.length){
         const bn=person.locale==='bn-BD';
         const body=[bn?'মজুতের দৈনিক সতর্কতা':'Daily inventory alerts',
-          bn?'SKU · পণ্য · বিক্রয়যোগ্য · মেয়াদোত্তীর্ণ · ৬০ দিনের মধ্যে মেয়াদ শেষ':'SKU · Product · Sellable · Expired · Expires within 60 days',
+          bn?`SKU · পণ্য · বিক্রয়যোগ্য · মেয়াদোত্তীর্ণ · ${new Intl.NumberFormat('bn-BD').format(days)} দিনের মধ্যে মেয়াদ শেষ`:
+            `SKU · Product · Sellable · Expired · Expires within ${days} days`,
           ...records.rows.slice(0,100).map(r=>[r.sku,r.name,r.available,r.expired,r.soon,r.low?(bn?'কম মজুত':'low stock'):''].join(' · ')),
           ...(records.rows.length>100?[bn?'সম্পূর্ণ তালিকা প্রতিবেদনে দেখুন।':'See the inventory report for the full list.']:[]),
         ].join('\n');

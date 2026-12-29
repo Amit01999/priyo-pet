@@ -90,6 +90,10 @@ export function addLegacyResponses(paths:Paths) {
   operation('get','/api/public/business-profile','website.businessProfile',{});
   response('get','/api/public/business-profile',nullable(shape({displayName:text,phone:text,email:text,address:text,
     hoursEn:text,hoursBn:text,logoUrl:nullable(text)})));
+  operation('get','/api/public/editorial','website.editorialContent',{});
+  const bilingual=shape({en:text,bn:text});
+  response('get','/api/public/editorial',shape({heading:bilingual,description:bilingual,heroImage:nullable(text),
+    placements:array(shape({kind:choice('category','campaign','doctor'),id,name:text,slug:nullable(text),specialty:nullable(text),image:text}))}));
   for(const realm of ['admin','customer']){
     const login=operation('post','/api/'+realm+'/auth/logout',realm+'.logout',success);
     login.security=[{},...sessionRequired,{[realm==='admin'?'StaffRefresh':'CustomerRefresh']:[]}];

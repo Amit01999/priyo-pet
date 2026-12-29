@@ -5,7 +5,7 @@ import type {CommerceRepository} from '../commerce/repository.js';
 import {uuid} from './workspaceSupport.js';
 import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { isBackblazeProvider, privateUploadConfiguration, readCheckedPrivateObject } from './privateUploadStore.js';
+import { isBackblazeProvider, privateUploadConfiguration, readCheckedPrivateObject,type ObjectStorageConfiguration } from './privateUploadStore.js';
 
 const digest=(payload:Buffer)=>createHash('sha256').update(payload).digest('hex');
 const config=z.object({origin:z.string().url(),store:z.string().regex(/^[a-z][a-z0-9-]{0,47}$/),token:z.string().min(24)});
@@ -53,10 +53,16 @@ export function configuredPrivateObjects(env=process.env, profile?:'staging'|'pr
   if(env.PRIYOPET_SQL_PRIVATE_OBJECTS_APPROVED!=='1')return null;
   if(isBackblazeProvider(env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER)) {
     const namespace=z.enum(['staging','production']).parse(profile??env.PRIYOPET_RELEASE_PROFILE);
-    const {bucket,client}=privateUploadConfiguration(env,namespace);
-    const target=(id:string)=>({Bucket:bucket,Key:'attachments/'+uuid.parse(id)});
+    return createB2PrivateObjects(privateUploadConfiguration(env,namespace),'b2-'+namespace);
+  }
+  return createPrivateObjects(config.parse({origin:env.PRIYOPET_SQL_PRIVATE_OBJECT_ORIGIN,
+    store:env.PRIYOPET_SQL_PRIVATE_OBJECT_STORE,token:env.PRIYOPET_SQL_PRIVATE_OBJECT_TOKEN}));
+}
+
+export function createB2PrivateObjects({bucket,client,prefix=''}:ObjectStorageConfiguration,name:string):PrivateObjectStore {
+    const target=(id:string)=>({Bucket:bucket,Key:prefix+'attachments/'+uuid.parse(id)});
     const deadline=()=>({abortSignal:AbortSignal.timeout(8000)});
-    return {name:'b2-'+namespace,
+    return {name,
       async put(asset) {
         await client.send(new PutObjectCommand({...target(asset.id),Body:asset.payload,ContentType:asset.media_type,
           ContentLength:asset.bytes,CacheControl:'private, no-store', Metadata:{sha256:digest(asset.payload)}}),deadline());
@@ -69,9 +75,6 @@ export function configuredPrivateObjects(env=process.env, profile?:'staging'|'pr
           ResponseContentDisposition:`attachment; filename="${fileName}"`,ResponseCacheControl:'private, no-store'}),{expiresIn:45});
       },
     };
-  }
-  return createPrivateObjects(config.parse({origin:env.PRIYOPET_SQL_PRIVATE_OBJECT_ORIGIN,
-    store:env.PRIYOPET_SQL_PRIVATE_OBJECT_STORE,token:env.PRIYOPET_SQL_PRIVATE_OBJECT_TOKEN}));
 }
 
 export async function synchronizePrivateObjects(repository:CommerceRepository,store:PrivateObjectStore,limit=12) {

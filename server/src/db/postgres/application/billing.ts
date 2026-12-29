@@ -10,7 +10,8 @@ import { workspacePdf } from './prescriptions.js';
 import { advanceStockProducts, lockStockProducts, writeStockEffect } from '../sales/stock.js';
 import { issueVerification, verificationForDocument } from './verifications.js';
 import { documentDeliveryInput, enqueuePrivateDocument } from './documentDelivery.js';
-import { clinicProfileInput, readClinicProfile } from './governance.js';
+import { documentBranding,snapshotDocumentBranding,type DocumentLogoReader } from './documentBranding.js';
+import { readOperatingPolicy } from './operatingPolicy.js';
 
 const financeEnabled = () => process.env.PRIYOPET_SQL_FINANCE_POSTING_APPROVED === '1';
 const dispensingEnabled=()=>process.env.PRIYOPET_SQL_PRESCRIPTION_DISPENSE_APPROVED==='1';
@@ -79,7 +80,7 @@ async function drawer(ctx: ActionContext) {
     'Open a cash drawer for this business day');
 }
 
-export function mountBilling(app: Express, api: string, handle: WorkspaceHandler) {
+export function mountBilling(app: Express, api: string, handle: WorkspaceHandler,documentLogo?:DocumentLogoReader) {
   app.get(api+'/billing/shop-skus',handle(cashierRoles,async ({tx,req})=>{
     const data=pagination.parse(req.query);
     const search='%'+(data.search??'').replace(/[\\%_]/g,'\\$&')+'%';
@@ -251,6 +252,9 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
       FROM priyopet_workspace.invoice_lines WHERE id=${data.lineId} AND invoice_id=${id}`);
     if(data.discount>BigInt(line.gross))throw BadRequest('Line discount must not exceed its gross amount');
     const discount=BigInt(invoice.discount_minor)-BigInt(line.discount_minor)+data.discount;
+    const limit=(await readOperatingPolicy(tx)).value.maximumDiscountBps;
+    if(limit!==null&&discount>BigInt(invoice.discount_minor)&&discount*10000n>BigInt(invoice.subtotal_minor)*BigInt(limit))
+      throw BadRequest('The discount exceeds the configured invoice limit');
     const total=BigInt(invoice.subtotal_minor)-discount;
     await tx.db.execute(sql`UPDATE priyopet_workspace.invoice_lines SET discount_minor=${data.discount.toString()} WHERE id=${data.lineId}`);
     await tx.db.execute(sql`UPDATE priyopet_workspace.invoices SET discount_minor=${discount.toString()},
@@ -265,11 +269,15 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
     requirePosting();
     const input=billingInputs.issue.parse(ctx.req.body);
     const id = uuid.parse(ctx.req.params.id);
-    const invoice = await first<{ status:string; number:string|null; revision:number }>(ctx.tx,sql`SELECT status,number,revision
+    const invoice = await first<{ status:string; number:string|null; revision:number;subtotal:string;discount:string }>(ctx.tx,sql`SELECT status,number,revision,
+      subtotal_minor::text AS subtotal,discount_minor::text AS discount
       FROM priyopet_workspace.invoices WHERE id=${id} ${ctx.role==='receptionist'?sql`AND created_by=${ctx.actor}`:sql``} FOR UPDATE`);
     if (invoice.status === 'issued') return { id,number:invoice.number };
     if (invoice.status !== 'draft'||(input.revision??0)!==invoice.revision)
       throw Conflict('Review the current draft before issuing this invoice', 'WORKFLOW_CONFLICT');
+    const {value:policy}=await readOperatingPolicy(ctx.tx);
+    if(policy.maximumDiscountBps!==null&&BigInt(invoice.discount)*10000n>BigInt(invoice.subtotal)*BigInt(policy.maximumDiscountBps))
+      throw Conflict('Review the draft discount under the current invoice policy','WORKFLOW_CONFLICT');
     const prescribed=await ctx.tx.db.execute<{id:string;prescription_id:string;prescription_position:number;quantity:number;visit_id:string}>(sql`
       SELECT l.id,l.prescription_id,l.prescription_position,l.quantity,rx.visit_id
       FROM priyopet_workspace.invoice_lines l JOIN priyopet_workspace.prescriptions rx ON rx.id=l.prescription_id
@@ -298,10 +306,10 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
     for (const item of stock.rows) await deductFefo(ctx,item);
     const number = await first<{ number:string }>(ctx.tx,sql`INSERT INTO priyopet_workspace.invoice_counters AS c(business_day,last_number)
       VALUES ((now() AT TIME ZONE 'Asia/Dhaka')::date,1) ON CONFLICT (business_day) DO UPDATE SET last_number=c.last_number+1
-      RETURNING 'CL-' || to_char(business_day,'YYYYMMDD') || '-' || last_number AS number`);
-    const clinic=await readClinicProfile(ctx.tx);
+      RETURNING ${policy.invoicePrefix} || '-' || to_char(business_day,'YYYYMMDD') || '-' || last_number AS number`);
+    const clinic=await snapshotDocumentBranding(ctx.tx,documentLogo);
     await ctx.tx.db.execute(sql`UPDATE priyopet_workspace.invoices SET status='issued',number=${number.number},issued_at=now(),
-      clinic_profile=${JSON.stringify(clinic.profile)}::jsonb WHERE id=${id}`);
+      clinic_profile=${JSON.stringify(clinic)}::jsonb WHERE id=${id}`);
     await issueVerification(ctx.tx,'invoice',id);
     if(process.env.PRIYOPET_SQL_COMMISSION_BASIS==='issued_service_net') {
       await ctx.tx.db.execute(sql`INSERT INTO priyopet_workspace.commission_entries(line_id,rate_id,basis_points,basis_minor,amount_minor)
@@ -343,7 +351,7 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
       'মোট / Total: '+asBDT(row.total_minor),
       'নথিভুক্ত জমা / Recorded receipts: '+asBDT(paid.amount),
       'বকেয়া / Outstanding: '+asBDT((balance>0n?balance:0n).toString()),
-    ],format,await verificationForDocument(ctx.tx,'invoice',id),row.clinic_profile?clinicProfileInput.parse(row.clinic_profile):undefined);
+    ],format,await verificationForDocument(ctx.tx,'invoice',id),row.clinic_profile?documentBranding.parse(row.clinic_profile):undefined);
   }
   app.get(api + '/invoices/:id/pdf', handle(cashierRoles, async (ctx) => {
     const id = uuid.parse(ctx.req.params.id);
@@ -451,6 +459,8 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
   },201));
   app.post(api + '/refunds', handle(approvals, async (ctx) => {
     const data = billingInputs.refund.parse(ctx.req.body);
+    const maximum=(await readOperatingPolicy(ctx.tx)).value.maximumRefundMinor;
+    if(maximum!==null&&data.amount>BigInt(maximum))throw BadRequest('Refund exceeds the configured request limit');
     const receipt = await first<{ amount_minor:string }>(ctx.tx,sql`SELECT amount_minor::text FROM priyopet_workspace.receipts WHERE id=${data.receiptId}`);
     if (data.amount > BigInt(receipt.amount_minor)) throw BadRequest('Refund exceeds the original payment');
     const row = await first<{ id:string }>(ctx.tx,sql`INSERT INTO priyopet_workspace.refund_requests(receipt_id,requested_minor,reason,requested_by)
@@ -479,6 +489,8 @@ export function mountBilling(app: Express, api: string, handle: WorkspaceHandler
           AND (d.approved OR (d.request_id IS NULL AND a.request_id IS NOT NULL))),0)::text AS reserved`);
     if(prior.decided) throw Conflict('A final decision already exists', 'WORKFLOW_CONFLICT');
     if(prior.authorized) return { id,authorized:true };
+    const maximum=(await readOperatingPolicy(tx)).value.maximumRefundMinor;
+    if(maximum!==null&&BigInt(refund.requested_minor)>BigInt(maximum))throw Conflict('Refund exceeds the current authorization limit','WORKFLOW_CONFLICT');
     if(BigInt(prior.reserved)+BigInt(refund.requested_minor)>BigInt(payment.amount_minor))
       throw Conflict('Authorized and completed refunds exceed the original payment', 'WORKFLOW_CONFLICT');
     await tx.db.execute(sql`INSERT INTO priyopet_workspace.refund_authorizations(request_id,authorized_by,detail) VALUES(${id},${actor},${detail})`);

@@ -4,13 +4,14 @@ import { Button } from '@/components/ui/button';
 import { Panel, Rows, FormFields, download, useText, useWorkspace, useCommand, type Row } from './ui';
 import { WorkspaceSections,useWorkspaceSection } from './WorkspaceSections';
 import { BusinessConfiguration,SetupWizard } from './BusinessSetup';
+import AdminShopSettings from '@/pages/admin/AdminShopSettings';
+import { EditorialSettings,OperatingPolicySettings,ServicesSettings,StorageSettings } from './SettingsPanels';
 
-export type WorkspacePreferences={locale:'bn-BD'|'en-BD';clinicLabel:string;refreshSeconds:number;deniedAreas:string[]};
+export type WorkspacePreferences={locale:'bn-BD'|'en-BD';clinicLabel:string;refreshSeconds:number;deniedAreas:string[];invoicePrint?:'a4'|'thermal'};
 type Settings={clinicLabel:string;defaultLocale:string;refreshSeconds:number;inventoryVelocityDays:number|null;inventoryFastUnits:number|null;
   inventorySlowUnits:number|null;clientPhonePolicy:'warning'|'block-new'};
 
 export default function Governance(){
-  const {admin}=useAdminAuth();
   const t=useText();
   const sections=[
     {key:'setup',label:t('Setup wizard','সেটআপ উইজার্ড')},
@@ -18,6 +19,9 @@ export default function Governance(){
     {key:'clinic-profile',label:t('Clinic details and documents','ক্লিনিকের তথ্য ও নথি')},
     {key:'website',label:t('Website and branding','ওয়েবসাইট ও পরিচিতি')},
     {key:'payments',label:t('Payment methods','পেমেন্ট পদ্ধতি')},
+    {key:'services',label:t('Services and pricing','সেবা ও মূল্য')},
+    {key:'operating-policy',label:t('Operating policies','কার্যক্রমের নীতি')},
+    {key:'storage',label:t('Private storage','ব্যক্তিগত ফাইল সংরক্ষণ')},
     {key:'medical-documents',label:t('Medical file policy','চিকিৎসা ফাইলের নীতি')},
     {key:'permissions',label:t('Permissions','অনুমতি')},
     {key:'operations',label:t('Worker and backup health','ব্যাকআপ ও স্বয়ংক্রিয় কার্যক্রম')},
@@ -25,7 +29,6 @@ export default function Governance(){
   ];
   const section=useWorkspaceSection(sections);
   const resource=useWorkspace<{settings:Settings;revision:number}>(section.current==='business'?'/settings/system':null);
-  const permission=useWorkspace<Row[]>(section.current==='permissions'?'/settings/permissions':null);
   const health=useWorkspace<{worker:Row[];queues:Row[];scheduled:boolean;backup:Row;alerts?:string[]}>(section.current==='operations'?'/settings/ops-health':null,true);
   const alerts:Record<string,string>={worker_failed:t('A background task failed.','একটি স্বয়ংক্রিয় কাজ ব্যর্থ হয়েছে।'),
     expired_queue_claim:t('Some queue claims expired. Review delivery evidence before retrying.','কিছু সারির দাবির মেয়াদ শেষ। আবার চেষ্টা করার আগে পাঠানোর প্রমাণ দেখুন।'),
@@ -37,8 +40,13 @@ export default function Governance(){
   const options=(items:Record<string,string>)=>Object.entries(items).map(([value,label])=>({value,label}));
   return <>
     <WorkspaceSections sections={sections} {...section}/>
-    {section.current==='setup'&&<SetupWizard clinic={<ClinicProfile/>}/>}
-    {(section.current==='website'||section.current==='payments')&&<BusinessConfiguration section={section.current}/>}
+    {section.current==='setup'&&<SetupWizard clinic={<ClinicProfile/>} delivery={<AdminShopSettings embedded/>}
+      permissions={<PermissionsSettings/>} medical={<MedicalDocumentSettings/>}/>}
+    {section.current==='website'&&<><BusinessConfiguration section="website"/><EditorialSettings/></>}
+    {section.current==='payments'&&<><BusinessConfiguration section="payments"/><AdminShopSettings embedded/></>}
+    {section.current==='services'&&<ServicesSettings/>}
+    {section.current==='operating-policy'&&<OperatingPolicySettings/>}
+    {section.current==='storage'&&<StorageSettings/>}
     {section.current==='clinic-profile'&&<ClinicProfile/>}
     {section.current==='medical-documents'&&<MedicalDocumentSettings/>}
     {section.current==='business'&&<Panel title={t('Workspace settings','কর্মক্ষেত্রের সেটিংস')}>
@@ -61,20 +69,7 @@ export default function Governance(){
             inventorySlowUnits:v.inventorySlowUnits?Number(v.inventorySlowUnits):null}});
       }}/>}
     </Panel>}
-    {section.current==='permissions'&&<Panel title={t('Workspace restrictions','কর্মক্ষেত্রের সীমাবদ্ধতা')}>
-      <Rows rows={permission.data??[]} loading={permission.isLoading} error={permission.isError} columns={[
-        {field:'role',label:t('Role','ভূমিকা')},{field:'area',label:t('Workspace area','কর্মক্ষেত্রের বিভাগ')},
-        {field:'added_at',type:'dateTime',label:t('Added','যোগ করা হয়েছে')},
-      ]} action={admin?.role==='superadmin'?row=><Button type="button" variant="outline" size="sm" disabled={action.busy}
-        onClick={()=>action.run('patch','/settings/permissions',{role:row.role,area:row.area,restricted:false})}>{t('Remove restriction','সীমাবদ্ধতা সরান')}</Button>:undefined}/>
-      {admin?.role==='superadmin'&&<FormFields busy={action.busy} submit={t('Restrict access','প্রবেশ সীমিত করুন')} fields={[
-        {name:'role',label:t('Role','ভূমিকা'),options:options({admin:t('Administrator','প্রশাসক'),doctor:t('Doctor','চিকিৎসক'),
-          receptionist:t('Receptionist','রিসেপশনিস্ট'),manager:t('Manager','ম্যানেজার')}),required:true},
-        {name:'area',label:t('Workspace area','কর্মক্ষেত্রের বিভাগ'),options:options({registry:t('Registry','নিবন্ধন'),
-          clinical:t('Clinical','চিকিৎসা'),inventory:t('Inventory','মজুত'),billing:t('Billing','বিলিং'),
-          communications:t('Communications','যোগাযোগ'),reports:t('Reports','প্রতিবেদন')}),required:true},
-      ]} run={async v=>{await action.run('patch','/settings/permissions',{...v,restricted:true});}}/>}
-    </Panel>}
+    {section.current==='permissions'&&<PermissionsSettings/>}
     {section.current==='operations'&&<Panel title={t('Background operations','পটভূমির কার্যক্রম')}>
       {health.data?.alerts?.some(code=>alerts[code])&&<ul className="mb-3 list-disc space-y-1 pl-5" aria-label={t('Operational alerts','কার্যক্রমের সতর্কতা')}>
         {health.data.alerts.filter(code=>alerts[code]).map(code=><li key={code}>{alerts[code]}</li>)}
@@ -104,6 +99,28 @@ export default function Governance(){
     </Panel>}
     {section.current==='privacy'&&<ClientReviews/>}
   </>;
+}
+
+function PermissionsSettings(){
+  const {admin}=useAdminAuth();
+  const t=useText();
+  const permission=useWorkspace<Row[]>('/settings/permissions');
+  const action=useCommand();
+  const options=(items:Record<string,string>)=>Object.entries(items).map(([value,label])=>({value,label}));
+  return <Panel title={t('Workspace restrictions','কর্মক্ষেত্রের সীমাবদ্ধতা')}>
+    <Rows rows={permission.data??[]} loading={permission.isLoading} error={permission.isError} columns={[
+      {field:'role',label:t('Role','ভূমিকা')},{field:'area',label:t('Workspace area','কর্মক্ষেত্রের বিভাগ')},
+      {field:'added_at',type:'dateTime',label:t('Added','যোগ করা হয়েছে')},
+    ]} action={admin?.role==='superadmin'?row=><Button type="button" variant="outline" size="sm" disabled={action.busy}
+      onClick={()=>action.run('patch','/settings/permissions',{role:row.role,area:row.area,restricted:false})}>{t('Remove restriction','সীমাবদ্ধতা সরান')}</Button>:undefined}/>
+    {admin?.role==='superadmin'&&<FormFields busy={action.busy} submit={t('Restrict access','প্রবেশ সীমিত করুন')} fields={[
+      {name:'role',label:t('Role','ভূমিকা'),options:options({admin:t('Administrator','প্রশাসক'),doctor:t('Doctor','চিকিৎসক'),
+        receptionist:t('Receptionist','রিসেপশনিস্ট'),manager:t('Manager','ম্যানেজার')}),required:true},
+      {name:'area',label:t('Workspace area','কর্মক্ষেত্রের বিভাগ'),options:options({registry:t('Registry','নিবন্ধন'),
+        clinical:t('Clinical','চিকিৎসা'),inventory:t('Inventory','মজুত'),billing:t('Billing','বিলিং'),
+        communications:t('Communications','যোগাযোগ'),reports:t('Reports','প্রতিবেদন')}),required:true},
+    ]} run={async v=>{await action.run('patch','/settings/permissions',{...v,restricted:true});}}/>}
+  </Panel>;
 }
 
 function ClinicProfile(){

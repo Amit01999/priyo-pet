@@ -13,7 +13,7 @@ import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
 import { parseDeliveryCharge } from '@/lib/commercialFormat';
 import {useText} from '@/workspace/ui';
 
-const AdminShopSettings = () => {
+const AdminShopSettings = ({embedded=false}:{embedded?:boolean}) => {
   const t=useText();
   const { privateKey } = useAdminAuth();
   const { privateKey: customerKey } = useCustomerAuth();
@@ -42,7 +42,8 @@ const AdminShopSettings = () => {
 
   return (
     <div className="space-y-6 max-w-md">
-      <PageHeader title={t('Shop Settings','দোকানের সেটিংস')} description={t('Store-wide configuration','দোকানের সাধারণ সেটিংস')} />
+      {embedded?<h3 className="font-semibold">{t('Shop delivery charge','দোকানের ডেলিভারি চার্জ')}</h3>:
+        <PageHeader title={t('Shop Settings','দোকানের সেটিংস')} description={t('Store-wide configuration','দোকানের সাধারণ সেটিংস')} />}
 
       <SectionCard>
         {isLoading ? (

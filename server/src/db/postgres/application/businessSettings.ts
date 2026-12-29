@@ -5,7 +5,7 @@ import { Conflict, Forbidden } from '../../../errors/httpErrors.js';
 import type { Scope } from '../commerce/repository.js';
 import { assetScope, lockAssetReferences } from '../assets/lifecycle.js';
 import { readClinicProfile } from './governance.js';
-import { auditWorkspace, first, uuid, type WorkspaceHandler } from './workspaceSupport.js';
+import { auditWorkspace, first,readWorkspaceRecord,saveWorkspaceRecord, uuid, type WorkspaceHandler } from './workspaceSupport.js';
 
 const hours = z.string().trim().max(800);
 const payment = z.discriminatedUnion('mode', [
@@ -21,6 +21,13 @@ export const finishSetupInput = z.object({revision:z.number().int().nonnegative(
 const defaults:z.infer<typeof business>={website:{published:false,hoursEn:'',hoursBn:'',logoId:null},shop:{mode:'inherit'},campaign:{mode:'inherit'}};
 const setupState=z.object({settings:business,completedAt:z.string().datetime().nullable()}).strict();
 type Payment = z.infer<typeof payment>;
+export const setupStages=['clinic','website','operations','payments','policies','privacy','review'] as const;
+const setupStage=z.enum(setupStages);
+const setupProgress=z.object({step:setupStage,reviewed:z.array(setupStage).max(setupStages.length),skipped:z.array(setupStage).max(setupStages.length)})
+  .strict().refine(value=>new Set([...value.reviewed,...value.skipped]).size===value.reviewed.length+value.skipped.length&&
+    value.skipped.every(step=>step!=='clinic'&&step!=='review'),'Each optional setup step can have exactly one review state');
+export const saveSetupProgress=z.object({revision:z.number().int().nonnegative(),value:setupProgress}).strict();
+const initialProgress:z.infer<typeof setupProgress>={step:'clinic',reviewed:[],skipped:[]};
 
 export async function readBusinessSettings(tx:Scope) {
   if(tx.t.schema.schemaName!=='priyopet_commerce')return {settings:defaults,completedAt:null,revision:0};
@@ -70,6 +77,17 @@ export function mountBusinessSettings(app:Express,api:string,handle:WorkspaceHan
     return {...state,clinicConfigured:(await readClinicProfile(tx)).revision>0};
   };
   app.get(path,handle(admins,({tx})=>read(tx)));
+  const progress=api+'/settings/setup-progress';
+  const readProgress=(tx:Scope)=>readWorkspaceRecord(tx,'setup_progress',setupProgress,initialProgress);
+  app.get(progress,handle(admins,({tx})=>readProgress(tx)));
+  app.patch(progress,handle(admins,async ctx=>{
+    const input=saveSetupProgress.parse(ctx.req.body);
+    if(input.value.reviewed.includes('clinic')&&(await readClinicProfile(ctx.tx)).revision===0)
+      throw Conflict('Save the clinic profile before marking it reviewed','WORKFLOW_CONFLICT');
+    const saved=await saveWorkspaceRecord(ctx,'setup_progress',input.revision,input.value);
+    await auditWorkspace(ctx,'business.setup_progress_saved','workspace',undefined,{after:{...saved.value,revision:saved.revision}});
+    return saved;
+  }));
   app.patch(path,handle(admins,async ctx=>{
     const input=saveBusinessSettings.parse(ctx.req.body);
     await ctx.tx.db.execute(sql`SELECT pg_advisory_xact_lock(30901,14)`);

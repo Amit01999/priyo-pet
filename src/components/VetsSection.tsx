@@ -148,8 +148,10 @@
 
 import React from 'react';
 import img from '../../public/doctor.jpg';
+import { b2ImageSrcSet,managedMediaUrl,usePublicEditorial } from '@/lib/publicMedia';
 
 const VetsSection = () => {
+  const doctors=usePublicEditorial().data?.placements.filter(row=>row.kind==='doctor')??[];
   return (
     <>
       <div className="container mx-auto px-4">
@@ -166,7 +168,13 @@ const VetsSection = () => {
         </div>
       </div>
       <section id="vets" className="py-8 flex justify-center items-center">
-        <img src={img} alt="Veterinarian" className="max-w-full h-auto" />
+        {doctors.length>0?<div className="container mx-auto grid gap-5 px-4 sm:grid-cols-2 lg:grid-cols-3">
+          {doctors.map(doctor=><figure key={doctor.id} className="overflow-hidden rounded-2xl border border-emerald-900/10 bg-white">
+            <img src={managedMediaUrl(doctor.image)} srcSet={b2ImageSrcSet(doctor.image)} sizes="(min-width: 640px) 33vw, 100vw"
+              alt={doctor.name} loading="lazy" className="aspect-square w-full object-cover"/>
+            <figcaption className="p-4"><strong>{doctor.name}</strong>{doctor.specialty&&<p>{doctor.specialty}</p>}</figcaption>
+          </figure>)}
+        </div>:<img src={img} alt="Veterinarian" className="max-w-full h-auto" />}
       </section>
     </>
   );

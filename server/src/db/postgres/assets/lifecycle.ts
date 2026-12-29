@@ -103,9 +103,10 @@ export function fileAssets(repository: CommerceRepository, provider: AssetProvid
       throw Conflict('Image ownership is awaiting review', ERROR_CODES.WORKFLOW_CONFLICT);
     const refs = await assetReferences(tx, asset);
     const savedInSettings=tx.assetNamespace==='priyopet_files'&&['priyopet-local-product','priyopet-b2-product'].includes(asset.provider)&&
-      (await tx.db.execute(sql`SELECT 1 FROM priyopet_workspace.workspace_settings WHERE key='business_setup' AND
-        ${asset.providerKey} IN (value->'settings'->'website'->>'logoId',value->'settings'->'shop'->>'qrId',
-          value->'settings'->'campaign'->>'qrId')`)).rows.length>0;
+      (await tx.db.execute(sql`SELECT 1 FROM priyopet_workspace.workspace_settings WHERE
+        (key='business_setup' AND ${asset.providerKey} IN (value->'settings'->'website'->>'logoId',value->'settings'->'shop'->>'qrId',value->'settings'->'campaign'->>'qrId'))
+        OR (key='editorial_content' AND (value->'homepage'->>'heroImage'=${asset.providerKey}
+          OR EXISTS(SELECT FROM jsonb_array_elements(value->'placements') placement WHERE placement->>'asset'=${asset.providerKey})))`)).rows.length>0;
     if (refs.products || refs.orders || refs.ambiguousAlias || savedInSettings)
       throw Conflict('This image is still referenced or requires historical review', ERROR_CODES.WORKFLOW_CONFLICT);
   }

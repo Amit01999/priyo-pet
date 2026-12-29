@@ -65,6 +65,7 @@ async function main() {
     PRIYOPET_BACKUP_PG_DUMP: z.string().min(1),
     PRIYOPET_BACKUP_AGE: z.string().min(1),
     PRIYOPET_BACKUP_AGE_RECIPIENT: z.string().regex(/^age1[a-z0-9]{58,4096}$/),
+    PRIYOPET_BACKUP_FENCED_ONLY:z.enum(['0','1']).default('0'),
   }).parse(environment);
   const profile = settings.PRIYOPET_RELEASE_PROFILE;
   const scheduled = action === 'schedule-local';
@@ -97,6 +98,12 @@ async function main() {
       AND (SELECT count(*)=1 AND bool_and(profile=$3) FROM priyopet_environment.release_identity) AS ok
       FROM pg_roles r WHERE r.rolname=current_user`, [config.database,config.user,profile]);
     if (!identity.rows[0]?.ok) throw new Error('Backup reader or database profile did not match');
+    if(settings.PRIYOPET_BACKUP_FENCED_ONLY==='1'){
+      const {rows:[writer]}=await client.query<{fenced:boolean}>(`SELECT NOT rolcanlogin
+        AND NOT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database() AND usename=rolname) AS fenced
+        FROM pg_roles WHERE rolname='priyopet_release_runtime'`);
+      if(profile!=='production'||!writer?.fenced)throw new Error('This backup task is limited to the fenced production candidate');
+    }
     if (scheduled) {
       const {rows:[clock]} = await client.query<{ locked: boolean; captured_at: Date }>(
         'SELECT pg_try_advisory_xact_lock(30901, 48) AS locked, transaction_timestamp() AS captured_at');

@@ -6,11 +6,13 @@ import { postgresCommerceRepository } from '../commerce/repository.js';
 import { createPostgresApplication } from './app.js';
 import { approvedAppointmentMessaging } from './communicationQueue.js';
 import { localProductFiles } from './localProductFiles.js';
-import { approvedB2ProductFiles } from './b2ProductFiles.js';
+import { approvedB2ProductFiles,b2ProductFiles } from './b2ProductFiles.js';
+import { createB2Media } from './b2Media.js';
+import { previewB2Configuration } from './b2Preview.js';
 import { readVercelReleaseConfig } from './neonConfig.js';
 import { serverlessMaintenance } from './serverlessMaintenance.js';
-import { configuredPrivateUploads, isBackblazeProvider } from './privateUploadStore.js';
-import { configuredPrivateObjects } from './privateObjects.js';
+import { configuredPrivateUploads,createPrivateUploadStore,isBackblazeProvider } from './privateUploadStore.js';
+import { configuredPrivateObjects,createB2PrivateObjects } from './privateObjects.js';
 import { configuredVercelProviders } from './vercelProviders.js';
 import { recordAutomation } from './automation.js';
 import { runWorkspaceDispatchBatch } from './business.js';
@@ -27,10 +29,14 @@ function optionalIntegration<T>(label: string, load: () => T) {
 export async function initializeVercelApplication(env = process.env) {
   const config = readVercelReleaseConfig(env);
   const readOnly = config.mode === 'candidate';
+  const preview=config.mode==='staging'?await previewB2Configuration(env).catch(()=>{
+    console.warn('PriyoPet temporary storage verification key was rejected');return undefined;
+  }):undefined;
   const backblaze=isBackblazeProvider(env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER);
   if (!readOnly) approvedAppointmentMessaging();
-  const privateObjects=readOnly?null:optionalIntegration('private objects',()=>configuredPrivateObjects(env,config.profile))??null;
-  const privateUploads = readOnly || (backblaze && !privateObjects) ? undefined :
+  const privateObjects=preview?createB2PrivateObjects(preview,'b2-verification-round941'):
+    readOnly?null:optionalIntegration('private objects',()=>configuredPrivateObjects(env,config.profile))??null;
+  const privateUploads = preview?createPrivateUploadStore(preview):readOnly || (backblaze && !privateObjects) ? undefined :
     optionalIntegration('private uploads', () => configuredPrivateUploads(env, config.profile));
   const providers = readOnly ? undefined : optionalIntegration('communication providers', () => configuredVercelProviders(env, config.mode === 'live'));
   const pool = new pg.Pool(config.database);
@@ -76,6 +82,7 @@ export async function initializeVercelApplication(env = process.env) {
     const identity = createPostgresIdentityRepository(pool);
     const files = localProductFiles(repository, config.origin);
     const b2 = config.mode==='live'?optionalIntegration('public object storage',()=>approvedB2ProductFiles(repository,config.origin,env)):undefined;
+    const previewFiles=preview?b2ProductFiles(repository,config.origin,createB2Media(preview)):undefined;
     const dispatch = providers?.dispatch;
     return createPostgresApplication({
       repository,
@@ -85,13 +92,16 @@ export async function initializeVercelApplication(env = process.env) {
       vercel: true, readOnly, ready, origin: config.origin, merchant: config.merchant,
       allowBusinessPayments:config.mode==='live',
       campaignRegistration: config.campaignRegistration, privateUploads,
-      privateObjects:backblaze||env.PRIYOPET_SQL_PRIVATE_OBJECT_READ_APPROVED==='1'?privateObjects:null,
+      privateObjects:preview||backblaze||env.PRIYOPET_SQL_PRIVATE_OBJECT_READ_APPROVED==='1'?privateObjects:null,
       whatsappReceiver: providers?.whatsappReceiver, smsReceiverSecret: providers?.smsReceiverSecret,
       scheduled: config.cronSecret ? serverlessMaintenance(repository, config.cronSecret) : undefined,
       delivery: config.cronSecret && dispatch ? serverlessMaintenance(repository, config.cronSecret, async repo => [
         await recordAutomation(repo, 'hosted_dispatch', () => runWorkspaceDispatchBatch(repo, dispatch.transport, dispatch.policy, 1)),
       ], 'serverless_delivery') : undefined,
-      files: files.router, b2Files:b2?.router, provider: config.mode==='live'?b2?.provider:files.provider, localProductOrigin: files.mediaOrigin,
+      files: files.router, b2Files:(b2??previewFiles)?.router, provider: config.mode==='live'?b2?.provider:previewFiles?.provider??files.provider,
+      localProductOrigin: files.mediaOrigin,
+      storageUsage:b2?.usage,
+      documentLogo:(b2??previewFiles)?.readLogo,
     });
   } catch (error) {
     await pool.end();

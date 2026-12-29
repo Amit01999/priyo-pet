@@ -3,6 +3,7 @@ import { useDeferredValue, useState } from 'react';
 import { Link,useSearchParams } from 'react-router-dom';
 import { useAdminAuth } from '@/contexts/AdminAuthContext';
 import { StockReview } from './Operational';
+import { ServicesSettings } from './SettingsPanels';
 import { DocumentDelivery } from './DocumentDelivery';
 import { WorkspaceSections, useWorkspaceSection } from './WorkspaceSections';
 import { Button } from '@/components/ui/button';
@@ -277,6 +278,7 @@ export function Pharmacy() {
 
 export function Billing() {
   const t=useText();
+  const preferredPrint=useWorkspace<{invoicePrint:'a4'|'thermal'}>('/preferences').data?.invoicePrint??'a4';
   const {admin}=useAdminAuth();
   const approval=admin?.role!=='receptionist';
   const [params]=useSearchParams();
@@ -365,8 +367,10 @@ export function Billing() {
       ]} action={row=><div className="flex justify-end gap-2">
         {row.status==='draft'&&<Button size="sm" variant="outline" onClick={()=>setDraft(String(row.id))}>{t('Review draft','খসড়া পর্যালোচনা')}</Button>}
         {row.status==='issued'&&<><Button size="sm" variant="outline" onClick={()=>{setSelected(row);setPaymentKey(crypto.randomUUID());}}>{t('Payments','পরিশোধ')}</Button>
-          <Button size="sm" variant="ghost" onClick={()=>download('/invoices/'+row.id+'/pdf','invoice.pdf')}>A4</Button>
-          <Button size="sm" variant="ghost" onClick={()=>download('/invoices/'+row.id+'/pdf?format=thermal','invoice-80mm.pdf')}>80 mm</Button></>}
+          {(['a4','thermal'] as const).map(format=><Button key={format} size="sm" variant={preferredPrint===format?'outline':'ghost'}
+            aria-label={format===preferredPrint?t('Preferred invoice format','চালানের পছন্দের ফরম্যাট')+' '+(format==='a4'?'A4':'80 mm'):undefined}
+            onClick={()=>download('/invoices/'+row.id+'/pdf'+(format==='thermal'?'?format=thermal':''),format==='thermal'?'invoice-80mm.pdf':'invoice.pdf')}>
+            {format==='a4'?'A4':'80 mm'}</Button>)}</>}
       </div>} />
       <div className="mt-3 flex items-center gap-3">
         <Button size="sm" variant="outline" disabled={invoicePage===1} onClick={()=>setInvoicePage(invoicePage-1)}>{t('Previous','পূর্ববর্তী')}</Button>
@@ -377,14 +381,7 @@ export function Billing() {
     {section.current==='pos'&&<>
       <PointOfSale key={linkedClient+'|'+linkedVisit} linkedClient={linkedClient} linkedVisit={linkedVisit} finance={canInvoice}
         dispensing={capabilities.data?.prescriptionDispensing===true} onDraft={setDraft}/>
-      {approval&&<Panel title={t('Clinical services','ক্লিনিক্যাল সেবা')}>
-      <details className="mt-4"><summary className="mb-3 cursor-pointer">{t('Configure a clinical service','ক্লিনিক্যাল সেবা যোগ করুন')}</summary>
-        <FormFields fields={[{name:'code',label:t('Service code','সেবার কোড'),required:true},
-          {name:'label',label:t('Service name','সেবার নাম'),required:true},minor('price',t('Unit price (BDT)','একক মূল্য (টাকা)'))]}
-          busy={command.busy} submit={t('Add service','সেবা যোগ করুন')} run={async (v,form)=>{
-            if(await command.run('post','/services',v))form.reset();
-          }} /></details>
-      </Panel>}
+      {approval&&<ServicesSettings/>}
     </>}
     <Dialog open={Boolean(draft&&['pos','invoices'].includes(section.current??''))} onOpenChange={open=>{if(!open)setDraft('');}}>
       <DialogContent className="max-h-[90dvh] max-w-3xl overflow-auto">

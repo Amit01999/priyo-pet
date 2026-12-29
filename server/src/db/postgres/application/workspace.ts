@@ -15,6 +15,10 @@ import { mountBusiness } from './business.js';
 import { mountExtensions } from './extensions.js';
 import { areaFor, mountGovernance, readWorkspaceSettings } from './governance.js';
 import { mountBusinessSettings } from './businessSettings.js';
+import { mountOperatingPolicy } from './operatingPolicy.js';
+import { mountEditorialContent } from './editorialContent.js';
+import type { StorageUsage } from './b2Usage.js';
+import type { DocumentLogoReader } from './documentBranding.js';
 import { mountClientReview } from './clientReview.js';
 import { mountClinicalReview } from './clinicalReview.js';
 import { mountOperationalReports } from './operationalReports.js';
@@ -77,7 +81,7 @@ async function insertPet(ctx: ActionContext, client: string, data: z.infer<typeo
 }
 
 export function mountWorkspace(app: Express, identity: { auth: IdentityService }, repository: CommerceRepository,
-  privateFiles?: PrivateFileOptions) {
+  privateFiles?: PrivateFileOptions&{storageUsage?:()=>Promise<StorageUsage>;documentLogo?:DocumentLogoReader}) {
   const api = '/api/workspace';
   const handle: WorkspaceHandler = (roles, handler, status = 200) => asyncHandler(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
@@ -310,11 +314,13 @@ export function mountWorkspace(app: Express, identity: { auth: IdentityService }
     const user = await identity.auth.authenticatedAccount('staff', token(req));
     if (user.staffRole !== 'doctor' && user.staffRole !== 'receptionist') throw Forbidden();
     next();
-  }), privateFiles);
-  mountBusiness(app, api, handle);
+  }), privateFiles,privateFiles?.documentLogo);
+  mountBusiness(app, api, handle,privateFiles?.documentLogo);
   mountExtensions(app, api, handle);
-  mountGovernance(app,api,handle);
+  mountGovernance(app,api,handle,privateFiles?.storageUsage);
   mountBusinessSettings(app,api,handle);
+  mountOperatingPolicy(app,api,handle);
+  mountEditorialContent(app,api,handle);
   mountClientReview(app,api,handle);
   mountClinicalReview(app,api,handle);
   mountOperationalReports(app,api,handle);

@@ -3,13 +3,15 @@ import { CalendarCheck, Clock, Phone, MapPin, Stethoscope } from 'lucide-react';
 import { SERVICE_HOURS } from '@/config/serviceHours';
 import { CLINIC_PHONE, CLINIC_TEL } from '@/config/clinicContact';
 import { publicClinicPhone,usePublicBusiness } from '@/lib/publicMedia';
+import {useCommerceLocale} from '@/pages/account/AccountLocale';
 
 const BookingSection = () => {
   const profile=usePublicBusiness().data;
+  const {locale}=useCommerceLocale();
   const phone=publicClinicPhone(profile?.phone);
   const tel=phone?.href??CLINIC_TEL;
   const number=phone?.number??CLINIC_PHONE;
-  const hours=profile?.hoursEn||profile?.hoursBn;
+  const hours=locale==='bn-BD'?(profile?.hoursBn||profile?.hoursEn):(profile?.hoursEn||profile?.hoursBn);
   const mapQuery=profile?.address||'House 105/A, Road 02, Nirjon Residential Area, Nirala, Khulna, Bangladesh';
   return (
     <section id="contact" className="relative bg-white py-24 overflow-hidden">

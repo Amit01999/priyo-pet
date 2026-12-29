@@ -9,6 +9,7 @@ export type PrivateUploadStore = {
   read: (upload: PrivateUpload) => Promise<Buffer>;
 };
 export const isBackblazeProvider=(value?:string)=>['b2','backblaze','backblazeb2'].includes(value?.trim().toLowerCase().replace(/[\s_-]+/g,'')??'');
+export type ObjectStorageConfiguration={bucket:string;provider:string;client:S3Client;prefix?:string};
 
 export function privateUploadConfiguration(env: NodeJS.ProcessEnv, profile: 'staging' | 'production') {
   const settings = z.object({
@@ -59,9 +60,13 @@ export async function readCheckedPrivateObject(response:GetObjectCommandOutput, 
 
 export function configuredPrivateUploads(env: NodeJS.ProcessEnv, profile: 'staging' | 'production'): PrivateUploadStore | undefined {
   if (env.PRIYOPET_PRIVATE_UPLOADS_APPROVED !== '1') return;
-  const {bucket,client,provider}=privateUploadConfiguration(env,profile);
-  if (provider==='b2' && env.PRIYOPET_SQL_PRIVATE_OBJECTS_APPROVED!=='1') throw new Error('The medical storage mirror must be enabled for direct B2 upload');
-  const target = (id: string) => ({ Bucket: bucket, Key: 'temporary-uploads/' + id });
+  const configuration=privateUploadConfiguration(env,profile);
+  if (configuration.provider==='b2' && env.PRIYOPET_SQL_PRIVATE_OBJECTS_APPROVED!=='1') throw new Error('The medical storage mirror must be enabled for direct B2 upload');
+  return createPrivateUploadStore(configuration);
+}
+
+export function createPrivateUploadStore({bucket,client,provider,prefix=''}:ObjectStorageConfiguration):PrivateUploadStore {
+  const target = (id: string) => ({ Bucket: bucket, Key: prefix+'temporary-uploads/' + id });
   return {
     async grant(upload) {
       const checksum = Buffer.from(upload.checksum, 'hex').toString('base64');

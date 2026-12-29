@@ -26,7 +26,10 @@ import {documentDeliveryInput} from './documentDelivery.js';
 import {privateFileInputs} from './privateFiles.js';
 import {saveDocumentSettings} from './documentSettings.js';
 import {governanceInputs} from './governance.js';
-import {finishSetupInput,saveBusinessSettings} from './businessSettings.js';
+import {finishSetupInput,saveBusinessSettings,saveSetupProgress} from './businessSettings.js';
+import {saveOperatingPolicy} from './operatingPolicy.js';
+import {editorialTargets,saveHomepage,savePlacement} from './editorialContent.js';
+import {updateService} from './extensions.js';
 import {webReturnInput,webReturnReview} from './webReturns.js';
 import {logoutSchema,sessionRequest} from '../../../utils/sessionRequest.js';
 
@@ -272,6 +275,13 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('patch',workspace+'/settings/system',{body:governanceInputs.system});
   map('patch',workspace+'/settings/business',{body:saveBusinessSettings});
   map('post',workspace+'/settings/business/complete',{body:finishSetupInput});
+  map('patch',workspace+'/settings/setup-progress',{body:saveSetupProgress});
+  map('patch',workspace+'/settings/operating-policy',{body:saveOperatingPolicy});
+  map('get',workspace+'/settings/editorial/targets',{query:editorialTargets});
+  map('patch',workspace+'/settings/editorial/homepage',{body:saveHomepage});
+  map('patch',workspace+'/settings/editorial/placement',{body:savePlacement});
+  map('get',workspace+'/settings/services',{query:pagination});
+  map('patch',workspace+'/settings/services/{id}',{body:updateService});
   map('patch',workspace+'/settings/permissions',{body:governanceInputs.restrictions});
   map('patch',workspace+'/preferences',{body:governanceInputs.preferences});
   for(const resource of ['pets','visits']) {

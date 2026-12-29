@@ -7,6 +7,10 @@ import { money } from './inventory.js';
 import { workspacePdf } from './prescriptions.js';
 import { auditWorkspace, clinicians, first, label, notes, operational, pagination, reception, uuid, type WorkspaceHandler } from './workspaceSupport.js';
 
+const storedService=z.object({id:uuid,code:label,label,price_minor:z.string().regex(/^\d+$/),active:z.boolean()});
+export const updateService=z.object({expected:storedService.pick({label:true,price_minor:true,active:true}).strict(),
+  label,price:money,active:z.boolean()}).strict();
+
 export function mountExtensions(app:Express,api:string,handle:WorkspaceHandler) {
   const managers=operational;
   const administrators=['admin','superadmin'] as const;
@@ -20,6 +24,27 @@ export function mountExtensions(app:Express,api:string,handle:WorkspaceHandler) 
     await auditWorkspace(ctx,'service.created','service',row.id);
     return row;
   },201));
+  app.get(api+'/settings/services',handle(managers,async({tx,req})=>{
+    const p=pagination.parse(req.query);
+    const term=p.search?.replace(/[\\%_]/g,value=>'\\'+value);
+    const {rows}=await tx.db.execute(sql`SELECT id,code,label,price_minor::text,active FROM priyopet_workspace.service_catalogue
+      WHERE ${term?sql`label ILIKE ${'%'+term+'%'} OR code ILIKE ${'%'+term+'%'}`:sql`TRUE`}
+      ORDER BY active DESC,label,id LIMIT ${p.limit+1} OFFSET ${(p.page-1)*p.limit}`);
+    return {items:rows.slice(0,p.limit).map(row=>storedService.parse(row)),hasMore:rows.length>p.limit};
+  }));
+  app.patch(api+'/settings/services/:id',handle(managers,async ctx=>{
+    const id=uuid.parse(ctx.req.params.id);
+    const input=updateService.parse(ctx.req.body);
+    const old=storedService.parse(await first(ctx.tx,sql`SELECT id,code,label,price_minor::text,active
+      FROM priyopet_workspace.service_catalogue WHERE id=${id} FOR UPDATE`));
+    if(old.label!==input.expected.label||old.price_minor!==input.expected.price_minor||old.active!==input.expected.active)
+      throw Conflict('Service settings changed. Reload before saving.','WORKFLOW_CONFLICT');
+    const updated=storedService.parse(await first(ctx.tx,sql`UPDATE priyopet_workspace.service_catalogue
+      SET label=${input.label},price_minor=${input.price.toString()},active=${input.active} WHERE id=${id}
+      RETURNING id,code,label,price_minor::text,active`));
+    await auditWorkspace(ctx,'service.updated','service',id,{before:old,after:updated});
+    return updated;
+  }));
 
   app.patch(api+'/doctors/:id/profile',handle(administrators,async (ctx)=>{
     const publicId=z.string().regex(/^[\da-f]{24}$/).parse(ctx.req.params.id);

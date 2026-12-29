@@ -376,6 +376,8 @@ import { useNavigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { SERVICE_HOURS_SHORT, SERVICE_HOURS_TITLE } from '@/config/serviceHours';
 import { featuredCampaignPath } from '@/content/campaigns/registry';
+import { b2ImageSrcSet,localizedCopy,managedMediaUrl,usePublicBusiness,usePublicEditorial } from '@/lib/publicMedia';
+import { useCommerceLocale } from '@/pages/account/AccountLocale';
 
 /**
  * Exact image assets from the CozyPaws reference design, per explicit request.
@@ -438,18 +440,26 @@ const StatOverlay = ({
   </div>
 );
 
-const ServiceHoursLines = () => (
-  <>
+const ServiceHoursLines = () => {
+  const {locale}=useCommerceLocale();
+  const profile=usePublicBusiness().data;
+  const hours=locale==='bn-BD'?(profile?.hoursBn||profile?.hoursEn):(profile?.hoursEn||profile?.hoursBn);
+  return hours?<span className="block whitespace-pre-line leading-snug">{hours}</span>:<>
     {SERVICE_HOURS_SHORT.map(({ day, hours }) => (
       <span key={day} className="block leading-snug">
         {day}: {hours}
       </span>
     ))}
-  </>
-);
+  </>;
+};
 
 const HeroSection = () => {
   const navigate = useNavigate();
+  const {locale}=useCommerceLocale();
+  const content=usePublicEditorial().data;
+  const heading=localizedCopy(content?.heading,locale);
+  const description=localizedCopy(content?.description,locale);
+  const hero=managedMediaUrl(content?.heroImage)??IMAGES.galleryCenter;
   const bookAppointment = () => navigate(featuredCampaignPath);
 
   return (
@@ -466,7 +476,7 @@ const HeroSection = () => {
           {/* Text layer (z-5 — kept compact so the gallery gets most of the height) */}
           <div className="relative z-[5] text-center px-12 pt-4 lg:pt-10">
             <h1 className="font-serif-display text-[#1a3d1a] tracking-tight leading-[0.92] text-5xl sm:text-6xl md:text-7xl lg:text-[clamp(52px,4.5vw,72px)]">
-              <span className="inline-block animate-word-pop delay-200">
+              {heading||<><span className="inline-block animate-word-pop delay-200">
                 Expert
               </span>{' '}
               <span className="inline-block animate-word-pop delay-300">
@@ -487,12 +497,11 @@ const HeroSection = () => {
               </span>{' '}
               <span className="inline-block animate-word-pop delay-600 text-[#E86A10]">
                 Innovation
-              </span>
+              </span></>}
             </h1>
 
             <p className="animate-fade-up delay-700 text-[#1a3d1a]/65 text-xs lg:text-sm mt-2 max-w-xl mx-auto">
-              Khulna's trusted clinic for advanced treatments and heartfelt
-              care.
+              {description||"Khulna's trusted clinic for advanced treatments and heartfelt care."}
               <br />
               {/* <span className="font-semibold text-[#1a3d1a]/80">
                 Because your pets deserve the best care.
@@ -607,7 +616,7 @@ const HeroSection = () => {
               style={{ marginRight: '-1px' }}
             >
               <img
-                src={IMAGES.galleryCenter}
+                src={hero} srcSet={b2ImageSrcSet(hero)} sizes="(min-width: 1024px) 34vw, 50vw"
                 alt="Caring for every pet"
                 className="w-full h-full block object-contain object-bottom"
                 style={{ height: 'min(48vh, 38vw)' }}
@@ -657,7 +666,7 @@ const HeroSection = () => {
               🐾 Trusted Care in Khulna
             </span>
             <h1 className="font-serif-display text-[#1a3d1a] tracking-tight leading-[1.08] text-[clamp(30px,9vw,40px)]">
-              <span className="inline-block animate-word-pop delay-200">
+              {heading||<><span className="inline-block animate-word-pop delay-200">
                 Expert
               </span>{' '}
               <span className="inline-block animate-word-pop delay-300">
@@ -677,11 +686,10 @@ const HeroSection = () => {
               </span>{' '}
               <span className="inline-block animate-word-pop delay-600 text-[#E86A10]">
                 Innovation
-              </span>
+              </span></>}
             </h1>
             <p className="animate-fade-up delay-700 text-[#1a3d1a]/60 text-sm leading-relaxed mt-2.5 max-w-[300px] mx-auto">
-              Khulna's trusted clinic for advanced treatments and heartfelt
-              care.
+              {description||"Khulna's trusted clinic for advanced treatments and heartfelt care."}
             </p>
             <div className="animate-fade-up delay-800 mt-4">
               <Button
@@ -797,7 +805,7 @@ const HeroSection = () => {
               style={{ marginRight: '-1px' }}
             >
               <img
-                src={IMAGES.galleryCenter}
+                src={hero} srcSet={b2ImageSrcSet(hero)} sizes="50vw"
                 alt="Caring for every pet"
                 className="w-full h-full block object-contain object-bottom"
                 style={{ height: '30vh' }}

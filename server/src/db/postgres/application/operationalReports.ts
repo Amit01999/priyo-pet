@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { calendarDate } from '../../../validators/primitives.js';
 import { toCsv } from '../../../utils/csv.js';
 import { readWorkspaceSettings } from './governance.js';
+import { readOperatingPolicy } from './operatingPolicy.js';
 import { workspacePdf } from './prescriptions.js';
 import { auditWorkspace, first, operational, type ActionContext, type WorkspaceHandler } from './workspaceSupport.js';
 import { escapeLike } from '../commerce/repository.js';
@@ -208,11 +209,12 @@ export function mountOperationalReports(app:Express,api:string,handle:WorkspaceH
   app.get(api+'/reports/inventory',handle(operational,async(ctx)=>{
     const p=period.parse(ctx.req.query);
     const policy=(await readWorkspaceSettings(ctx.tx)).settings;
+    const expiryDays=(await readOperatingPolicy(ctx.tx)).value.expiryAlertDays;
     const approved=process.env.PRIYOPET_SQL_VELOCITY_POLICY_APPROVED==='1'&&policy.inventoryVelocityDays!==null;
     const rows=(await ctx.tx.db.execute<ReportRow>(sql`WITH counts AS (
       SELECT m.id,m.sku,m.name,m.low_units,coalesce(sum(l.on_hand) FILTER(WHERE l.state='sellable' AND l.expires_on>day.today),0) AS available,
         coalesce(sum(l.on_hand) FILTER(WHERE l.expires_on<=day.today),0) AS expired,
-        coalesce(sum(l.on_hand) FILTER(WHERE l.expires_on>day.today AND l.expires_on<=day.today+60),0) AS near_expiry
+        coalesce(sum(l.on_hand) FILTER(WHERE l.expires_on>day.today AND l.expires_on<=day.today+${expiryDays}::int),0) AS near_expiry
       FROM priyopet_workspace.medicines m
       CROSS JOIN (SELECT (now() AT TIME ZONE 'Asia/Dhaka')::date AS today) day
       LEFT JOIN priyopet_workspace.stock_lots l ON l.medicine_id=m.id
@@ -237,7 +239,7 @@ export function mountOperationalReports(app:Express,api:string,handle:WorkspaceH
     ORDER BY (c.available<c.low_units) DESC,c.name,c.id`)).rows;
     return result(ctx,p,'inventory-activity','মজুত কার্যক্রম / Inventory activity',rows,[
       {key:'sku',header:'SKU'},{key:'name',header:'Medicine'},{key:'available',header:'Available now'},{key:'expired',header:'Expired units'},
-      {key:'near_expiry',header:'Next 60 days'},{key:'purchase_priority',header:'Reorder threshold'},
+      {key:'near_expiry',header:`Next ${expiryDays} days`},{key:'purchase_priority',header:'Reorder threshold'},
       {key:'sold',header:'Sold in range'},{key:'adjustments',header:'Net unit adjustments'},
       {key:'return_intake',header:'Return intake units'},{key:'movement_band',header:'Approved velocity band'},
     ]);
@@ -255,6 +257,7 @@ export function mountOperationalReports(app:Express,api:string,handle:WorkspaceH
     ]);
   }));
   app.get(api+'/dashboard/management',handle(operational,async({tx})=>{
+    const expiryDays=(await readOperatingPolicy(tx)).value.expiryAlertDays;
     const summary=await first(tx,sql`WITH clock AS (SELECT (now() AT TIME ZONE 'Asia/Dhaka')::date AS day)
       SELECT
       (SELECT count(*)::int FROM priyopet_workspace.clients WHERE archived_at IS NULL) AS clients,
@@ -264,7 +267,7 @@ export function mountOperationalReports(app:Express,api:string,handle:WorkspaceH
       (SELECT count(*)::int FROM priyopet_workspace.cash_sessions x,clock WHERE x.business_day=clock.day AND x.closed_at IS NOT NULL) AS drawers_closed,
       (SELECT count(*)::int FROM priyopet_workspace.cash_sessions x,clock WHERE x.business_day=clock.day AND x.closed_at IS NULL) AS drawers_open,
       (SELECT count(*)::int FROM priyopet_workspace.stock_lots l,clock WHERE l.on_hand>0 AND l.expires_on<=clock.day) AS expired_lots,
-      (SELECT count(*)::int FROM priyopet_workspace.stock_lots l,clock WHERE l.on_hand>0 AND l.expires_on BETWEEN clock.day+1 AND clock.day+60) AS nearly_expired,
+      (SELECT count(*)::int FROM priyopet_workspace.stock_lots l,clock WHERE l.on_hand>0 AND l.expires_on BETWEEN clock.day+1 AND clock.day+${expiryDays}::int) AS nearly_expired,
       (SELECT count(*)::int FROM priyopet_workspace.current_preventive_due r,clock
         WHERE r.due_on BETWEEN clock.day AND clock.day+7) AS preventive_due,
       coalesce((SELECT sum(amount_minor) FROM priyopet_workspace.receipts r,clock WHERE (r.recorded_at AT TIME ZONE 'Asia/Dhaka')::date>=date_trunc('month',clock.day)::date),0)::text AS month_collected_minor,

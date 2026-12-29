@@ -48,13 +48,17 @@ import {cartRevision,changePassword,deliveryCharge,mfaChallenge,mfaEnrollment,po
 import type { PrivateUploadStore } from './privateUploadStore.js';
 import type { PrivateObjectStore } from './privateObjects.js';
 import { businessPayment, publicBusinessProfile } from './businessSettings.js';
+import type { StorageUsage } from './b2Usage.js';
+import { readOperatingPolicy } from './operatingPolicy.js';
+import { publicEditorialContent } from './editorialContent.js';
+import type { DocumentLogoReader } from './documentBranding.js';
 
 const bearer = (header?: string) => header?.startsWith('Bearer ') ? header.slice(7) : undefined;
 const send = (res: Response, data?: unknown, status = 200, message?: string) =>
   res.status(status).json({ success: true, ...(message ? { message } : {}), ...(data === undefined ? {} : { data }) });
 const noStore = (res: Response) => res.setHeader('Cache-Control', 'private, no-store');
 
-function mountIdentityRoutes(app: Express, auth: Identity, secure: boolean, cookieOrigin?: string) {
+function mountIdentityRoutes(app: Express, auth: Identity, secure: boolean, registrationAllowed:()=>Promise<boolean>,cookieOrigin?: string) {
   const mounted=[];
   for (const realm of ['staff', 'customer'] as const) {
     const staff = realm === 'staff';
@@ -81,6 +85,7 @@ function mountIdentityRoutes(app: Express, auth: Identity, secure: boolean, cook
       return publish(res, result, 200, 'Logged in');
     }));
     if (!staff) router.post('/register', credentialLimiter(), asyncHandler(async (req, res) => {
+      if(!await registrationAllowed())throw Forbidden('Online account registration is paused');
       const result = await auth.registerCustomer(registerSchema.parse(req.body));
       await auth.logout(realm, req.cookies[cookie]);
       return publish(res, result, 201, 'Account created');
@@ -144,6 +149,8 @@ export type ApplicationDependencies = {
   ready: () => Promise<boolean>;
   files?: express.Router;
   b2Files?: express.Router;
+  storageUsage?:()=>Promise<StorageUsage>;
+  documentLogo?:DocumentLogoReader;
   localProductOrigin?: string;
   httpsProxy?: boolean;
   vercel?: boolean;
@@ -234,7 +241,8 @@ export function createPostgresApplication(config: ApplicationDependencies) {
   const customer = (f: Handler) => protectedRoute('customer', f);
   const staff = (f: Handler) => protectedRoute('staff', f);
 
-  const identityPaths=mountIdentityRoutes(app, identity.auth, secure, config.vercel ? config.origin : undefined);
+  const registrationAllowed=()=>repo.read(async tx=>(await readOperatingPolicy(tx)).value.allowOnlineRegistration);
+  const identityPaths=mountIdentityRoutes(app, identity.auth, secure, registrationAllowed,config.vercel ? config.origin : undefined);
   if (config.scheduled) app.get('/api/internal/maintenance', config.scheduled);
   if (config.delivery) app.get('/api/internal/delivery', config.delivery);
   if (config.files) app.use('/api/files', config.files);
@@ -247,8 +255,10 @@ export function createPostgresApplication(config: ApplicationDependencies) {
     noStore(res);
     return send(res,{status:await publicDocumentStatus(repo,req.params.reference)});
   }));
-  mountWorkspace(app, config.identity, config.repository, {serverless:config.vercel,uploadStore:config.privateUploads,objectStore:config.privateObjects});
+  mountWorkspace(app, config.identity, config.repository, {serverless:config.vercel,uploadStore:config.privateUploads,
+    objectStore:config.privateObjects,storageUsage:config.storageUsage,documentLogo:config.documentLogo});
   app.get('/api/health', (_req,res) => send(res, undefined, 200, 'ok'));
+  app.get('/api/public/editorial',asyncHandler(async (_req,res)=>send(res,await repo.read(publicEditorialContent))));
   app.get('/api/customer/preferences/locale', customer(async (actor, _req, res) => send(res, await customers.getLocale(actor))));
   app.patch('/api/customer/preferences/locale', customer(async (actor, req, res) => send(res, await customers.updateLocale(actor, req.body))));
   app.patch('/api/customer/auth/profile', customer(async (actor,req,res) => send(res, { customer: await customers.updateProfile(actor, req.body) }, 200, 'Profile updated')));

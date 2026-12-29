@@ -64,6 +64,8 @@ async function main(){
       origin:config.origin,httpsProxy:true,ready:schemaReady,merchant:config.merchant,campaignRegistration:config.campaignRegistration,
       allowBusinessPayments:production,privateUploads,
       privateObjects:isBackblazeProvider(process.env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER)||process.env.PRIYOPET_SQL_PRIVATE_OBJECT_READ_APPROVED==='1'?privateObjects:null,
+      storageUsage:b2?.usage,
+      documentLogo:b2?.readLogo,
       files:files.router,b2Files:b2?.router,provider:production?b2?.provider:files.provider,localProductOrigin:files.mediaOrigin});
     const server=app.listen(config.apiPort,'127.0.0.1',()=>console.info('PriyoPet release API listening on loopback'));
     let stopping=false;

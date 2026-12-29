@@ -12,8 +12,12 @@ async function readPrivateAttachment(id:string,token:string,signal?:AbortSignal)
   if(response.data.type!=='application/json')return {blob:response.data,fileName:'private-file'};
   const grant=(JSON.parse(await response.data.text()) as ApiSuccess<{url:string;fileName:string}>).data;
   const target=new URL(grant.url);
+  const attachmentPath=/^\/priyopet-medical-(?:staging|production)\/attachments\/[0-9a-f-]{36}$/;
+  const verificationPath=/^\/priyopet-medical-production\/verification\/round941\/attachments\/[0-9a-f-]{36}$/;
+  const staging=location.hostname==='priyopet-frontend-git-crm-bepros-projects.vercel.app';
   if(!/^s3\.[a-z0-9-]+\.backblazeb2\.com$/.test(target.hostname)||target.protocol!=='https:'||target.port||target.username||target.password||
-    !/^\/priyopet-medical-(?:staging|production)\/attachments\/[0-9a-f-]{36}$/.test(target.pathname))throw new Error('Invalid attachment origin');
+    !(staging&&target.hostname==='s3.us-east-005.backblazeb2.com'&&verificationPath.test(target.pathname))&&
+    !attachmentPath.test(target.pathname))throw new Error('Invalid attachment origin');
   const file=await fetch(target,{signal,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'});
   if(!file.ok)throw new Error('Private attachment is unavailable');
   return {blob:await file.blob(),fileName:grant.fileName};

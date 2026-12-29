@@ -5,6 +5,8 @@ import { Conflict, Forbidden } from '../../../errors/httpErrors.js';
 import type { Scope } from '../commerce/repository.js';
 import { auditWorkspace, first, label, type WorkspaceHandler } from './workspaceSupport.js';
 import { mountDocumentSettings } from './documentSettings.js';
+import { unavailableStorage,type StorageUsage } from './b2Usage.js';
+import { readOperatingPolicy } from './operatingPolicy.js';
 
 const all = ['admin','superadmin','doctor','receptionist','manager'] as const;
 const admins = ['admin','superadmin'] as const;
@@ -50,6 +52,7 @@ export async function readWorkspaceSettings(tx:Scope) {
 }
 
 export function areaFor(path:string) {
+  if(path.startsWith('/api/workspace/settings/services'))return 'billing';
   const key=path.split('/')[3];
   if(path.endsWith('/appointments')&&key==='clients')return 'clinical';
   if(['clients','client-links','client-merges'].includes(key)) return 'registry';
@@ -60,8 +63,9 @@ export function areaFor(path:string) {
   if(['reports','dashboard','commission-rates'].includes(key)) return 'reports';
 }
 
-export function mountGovernance(app:Express,api:string,handle:WorkspaceHandler) {
+export function mountGovernance(app:Express,api:string,handle:WorkspaceHandler,storageUsage?:()=>Promise<StorageUsage>) {
   mountDocumentSettings(app,api,handle);
+  app.get(api+'/settings/storage',handle(admins,async()=>storageUsage?storageUsage():unavailableStorage));
   app.get(api+'/settings/clinic-profile',handle(admins,async ({tx})=>readClinicProfile(tx)));
   app.patch(api+'/settings/clinic-profile',handle(admins,async ctx=>{
     const input=governanceInputs.profile.parse(ctx.req.body);
@@ -107,6 +111,7 @@ export function mountGovernance(app:Express,api:string,handle:WorkspaceHandler) 
     const personal=await tx.db.execute<{locale:string}>(sql`SELECT locale FROM priyopet_workspace.staff_preferences WHERE account_id=${actor}`);
     const denied=await tx.db.execute<{area:string}>(sql`SELECT area FROM priyopet_workspace.role_restrictions WHERE role=${role} ORDER BY area`);
     return {locale:personal.rows[0]?.locale??config.settings.defaultLocale,clinicLabel:config.settings.clinicLabel,
+      invoicePrint:(await readOperatingPolicy(tx)).value.invoicePrint,
       refreshSeconds:config.settings.refreshSeconds,deniedAreas:denied.rows.map(r=>r.area)};
   }));
   app.patch(api+'/preferences',handle(all,async (ctx)=>{

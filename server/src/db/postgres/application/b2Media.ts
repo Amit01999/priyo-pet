@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { isBackblazeProvider, privateUploadConfiguration, readCheckedPrivateObject } from './privateUploadStore.js';
+import { isBackblazeProvider, privateUploadConfiguration, readCheckedPrivateObject,type ObjectStorageConfiguration } from './privateUploadStore.js';
+export {b2PublicProvider} from '../assets/providerNames.js';
 
 export const b2Bucket='priyopet-medical-production';
 export const b2Region='us-east-005';
 export const b2Endpoint='https://s3.us-east-005.backblazeb2.com';
-export const b2PublicProvider='priyopet-b2-product';
 export const imageId=z.string().uuid();
 export const digest=z.string().regex(/^[a-f0-9]{64}$/);
 export const maxImageBytes=4*1024*1024;
@@ -28,6 +28,10 @@ export function imageKey(id:string,width:ImageWidth) {
   return `public-assets/product/${imageId.parse(id)}/${imageWidth.parse(width)}.webp`;
 }
 
+export function originalImageKey(id:string) {
+  return `originals/product/${imageId.parse(id)}`;
+}
+
 export async function optimizePublicImage(input:Buffer,mime:string) {
   if(!input.length||input.length>maxImageBytes)throw new Error('Image size is outside its approved limit');
   const type=imageTypes.parse(mime);
@@ -45,11 +49,10 @@ export async function optimizePublicImage(input:Buffer,mime:string) {
   return {'480':await encode(480),'1280':await encode(1280)};
 }
 
-type Configuration=ReturnType<typeof productionMediaConfiguration>;
 type StoredVersion={key:string;version?:string};
 
-export function createB2Media({client,bucket}:Configuration) {
-  const target=(key:string)=>({Bucket:bucket,Key:key});
+export function createB2Media({client,bucket,prefix=''}:ObjectStorageConfiguration) {
+  const target=(key:string)=>({Bucket:bucket,Key:prefix+key});
   function metadata(response:{ContentLength?:number;ContentType?:string;Metadata?:Record<string,string>}) {
     return {bytes:z.number().int().min(1).max(maxImageBytes).parse(response.ContentLength),
       type:imageTypes.parse(response.ContentType),checksum:digest.parse(response.Metadata?.sha256),

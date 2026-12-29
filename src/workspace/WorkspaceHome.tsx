@@ -198,7 +198,7 @@ export default function WorkspaceHome() {
     metric(t('Clinic receipts today','আজ ক্লিনিকে জমা'),moneyMinor(board.data?.finance?.receipts_minor,locale),Wallet,'reports','operations','reports'),
     metric(t('Outstanding clinic balances','ক্লিনিকের বকেয়া'),moneyMinor(summary.data?.summary.outstanding_minor,locale),ReceiptText,'billing','outstanding','billing'),
     metric(t('Low-stock medicines','কম মজুতের ওষুধ'),number(board.data?.inventory?.low_stock),Package,'pharmacy','catalogue','inventory'),
-    metric(t('Batches expiring in 60 days','৬০ দিনের মধ্যে মেয়াদ শেষ'),number(summary.data?.summary.nearly_expired),Clock3,'pharmacy','batches','inventory'),
+    metric(t('Batches nearing expiry','শিগগির মেয়াদ শেষ হবে এমন ব্যাচ'),number(summary.data?.summary.nearly_expired),Clock3,'pharmacy','batches','inventory'),
   ]:superadmin?[
     metric(t('Registered clients','নিবন্ধিত অভিভাবক'),number(summary.data?.summary.clients),Users),
     metric(t('Registered pets','নিবন্ধিত পোষা প্রাণী'),number(summary.data?.summary.pets),Stethoscope),
@@ -289,7 +289,7 @@ export default function WorkspaceHome() {
             {allowed('inventory')&&<li data-warning={Number(board.data?.inventory?.low_stock)>0||undefined}><Package size={17}/><Link to={route('pharmacy','catalogue')}>{t('Low-stock medicines','কম মজুতের ওষুধ')}</Link>
               <strong>{number(board.data?.inventory?.low_stock)}</strong></li>}
             {allowed('inventory')&&<li data-warning={Number(summary.data?.summary.nearly_expired)>0||undefined}>
-              <Clock3 size={17}/><Link to={route('pharmacy','batches')}>{t('Expiring within 60 days','৬০ দিনের মধ্যে মেয়াদ শেষ')}</Link>
+              <Clock3 size={17}/><Link to={route('pharmacy','batches')}>{t('Review batches nearing expiry','শিগগির মেয়াদ শেষ হবে এমন ব্যাচ দেখুন')}</Link>
               <strong>{number(summary.data?.summary.nearly_expired)}</strong></li>}
             {allowed('inventory')&&<li data-warning={Number(summary.data?.summary.expired_lots)>0||undefined}>
               <Clock3 size={17}/><Link to={route('pharmacy','batches')}>{t('Expired batches','মেয়াদোত্তীর্ণ ব্যাচ')}</Link>

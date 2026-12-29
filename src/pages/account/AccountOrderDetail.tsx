@@ -12,6 +12,7 @@ import WebOrderReturns from '@/components/shop/WebOrderReturns';
 import { Locale } from '@/workspace/ui';
 import { formatBdt,formatDhakaDateTime } from '@/lib/commercialFormat';
 import { accountState,useAccountLocale } from './AccountLocale';
+import { b2ImageSrcSet,managedMediaUrl } from '@/lib/publicMedia';
 
 const SectionCard = ({
   icon: Icon,
@@ -73,7 +74,8 @@ const AccountOrderDetail = () => {
           {order.items.map((item, i) => (
             <div key={i} className="flex items-center gap-4">
               <img
-                src={item.image || '/placeholder.svg'}
+                src={managedMediaUrl(item.image)||(item.image||'/placeholder.svg')}
+                srcSet={b2ImageSrcSet(item.image)} sizes="64px"
                 alt={item.name}
                 className="w-14 h-14 rounded-xl object-cover border border-[#1a3d1a]/[0.06]"
               />
