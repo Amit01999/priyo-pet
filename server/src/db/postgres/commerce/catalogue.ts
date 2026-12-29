@@ -42,6 +42,13 @@ export type CatalogueQuery = {
 
 const qty = z.number().int().safe().nonnegative();
 const amount = z.union([z.string(), z.number()]).transform(poisha);
+// Existing SKU metadata accommodates this additive field without rewriting catalogue history.
+const variantImageKey = '__priyopet_gallery_url';
+export function variantImage(sku: Sku, gallery: ReadonlySet<string>) {
+  const url = sku.variantId ? sku.attributes[variantImageKey] : undefined;
+  return url && gallery.has(url) ? url : undefined;
+}
+
 const variant = z.object({
   _id: z.string().transform(publicId).optional(),
   label: z.string().trim().min(1),
@@ -49,9 +56,11 @@ const variant = z.object({
   priceRegular: amount,
   priceDiscounted: amount,
   stock: qty.optional(),
+  imageUrl: z.string().trim().min(1).max(4096).nullable().optional()
+    .describe('An image from this product gallery, or null to clear the assignment.'),
   isEnabled: z.boolean().default(true),
 });
-const write = z.object({
+export const createCatalogueProduct = z.object({
   name: z.string().trim().min(1),
   slug: z.string().trim().min(1).optional(),
   description: z.string().trim().max(4000).optional(),
@@ -69,6 +78,7 @@ const write = z.object({
   inventoryRevision: qty.optional(),
   catalogRevision: qty.optional(),
 });
+export const updateCatalogueProduct = createCatalogueProduct.partial();
 
 function categoryView(row: Category) {
   return {
@@ -120,6 +130,7 @@ function render(
   accepts: (row: SkuView) => boolean = () => true,
 ) {
   const base = entries.find((row) => !row.sku.variantId);
+  const gallery = new Set(images.map(({ url }) => url));
   const price = (value: bigint | null | undefined) => (value == null ? undefined : bdt(value));
   return {
     _id: product.publicId,
@@ -144,6 +155,7 @@ function render(
         priceRegular: price(sku.regularMinor),
         priceDiscounted: price(sku.sellingMinor),
         stock,
+        imageUrl: variantImage(sku, gallery),
         isEnabled: sku.enabled,
         isRetired: sku.retired,
       })),
@@ -310,6 +322,7 @@ async function replaceVariants(
   staffId: string,
   inventoryRevision: number,
   now: Date,
+  gallery: ReadonlySet<string>,
 ) {
   const existing = current.filter((row) => row.sku.variantId);
   const touched = new Set<string>();
@@ -325,12 +338,17 @@ async function replaceVariants(
     }
     if (!prev && existing.length && !versioned)
       throw BadRequest('Reload the product before changing variant identities');
+    const image = v.imageUrl === undefined && prev ? variantImage(prev.sku, gallery) : v.imageUrl;
+    if (image && !gallery.has(image)) throw BadRequest('Choose an image from this product gallery');
+    const attributes = { ...(v.attributes ?? prev?.sku.attributes) };
+    delete attributes[variantImageKey];
+    if (image) attributes[variantImageKey] = image;
     const fields = {
       label: v.label,
       regularMinor: v.priceRegular,
       sellingMinor: v.priceDiscounted,
       enabled: v.isEnabled,
-      attributes: v.attributes ?? prev?.sku.attributes ?? {},
+      attributes,
       position,
       updatedAt: now,
     };
@@ -372,7 +390,7 @@ async function replaceVariants(
 
 export function commerceCatalogue(repository: CommerceRepository) {
   async function save(staff: CommerceSession, payload: unknown, id?: string, protectImages = false) {
-    const input = (id ? write.partial() : write).parse(payload);
+    const input = (id ? updateCatalogueProduct : createCatalogueProduct).parse(payload);
     return commerceWrite(repository, async (tx) => {
       await accountFor(tx, staff, 'staff');
       const { db, t } = tx;
@@ -381,6 +399,8 @@ export function commerceCatalogue(repository: CommerceRepository) {
       const now = new Date();
       const versioned = input.inventoryRevision !== undefined;
       if (previous) {
+        if (input.variants?.some(v => v.imageUrl !== undefined) && input.catalogRevision === undefined)
+          throw Conflict('Reload the product before changing variant images', ERROR_CODES.WORKFLOW_CONFLICT);
         revision(
           input.catalogRevision,
           previous.catalogRevision,
@@ -424,6 +444,7 @@ export function commerceCatalogue(repository: CommerceRepository) {
             .values({ publicId: makePublicId(), ...meta })
             .returning();
       const current = await skuRows(tx, [inserted.id]);
+      const gallery = input.images ?? (await productImages(tx, [inserted.id])).map(({ url }) => url);
       const base = current.find((row) => row.sku.variantId === null);
       const regular = input.priceRegular ?? base?.sku.regularMinor ?? null;
       const selling = input.priceDiscounted ?? base?.sku.sellingMinor ?? null;
@@ -461,7 +482,7 @@ export function commerceCatalogue(repository: CommerceRepository) {
       if (input.variants) {
         stockChanged =
           (await replaceVariants(tx, inserted, current, input.variants, !previous || versioned,
-            staff.accountId, inserted.inventoryRevision + 1, now)) ||
+            staff.accountId, inserted.inventoryRevision + 1, now, new Set(gallery))) ||
           stockChanged;
       }
       if (input.images) {
@@ -474,6 +495,12 @@ export function commerceCatalogue(repository: CommerceRepository) {
         } else {
           await applyImages(tx, inserted, input.images, now, staff.accountId);
         }
+        // Clear mappings for removed gallery entries even on gallery-only edits.
+        await db.execute(sql`UPDATE ${t.skus}
+          SET attributes=attributes-${variantImageKey}::text, updated_at=${now.toISOString()}::timestamptz
+          WHERE product_id=${inserted.id} AND NOT retired AND attributes ? ${variantImageKey}
+            AND NOT EXISTS (SELECT 1 FROM ${t.images} p WHERE p.product_id=${inserted.id}
+              AND p.detached_at IS NULL AND p.url=attributes->>${variantImageKey})`);
       }
       const [updated] = previous
         ? await db

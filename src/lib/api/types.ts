@@ -131,6 +131,7 @@ export interface Category {
 }
 
 export interface ProductVariant {
+  imageUrl?: string;
   _id: string;
   label: string;
   priceRegular: number;

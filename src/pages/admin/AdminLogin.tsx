@@ -13,11 +13,12 @@ import { StaffFactorRequired } from '@/lib/api/sessionClient';
 import { parseStaffCode, type StaffCodeKind } from '@/lib/staffMfa';
 import logo from '../../../public/logo1.png';
 
-const loginSchema = z.object({
-  email: z.string().trim().email('Enter a valid email address'),
-  password: z.string().min(1, 'Password is required'),
-});
-type LoginValues = z.infer<typeof loginSchema>;
+type LoginValues = {email:string;password:string};
+const localeKey='priyopet:staff-login-locale';
+const initialLocale=()=>{
+  try { return localStorage.getItem(localeKey)==='bn-BD'?'bn-BD':'en-BD'; }
+  catch { return 'en-BD'; }
+};
 
 const AdminLogin = () => {
   const { admin, isLoading, login } = useAdminAuth();
@@ -27,11 +28,16 @@ const AdminLogin = () => {
   const [code, setCode] = useState('');
   const [codeKind, setCodeKind] = useState<StaffCodeKind>('totp');
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [locale,setLocale]=useState<'bn-BD'|'en-BD'>(initialLocale);
+  const t=(en:string,bn:string)=>locale==='bn-BD'?bn:en;
   const navigate = useNavigate();
   const location = useLocation();
 
   const form = useForm<LoginValues>({
-    resolver: zodResolver(loginSchema),
+    resolver: zodResolver(z.object({
+      email:z.string().trim().email(t('Enter a valid email address','সঠিক ইমেইল ঠিকানা লিখুন')),
+      password:z.string().min(1,t('Password is required','পাসওয়ার্ড লিখুন')),
+    })),
     defaultValues: { email: '', password: '' },
   });
 
@@ -52,7 +58,8 @@ const AdminLogin = () => {
         setCodeKind('totp');
         setCode('');
         form.resetField('password');
-      } else setError(getApiErrorMessage(err, 'Invalid email or password'));
+      } else setError(locale==='en-BD'?getApiErrorMessage(err,'Could not sign in'):
+        'সাইন ইন করা যায়নি। ইমেইল, পাসওয়ার্ড ও ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।');
     } finally {
       setSubmitting(false);
     }
@@ -65,8 +72,9 @@ const AdminLogin = () => {
     const proof = parseStaffCode(kind, code);
     if (!proof) {
       setError(kind === 'totp'
-        ? 'Enter the six-digit code shown in your authenticator app. Add a setup key inside the app to generate the code.'
-        : 'Enter a saved one-time recovery code.');
+        ? t('Enter the six-digit code shown in your authenticator app. Add a setup key inside the app to generate the code.',
+          'অথেন্টিকেটর অ্যাপের ছয় সংখ্যার কোড দিন। কোড পেতে সেটআপ কীটি অ্যাপের ভেতরে যোগ করুন।')
+        : t('Enter a saved one-time recovery code.','সংরক্ষিত একবার ব্যবহারযোগ্য রিকভারি কোড দিন।'));
       return;
     }
     setSubmitting(true);
@@ -83,15 +91,17 @@ const AdminLogin = () => {
     } catch {
       setCode('');
       setError(kind === 'totp'
-        ? 'Verification failed. Wait for a fresh code, then try again. If this sign-in has expired, select Start over.'
-        : 'Verification failed. Use a saved, unused recovery code. If this sign-in has expired, select Start over.');
+        ? t('Verification failed. Wait for a fresh code, then try again. If this sign-in has expired, select Start over.',
+          'যাচাই হয়নি। নতুন কোড এলে আবার চেষ্টা করুন। সাইন ইন করার সময় শেষ হলে আবার শুরু করুন।')
+        : t('Verification failed. Use a saved, unused recovery code. If this sign-in has expired, select Start over.',
+          'যাচাই হয়নি। সংরক্ষিত অব্যবহৃত রিকভারি কোড দিন। সাইন ইন করার সময় শেষ হলে আবার শুরু করুন।'));
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#EFFDF0] px-4 relative overflow-hidden">
+    <div lang={locale} className="min-h-screen flex items-center justify-center bg-[#EFFDF0] px-4 relative overflow-hidden">
       <div className="absolute -top-24 -left-24 w-72 h-72 bg-[#1a3d1a]/[0.05] rounded-full blur-3xl" />
       <div className="absolute -bottom-24 -right-24 w-72 h-72 bg-[#E86A10]/[0.08] rounded-full blur-3xl" />
 
@@ -102,35 +112,44 @@ const AdminLogin = () => {
             <span className="w-7 h-7 rounded-lg bg-[#E86A10] flex items-center justify-center">
               <PawPrint className="w-4 h-4 text-white" />
             </span>
-            Admin Panel
+            {t('Admin Panel','কর্মীদের সাইন ইন')}
           </div>
+          <select className="mt-3 rounded-md border px-2 py-1 text-sm" aria-label={t('Sign-in language','সাইন ইনের ভাষা')}
+            value={locale} onChange={event=>{
+              const language=event.target.value==='bn-BD'?'bn-BD':'en-BD';
+              setLocale(language);setError(null);form.clearErrors();
+              try{localStorage.setItem(localeKey,language);}catch{ /* The current page can still switch languages. */ }
+            }}>
+            <option value="en-BD" lang="en">English</option><option value="bn-BD" lang="bn">বাংলা</option>
+          </select>
         </div>
 
         {recoveryCodes.length > 0 ? (
           <div className="space-y-4">
-            <p>Save these one-use recovery codes before signing in again.</p>
+            <p>{t('Save these one-use recovery codes before signing in again.','আবার সাইন ইন করার আগে একবার ব্যবহারযোগ্য রিকভারি কোডগুলো সংরক্ষণ করুন।')}</p>
             <ul className="space-y-1 text-xs break-all">{recoveryCodes.map(value => <li key={value}><code>{value}</code></li>)}</ul>
-            <Button onClick={() => setRecoveryCodes([])}>Continue to sign in</Button>
+            <Button onClick={() => setRecoveryCodes([])}>{t('Continue to sign in','সাইন ইন করুন')}</Button>
           </div>
         ) : factor ? (
           <form onSubmit={verifyFactor} className="space-y-4">
-            {factor.kind === 'enrollment' && <p>Add PriyoPet in your authenticator app with this setup key. <code className="block break-all">{factor.secret}</code></p>}
+            {factor.kind === 'enrollment' && <p>{t('Add PriyoPet in your authenticator app with this setup key.','এই সেটআপ কী দিয়ে অথেন্টিকেটর অ্যাপে PriyoPet যোগ করুন।')} <code className="block break-all" dir="ltr">{factor.secret}</code></p>}
             <p id="staff-code-help" className="text-sm text-muted-foreground">
-              {codeKind === 'totp' ? 'Open your authenticator and enter the current six-digit PriyoPet code.' : 'Enter one unused recovery code saved during setup.'}
+              {codeKind === 'totp' ? t('Open your authenticator and enter the current six-digit PriyoPet code.','অথেন্টিকেটর অ্যাপ খুলে PriyoPet-এর বর্তমান ছয় সংখ্যার কোড দিন।')
+                : t('Enter one unused recovery code saved during setup.','সেটআপের সময় সংরক্ষিত একটি অব্যবহৃত রিকভারি কোড দিন।')}
             </p>
-            <label className="block">{codeKind === 'totp' ? 'Authenticator code' : 'Recovery code'}
+            <label className="block">{codeKind === 'totp' ? t('Authenticator code','অথেন্টিকেটর কোড') : t('Recovery code','রিকভারি কোড')}
               <Input value={code} onChange={e => { setCode(e.target.value); setError(null); }} required autoComplete="one-time-code"
                 inputMode={codeKind === 'totp' ? 'numeric' : 'text'} spellCheck={false} autoCapitalize="none" maxLength={96}
                 aria-describedby={error ? 'staff-code-help staff-code-error' : 'staff-code-help'} aria-invalid={Boolean(error)} />
             </label>
             {error && <p id="staff-code-error" role="alert" className="text-destructive">{error}</p>}
-            <Button disabled={submitting} type="submit">Verify</Button>
+            <Button disabled={submitting} type="submit">{t('Verify','যাচাই করুন')}</Button>
             {factor.kind === 'challenge' && <Button type="button" variant="ghost" disabled={submitting} onClick={() => {
               setCodeKind(codeKind === 'totp' ? 'recovery' : 'totp'); setCode(''); setError(null);
-            }}>{codeKind === 'totp' ? 'Use a recovery code' : 'Use an authenticator code'}</Button>}
+            }}>{codeKind === 'totp' ? t('Use a recovery code','রিকভারি কোড ব্যবহার করুন') : t('Use an authenticator code','অথেন্টিকেটর কোড ব্যবহার করুন')}</Button>}
             <Button type="button" variant="ghost" disabled={submitting} onClick={() => {
               setFactor(null); setCodeKind('totp'); setCode(''); setError(null);
-            }}>Start over</Button>
+            }}>{t('Start over','আবার শুরু করুন')}</Button>
           </form>
         ) : <Form {...form}>
           <form onSubmit={onSubmit} className="space-y-5">
@@ -139,7 +158,7 @@ const AdminLogin = () => {
               name="email"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-[#1a3d1a]/70">Email</FormLabel>
+                  <FormLabel className="text-[#1a3d1a]/70">{t('Email','ইমেইল')}</FormLabel>
                   <FormControl>
                     <Input
                       type="email"
@@ -157,7 +176,7 @@ const AdminLogin = () => {
               name="password"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel className="text-[#1a3d1a]/70">Password</FormLabel>
+                  <FormLabel className="text-[#1a3d1a]/70">{t('Password','পাসওয়ার্ড')}</FormLabel>
                   <FormControl>
                     <Input
                       type="password"
@@ -182,11 +201,11 @@ const AdminLogin = () => {
             >
               {submitting ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" /> Signing in...
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" /> {t('Signing in…','সাইন ইন হচ্ছে…')}
                 </>
               ) : (
                 <>
-                  <LogIn className="w-4 h-4 mr-2" /> Sign in
+                  <LogIn className="w-4 h-4 mr-2" /> {t('Sign in','সাইন ইন করুন')}
                 </>
               )}
             </Button>

@@ -9,7 +9,7 @@ import { WorkspaceSections, useWorkspaceSection } from './WorkspaceSections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle} from '@/components/ui/dialog';
-import { Panel, Rows, FormFields, useLocale, useText, useWorkspace, useCommand, dhakaToday, download, type Row, type Field } from './ui';
+import { DataFreshness, Panel, Rows, FormFields, useLocale, useText, useWorkspace, useCommand, dhakaToday, download, type Row, type Field } from './ui';
 
 function options(rows:Row[]|undefined,name='name') {
   return (rows??[]).map(row=>({value:String(row.id),label:String(row[name]??row.id)}));
@@ -309,15 +309,15 @@ export function Billing() {
   const invoices=useWorkspace<Row[]>(section.current==='invoices'?'/invoices?'+new URLSearchParams({
     page:String(invoicePage),search:invoiceTerm,...(invoiceState?{status:invoiceState}:{}),
     ...(filterClient&&linkedClient?{clientId:linkedClient}:{}),
-  }):null);
+  }):null,true);
   const [selected,setSelected]=useState<Row|null>(null);
   const [draft,setDraft]=useState('');
   const invoiceDetail=useWorkspace<{invoice:Row;lines:Row[]}>(draft?'/invoices/'+draft:null);
-  const receipts=useWorkspace<Row[]>(selected?'/invoices/'+selected.id+'/receipts':null);
+  const receipts=useWorkspace<Row[]>(selected?'/invoices/'+selected.id+'/receipts':null,true);
   const returnable=useWorkspace<Row[]>(selected?'/invoices/'+selected.id+'/returnable':null);
   const returns=useWorkspace<Row[]>(approval?'/product-returns':null);
   const refunds=useWorkspace<Row[]>(approval?'/refunds':null);
-  const cash=useWorkspace<Row[]>('/cash');
+  const cash=useWorkspace<Row[]>('/cash',section.current==='cash'||!!selected);
   const cashMovements=useWorkspace<Row[]>(capabilities.data?.cashAdjustments?'/cash/adjustments':null,true);
   const [paymentKey,setPaymentKey]=useState(()=>crypto.randomUUID());
   const [drawer,setDrawer]=useState<Row|null>(null);
@@ -443,6 +443,7 @@ export function Billing() {
         }}/></details>
     </Panel>}
     {section.current==='cash'&&<Panel title={t('Cash drawer','নগদ হিসাব')}>
+      <DataFreshness updatedAt={cash.dataUpdatedAt} isError={cash.isRefetchError}/>
       {!canCash&&<p className="workspace-notice">{t('Cash drawer operations are awaiting approval.','নগদ হিসাব পরিচালনা অনুমোদনের অপেক্ষায়।')}</p>}
       <Rows rows={cash.data??[]} loading={cash.isLoading} error={cash.isError} columns={[
         {field:'business_day',label:t('Business day','কার্যদিবস')},{field:'opening_minor',type:'money',label:t('Opening','প্রারম্ভিক')},

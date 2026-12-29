@@ -1,9 +1,9 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {Readable} from 'node:stream';
 import type {GetObjectCommandOutput} from '@aws-sdk/client-s3';
-import {describe,expect,it} from 'vitest';
-import {configuredPrivateUploads,readCheckedPrivateObject} from '../../src/db/postgres/application/privateUploadStore.js';
-import {configuredPrivateObjects} from '../../src/db/postgres/application/privateObjects.js';
+import {describe,expect,it,vi} from 'vitest';
+import {configuredPrivateUploads,privateUploadConfiguration,readCheckedPrivateObject} from '../../src/db/postgres/application/privateUploadStore.js';
+import {createB2PrivateObjects} from '../../src/db/postgres/application/privateObjects.js';
 
 const env={PRIYOPET_PRIVATE_UPLOAD_PROVIDER:'b2',PRIYOPET_PRIVATE_UPLOADS_APPROVED:'1',PRIYOPET_SQL_PRIVATE_OBJECTS_APPROVED:'1',
   PRIYOPET_PRIVATE_UPLOAD_BUCKET:'priyopet-medical-staging',PRIYOPET_PRIVATE_UPLOAD_REGION:'us-east-005',
@@ -26,12 +26,26 @@ describe('Backblaze private storage adapter',()=>{
     expect(grant.headers).toEqual({'Content-Type':fixture.media_type,'x-amz-meta-sha256':fixture.checksum});
   });
 
-  it('signs a short attachment download on the final private prefix',async()=>{
-    const store=configuredPrivateObjects(env,'staging')!;
-    const link=new URL(await store.signedDownload!(fixture.id,'image/png','sample.png'));
-    expect(link.pathname).toBe('/priyopet-medical-staging/attachments/'+fixture.id);
-    expect(link.searchParams.get('X-Amz-Expires')).toBe('45');
-    expect(link.searchParams.get('response-cache-control')).toBe('private, no-store');
+  it('signs only the verified attachment version on the final private prefix',async()=>{
+    const config=privateUploadConfiguration(env,'staging');
+    const object=(body=png,version:string|undefined='fixture-version')=>({
+      Body:Readable.from([body]),ContentLength:png.length,ContentType:fixture.media_type,VersionId:version,$metadata:{},
+    });
+    const read=vi.spyOn(config.client,'send').mockImplementation(async()=>object());
+    try {
+      const store=createB2PrivateObjects(config,'b2-staging');
+      const link=new URL(await store.signedDownload!(fixture.id,'image/png','sample.png',fixture));
+      expect(link.pathname).toBe('/priyopet-medical-staging/attachments/'+fixture.id);
+      expect(link.searchParams.get('X-Amz-Expires')).toBe('45');
+      expect(link.searchParams.get('response-cache-control')).toBe('private, no-store');
+      expect(link.searchParams.get('versionId')).toBe('fixture-version');
+      read.mockImplementation(async()=>object(Buffer.alloc(png.length)));
+      await expect(store.signedDownload!(fixture.id,'image/png','sample.png',fixture)).rejects.toThrow('digest');
+      read.mockImplementation(async()=>object(png,''));
+      await expect(store.signedDownload!(fixture.id,'image/png','sample.png',fixture)).rejects.toThrow('version');
+    } finally {
+      config.client.destroy();
+    }
   });
 
   it('rejects object body corruption and oversize content even when declared metadata is unchanged',async()=>{

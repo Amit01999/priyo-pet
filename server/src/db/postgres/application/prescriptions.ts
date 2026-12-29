@@ -13,6 +13,7 @@ import { auditWorkspace, clinicians, first, label, notes, uuid, type ActionConte
 import { issueVerification, verificationForDocument } from './verifications.js';
 import { documentDeliveryInput, enqueuePrivateDocument } from './documentDelivery.js';
 import { snapshotDocumentBranding,type DocumentBranding,type DocumentLogoReader } from './documentBranding.js';
+import { attachableVersion, issuePrescriptionInput, mountDoctorSignatures } from './doctorSignatures.js';
 
 const font = fileURLToPath(new URL('../../../..' + '/assets/fonts/NotoSansBengali-Regular.ttf', import.meta.url));
 const boldFont=fileURLToPath(new URL('../../../../assets/fonts/NotoSansBengali-Bold.ttf',import.meta.url));
@@ -22,7 +23,7 @@ const entry = z.object({ medicine:label, strength:label, dose:label, frequency:l
 const templateBody=z.object({name:label,directions:notes.default(''),items:z.array(entry.omit({doseReviewId:true})).min(1).max(30)}).strict();
 
 export async function workspacePdf(title: string, lines: string[], format: 'a4' | 'thermal' = 'a4', verification?:string,
-  clinic?:DocumentBranding) {
+  clinic?:DocumentBranding, signature?:Buffer) {
   const qr = verification ? await QRCode.toBuffer(verification,{width:112,margin:2}) : undefined;
   const paper: [number,number] = [226.8, Math.max(290, 100 + lines.length * 29)];
   return new Promise<Buffer>((resolve,reject) => {
@@ -41,12 +42,17 @@ export async function workspacePdf(title: string, lines: string[], format: 'a4' 
     pdf.moveDown().font(font).fillColor('#26392b').fontSize(format==='thermal'?9:11);
     for (const line of lines) pdf.text(line,{lineGap:2,paragraphGap:format==='thermal'?3:6});
     if(clinic?.documentFooter)pdf.moveDown().text(clinic.documentFooter);
+    if(signature) {
+      pdf.moveDown().text('চিকিৎসকের স্বাক্ষর / Doctor signature');
+      pdf.image(signature,{fit:[145,50]});
+    }
     if (qr) pdf.image(qr,{width:100});
     pdf.end();
   });
 }
 
 export function mountPrescriptions(app: Express, api: string, handle: WorkspaceHandler,documentLogo?:DocumentLogoReader) {
+  mountDoctorSignatures(app,api,handle);
   const path = api + '/visits/:id/prescriptions';
   app.get(api+'/prescription-templates',handle(clinicians,async({tx,actor})=>
     (await tx.db.execute(sql`SELECT id,name,directions,items,revision FROM priyopet_workspace.prescription_templates
@@ -117,12 +123,13 @@ export function mountPrescriptions(app: Express, api: string, handle: WorkspaceH
   },201));
   app.post(api + '/prescriptions/:id/issue', handle(clinicians, async (ctx) => {
     const id = uuid.parse(ctx.req.params.id);
-    const confirmation = z.object({ confirmed: z.literal(true) }).strict().parse(ctx.req.body);
+    const confirmation = issuePrescriptionInput.parse(ctx.req.body);
     const target=await first<{visit_id:string}>(ctx.tx,sql`SELECT visit_id FROM priyopet_workspace.prescriptions WHERE id=${id}`);
     await visitForDoctor(ctx,target.visit_id,true);
     const item=await first<{visit_id:string;issued_at:Date|null;version:number}>(ctx.tx,
       sql`SELECT visit_id,issued_at,version FROM priyopet_workspace.prescriptions WHERE id=${id} FOR UPDATE`);
     if (item.issued_at) return { id, issuedAt:item.issued_at };
+    const signature=confirmation.signatureId ? await attachableVersion(ctx,confirmation.signatureId) : undefined;
     const current = await first<{ version: number }>(ctx.tx,sql`SELECT MAX(version) AS version FROM priyopet_workspace.prescriptions WHERE visit_id=${item.visit_id}`);
     if (item.version !== current.version || !confirmation.confirmed) throw Conflict('Issue the latest reviewed version', 'WORKFLOW_CONFLICT');
     const outdated=await ctx.tx.db.execute(sql`SELECT 1 FROM priyopet_workspace.prescription_items i
@@ -145,10 +152,12 @@ export function mountPrescriptions(app: Express, api: string, handle: WorkspaceH
       WHERE id=${id} RETURNING id,issued_at`);
     await issueVerification(ctx.tx,'prescription',id);
     const snapshot=await readPrescription(ctx,id);
-    const payload=await renderPrescription(ctx,id,snapshot,await snapshotDocumentBranding(ctx.tx,documentLogo));
+    const payload=await renderPrescription(ctx,id,snapshot,await snapshotDocumentBranding(ctx.tx,documentLogo),signature);
     const sha256=createHash('sha256').update(payload).digest('hex');
     await ctx.tx.db.execute(sql`INSERT INTO priyopet_workspace.prescription_artifacts(prescription_id,payload,sha256)
       VALUES(${id},${payload},${sha256})`);
+    if(confirmation.signatureId)await ctx.tx.db.execute(sql`INSERT INTO priyopet_workspace.prescription_signature_evidence
+      (prescription_id,signature_id) VALUES(${id},${confirmation.signatureId})`);
     await auditWorkspace(ctx,'prescription.issued','prescription',id);
     return record;
   }));
@@ -170,7 +179,7 @@ export function mountPrescriptions(app: Express, api: string, handle: WorkspaceH
     await visitForDoctor(ctx,item.visit_id);
     return item;
   }
-  async function renderPrescription(ctx:ActionContext,id:string,item:Awaited<ReturnType<typeof readPrescription>>,clinic?:DocumentBranding) {
+  async function renderPrescription(ctx:ActionContext,id:string,item:Awaited<ReturnType<typeof readPrescription>>,clinic?:DocumentBranding,signature?:Buffer) {
     const result = await ctx.tx.db.execute<z.infer<typeof entry>>(sql`SELECT medicine,strength,dose,frequency,duration,instructions
       FROM priyopet_workspace.prescription_items WHERE prescription_id=${id} ORDER BY position`);
     const issued=formatDhakaTimestamp(item.issued_at,'en-BD');
@@ -182,7 +191,7 @@ export function mountPrescriptions(app: Express, api: string, handle: WorkspaceH
         'মাত্রা / Dose: '+line.dose+' · ব্যবহারের হার / Frequency: '+line.frequency+' · সময়কাল / Duration: '+line.duration,
         ...(line.instructions?['নির্দেশনা / Instructions: '+line.instructions]:[]),
       ]), ...(item.directions?['সাধারণ নির্দেশনা / Directions: '+item.directions]:[])];
-    return workspacePdf('প্রেসক্রিপশন / Prescription',lines,'a4',await verificationForDocument(ctx.tx,'prescription',id),clinic);
+    return workspacePdf('প্রেসক্রিপশন / Prescription',lines,'a4',await verificationForDocument(ctx.tx,'prescription',id),clinic,signature);
   }
   async function issuedPrescription(ctx:ActionContext,id:string,item:Awaited<ReturnType<typeof readPrescription>>) {
     const {rows:[artifact]}=await ctx.tx.db.execute<{payload:Buffer;sha256:string}>(sql`SELECT payload,sha256

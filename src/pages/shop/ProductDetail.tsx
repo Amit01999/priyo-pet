@@ -27,7 +27,7 @@ function ProductDetailPage({slug}:{slug:string}) {
   const location = useLocation();
   const queryClient = useQueryClient();
 
-  const [activeImage, setActiveImage] = useState(0);
+  const [viewedImage, setViewedImage] = useState<number>();
   const [selectedVariantId, setSelectedVariantId] = useState<string | undefined>();
   const [quantity, setQuantity] = useState(1);
 
@@ -93,6 +93,10 @@ function ProductDetailPage({slug}:{slug:string}) {
     );
   }
 
+  const variantImage = variant?.imageUrl ? product.images.indexOf(variant.imageUrl) : -1;
+  const activeImage = viewedImage !== undefined && product.images[viewedImage] ? viewedImage : Math.max(0, variantImage);
+  const photo = product.images[activeImage];
+
   return (
     <div lang={locale} className="min-h-screen bg-[#EFFDF0] font-hero-inter">
       <Header />
@@ -111,8 +115,8 @@ function ProductDetailPage({slug}:{slug:string}) {
             <div>
               <div className="aspect-square rounded-[20px] overflow-hidden bg-[#F7FFF8] mb-4">
                 <img
-                  src={managedMediaUrl(product.images[activeImage]??product.images[0])??product.images[activeImage]??product.images[0]??'/placeholder.svg'}
-                  srcSet={b2ImageSrcSet(product.images[activeImage]??product.images[0])}
+                  src={managedMediaUrl(photo)??photo??'/placeholder.svg'}
+                  srcSet={b2ImageSrcSet(photo)}
                   sizes="(max-width: 768px) 90vw, 520px"
                   alt={product.name}
                   className="w-full h-full object-cover"
@@ -126,7 +130,7 @@ function ProductDetailPage({slug}:{slug:string}) {
                       type="button"
                       aria-label={t('Show image','ছবি দেখুন')+' '+(i+1).toLocaleString(locale)}
                       aria-pressed={i===activeImage}
-                      onClick={() => setActiveImage(i)}
+                      onClick={() => setViewedImage(i)}
                       className={`w-16 h-16 rounded-lg overflow-hidden border-2 transition-colors ${
                         i === activeImage ? 'border-[#E86A10]' : 'border-transparent'
                       }`}
@@ -155,7 +159,7 @@ function ProductDetailPage({slug}:{slug:string}) {
                   <label className="text-sm font-semibold text-[#1a3d1a]/80 mb-2 block">{t('Select a size','সাইজ নির্বাচন করুন')}</label>
                   <Select
                     value={variant?._id??''}
-                    onValueChange={id=>{setSelectedVariantId(id);setQuantity(1);}}
+                    onValueChange={id=>{setSelectedVariantId(id);setViewedImage(undefined);setQuantity(1);}}
                   >
                     <SelectTrigger aria-label={t('Select a size','সাইজ নির্বাচন করুন')} className="h-11 rounded-xl border-[#1a3d1a]/15">
                       <SelectValue placeholder={t('Choose an available option','একটি উপলব্ধ বিকল্প বেছে নিন')}/>

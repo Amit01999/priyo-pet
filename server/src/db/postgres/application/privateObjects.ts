@@ -11,7 +11,7 @@ const digest=(payload:Buffer)=>createHash('sha256').update(payload).digest('hex'
 const config=z.object({origin:z.string().url(),store:z.string().regex(/^[a-z][a-z0-9-]{0,47}$/),token:z.string().min(24)});
 type Asset={id:string;payload:Buffer;media_type:string;bytes:number};
 export type PrivateObjectStore={name:string;put(asset:Asset):Promise<void>;read(id:string,bytes:number,checksum:string):Promise<Buffer>;
-  signedDownload?(id:string,mediaType:string,fileName:string):Promise<string>};
+  signedDownload?(id:string,mediaType:string,fileName:string,integrity:{bytes:number;checksum:string}):Promise<string>};
 
 export function createPrivateObjects(settings:z.infer<typeof config>) {
   const base=new URL(settings.origin);
@@ -70,8 +70,11 @@ export function createB2PrivateObjects({bucket,client,prefix=''}:ObjectStorageCo
       async read(id,bytes,checksum) {
         return readCheckedPrivateObject(await client.send(new GetObjectCommand(target(id)),deadline()),{bytes,checksum});
       },
-      signedDownload(id,mediaType,fileName) {
-        return getSignedUrl(client,new GetObjectCommand({...target(id),ResponseContentType:mediaType,
+      async signedDownload(id,mediaType,fileName,integrity) {
+        const object=await client.send(new GetObjectCommand(target(id)),deadline());
+        await readCheckedPrivateObject(object,integrity,mediaType);
+        if(!object.VersionId||object.VersionId==='null') throw new Error('Private attachment version is unavailable');
+        return getSignedUrl(client,new GetObjectCommand({...target(id),VersionId:object.VersionId,ResponseContentType:mediaType,
           ResponseContentDisposition:`attachment; filename="${fileName}"`,ResponseCacheControl:'private, no-store'}),{expiresIn:45});
       },
     };

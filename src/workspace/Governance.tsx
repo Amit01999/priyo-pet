@@ -5,7 +5,7 @@ import { Panel, Rows, FormFields, download, useText, useWorkspace, useCommand, t
 import { WorkspaceSections,useWorkspaceSection } from './WorkspaceSections';
 import { BusinessConfiguration,SetupWizard } from './BusinessSetup';
 import AdminShopSettings from '@/pages/admin/AdminShopSettings';
-import { EditorialSettings,OperatingPolicySettings,ServicesSettings,StorageSettings } from './SettingsPanels';
+import { AppointmentMessageSettings,EditorialSettings,OperatingPolicySettings,ServicesSettings,StorageSettings } from './SettingsPanels';
 
 export type WorkspacePreferences={locale:'bn-BD'|'en-BD';clinicLabel:string;refreshSeconds:number;deniedAreas:string[];invoicePrint?:'a4'|'thermal'};
 type Settings={clinicLabel:string;defaultLocale:string;refreshSeconds:number;inventoryVelocityDays:number|null;inventoryFastUnits:number|null;
@@ -21,6 +21,7 @@ export default function Governance(){
     {key:'payments',label:t('Payment methods','পেমেন্ট পদ্ধতি')},
     {key:'services',label:t('Services and pricing','সেবা ও মূল্য')},
     {key:'operating-policy',label:t('Operating policies','কার্যক্রমের নীতি')},
+    {key:'appointment-messages',label:t('Appointment messages','অ্যাপয়েন্টমেন্টের বার্তা')},
     {key:'storage',label:t('Private storage','ব্যক্তিগত ফাইল সংরক্ষণ')},
     {key:'medical-documents',label:t('Medical file policy','চিকিৎসা ফাইলের নীতি')},
     {key:'permissions',label:t('Permissions','অনুমতি')},
@@ -46,6 +47,7 @@ export default function Governance(){
     {section.current==='payments'&&<><BusinessConfiguration section="payments"/><AdminShopSettings embedded/></>}
     {section.current==='services'&&<ServicesSettings/>}
     {section.current==='operating-policy'&&<OperatingPolicySettings/>}
+    {section.current==='appointment-messages'&&<AppointmentMessageSettings/>}
     {section.current==='storage'&&<StorageSettings/>}
     {section.current==='clinic-profile'&&<ClinicProfile/>}
     {section.current==='medical-documents'&&<MedicalDocumentSettings/>}

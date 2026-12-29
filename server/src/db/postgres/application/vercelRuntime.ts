@@ -67,7 +67,7 @@ export async function initializeVercelApplication(env = process.env) {
           AND EXISTS(SELECT 1 FROM priyopet_workspace.schema_versions WHERE name=$5) AS ready
           FROM pg_roles r WHERE r.rolname=current_user`,
         values: [config.database.database, config.database.user, config.profile, readOnly,
-          readOnly ? '0036_customer_locale.sql' : '0039_invoice_clinic_profile.sql'],
+          readOnly ? '0036_customer_locale.sql' : '0040_doctor_signatures.sql'],
         query_timeout: 5000,
       };
       const { rows } = await pool.query<{ ready: boolean }>(query);

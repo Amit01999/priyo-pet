@@ -11,7 +11,7 @@ import { mountBilling } from './billing.js';
 import { workspacePdf } from './prescriptions.js';
 import { auditWorkspace, first, label, operational, pagination, reception, uuid, type WorkspaceHandler } from './workspaceSupport.js';
 import type { CommerceRepository } from '../commerce/repository.js';
-import { queueCallbackFallbacks, queuePreventiveReminders, reconcileExpiredClaims, reconcileProviderDelivery, reminderChoice } from './communicationQueue.js';
+import { appointmentNoticeAllowed, queueCallbackFallbacks, queuePreventiveReminders, reconcileExpiredClaims, reconcileProviderDelivery, reminderChoice } from './communicationQueue.js';
 import { documentDeliveryApproved } from './documentDelivery.js';
 import { customerReleaseApproved } from './customerPrivacy.js';
 import { readDispatchPolicy,readOperatingPolicy } from './operatingPolicy.js';
@@ -57,10 +57,11 @@ export async function dispatchWorkspaceJob(repository: CommerceRepository, trans
       tx,sql`SELECT id,client_id,channel,locale,purpose,template_code,fallback_root,fallback_rank,appointment_id,
       appointment_revision,appointment_guard,preventive_id,attempt_count,dedup_key FROM priyopet_workspace.message_jobs
       WHERE id=${next.id} AND status='working' AND claim_until>now() FOR UPDATE`);
-    const appointmentAllowed=!job.appointment_id || (process.env.PRIYOPET_SQL_APPOINTMENT_MESSAGES_APPROVED==='1' &&
+    const appointmentAllowed=!job.appointment_id || (
       (await tx.db.execute(sql`SELECT a.id FROM priyopet_workspace.clinic_appointments a JOIN priyopet_workspace.pets p ON p.id=a.pet_id
         WHERE a.id=${job.appointment_id} AND a.revision=${job.appointment_revision} AND a.status=${job.appointment_guard}
-          AND p.client_id=${job.client_id} AND p.archived_at IS NULL FOR SHARE OF a`)).rows.length>0);
+          AND p.client_id=${job.client_id} AND p.archived_at IS NULL FOR SHARE OF a`)).rows.length>0 &&
+      await appointmentNoticeAllowed(tx,job));
     const client = await first<{phone:string;whatsapp:string;email:string|null;archived_at:Date|null}>(tx,sql`
       SELECT phone,coalesce(whatsapp_phone,phone) AS whatsapp,email,archived_at
       FROM priyopet_workspace.clients WHERE id=${job.client_id} FOR UPDATE`);

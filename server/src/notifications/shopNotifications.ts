@@ -5,6 +5,7 @@ import { buildMailConfigFromEnv } from './EmailNotificationProvider.js';
 import { generateInvoicePdf } from '../services/pdf.service.js';
 import { escapeHtml } from './emailTemplates.js';
 import { logger } from '../utils/logger.js';
+import { notificationFailure } from './afterCommit.js';
 import { isTest } from '../config/env.js';
 
 function wrapper(title: string, bodyHtml: string): string {
@@ -80,7 +81,7 @@ export async function sendOrderReceived(order: OrderDoc, customer: CustomerDoc):
       html: wrapper('Order Received', body),
     });
   } catch (err) {
-    logger.error('Failed to send order-received email', { orderNumber: order.orderNumber, error: (err as Error).message });
+    logger.error('Failed to send order-received email', { orderNumber: order.orderNumber, ...notificationFailure(err) });
   }
 }
 
@@ -109,7 +110,7 @@ export async function sendOrderPaymentVerified(order: OrderDoc, customer: Custom
       attachments: [{ filename: `invoice-${order.orderNumber}.pdf`, content: pdfBuffer, contentType: 'application/pdf' }],
     });
   } catch (err) {
-    logger.error('Failed to send order-payment-verified email', { orderNumber: order.orderNumber, error: (err as Error).message });
+    logger.error('Failed to send order-payment-verified email', { orderNumber: order.orderNumber, ...notificationFailure(err) });
   }
 }
 
@@ -135,6 +136,6 @@ export async function sendOrderPaymentRejected(order: OrderDoc, customer: Custom
       html: wrapper('Payment Verification Failed', body),
     });
   } catch (err) {
-    logger.error('Failed to send order-payment-rejected email', { orderNumber: order.orderNumber, error: (err as Error).message });
+    logger.error('Failed to send order-payment-rejected email', { orderNumber: order.orderNumber, ...notificationFailure(err) });
   }
 }

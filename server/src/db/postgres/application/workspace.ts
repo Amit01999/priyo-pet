@@ -16,6 +16,7 @@ import { mountExtensions } from './extensions.js';
 import { areaFor, mountGovernance, readWorkspaceSettings } from './governance.js';
 import { mountBusinessSettings } from './businessSettings.js';
 import { mountOperatingPolicy } from './operatingPolicy.js';
+import { mountAppointmentMessageSettings } from './appointmentMessageSettings.js';
 import { mountEditorialContent } from './editorialContent.js';
 import type { StorageUsage } from './b2Usage.js';
 import type { DocumentLogoReader } from './documentBranding.js';
@@ -320,6 +321,7 @@ export function mountWorkspace(app: Express, identity: { auth: IdentityService }
   mountGovernance(app,api,handle,privateFiles?.storageUsage);
   mountBusinessSettings(app,api,handle);
   mountOperatingPolicy(app,api,handle);
+  mountAppointmentMessageSettings(app,api,handle);
   mountEditorialContent(app,api,handle);
   mountClientReview(app,api,handle);
   mountClinicalReview(app,api,handle);

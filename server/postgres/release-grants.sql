@@ -26,6 +26,11 @@ BEGIN
   IF to_regclass('priyopet_workspace.prescription_artifacts') IS NOT NULL THEN
     REVOKE UPDATE, DELETE ON priyopet_workspace.prescription_artifacts FROM priyopet_release_runtime;
   END IF;
+  IF to_regclass('priyopet_workspace.doctor_signature_versions') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE ON priyopet_workspace.doctor_signature_versions,
+      priyopet_workspace.prescription_signature_evidence FROM priyopet_release_runtime;
+    GRANT UPDATE (retired_at) ON priyopet_workspace.doctor_signature_versions TO priyopet_release_runtime;
+  END IF;
 END
 $$;
 COMMIT;

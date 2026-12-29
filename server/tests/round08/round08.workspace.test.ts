@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import type { Express } from 'express';
 import request from 'supertest';
+import sharp from 'sharp';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { openPostgres } from '../../src/db/postgres/client.js';
 import { migrateIdentity } from '../../src/db/postgres/identity/migrate.js';
@@ -17,7 +18,8 @@ import { createPostgresApplication } from '../../src/db/postgres/application/app
 import { dispatchWorkspaceJob, type MessageTransport } from '../../src/db/postgres/application/business.js';
 import { recordWhatsAppCallback } from '../../src/db/postgres/application/messageTransports.js';
 import { dispatchInventoryDigest, queueInventoryDigests } from '../../src/db/postgres/application/inventoryDigest.js';
-import { reconcileExpiredClaims } from '../../src/db/postgres/application/communicationQueue.js';
+import { appointmentNoticeAllowed, queueAppointmentNotice, reconcileExpiredClaims } from '../../src/db/postgres/application/communicationQueue.js';
+import { describePrivateFiles } from '../../scripts/private-backup-manifest.js';
 import { submission } from '../postgres/salesFixture.js';
 import { serverlessMaintenance } from '../../src/db/postgres/application/serverlessMaintenance.js';
 
@@ -360,7 +362,31 @@ it('reviews a synthetic calculation independently and preserves both issued vers
   await call('doctor','post','/prescriptions/'+first.id+'/issue',{confirmed:true}).expect(200);
   const next=await data('doctor','post',visit+'/prescriptions',{items:[{...line,doseReviewId:calculation.id}]});
   rxId=next.id;
-  await call('doctor','post','/prescriptions/'+rxId+'/issue',{confirmed:true}).expect(200);
+  const signaturePath='/doctor-signature';
+  const signaturePng=(await sharp({create:{width:4,height:2,channels:3,background:'#223344'}}).png().toBuffer()).toString('base64');
+  const signatureInput={previousId:null,confirmed:true,png:signaturePng};
+  await call('admin','get',signaturePath).expect(403);
+  await call('doctor','patch',signaturePath,signatureInput).expect(403);
+  const previousPolicy=process.env.PRIYOPET_SQL_DOCTOR_SIGNATURE_POLICY_APPROVED;
+  process.env.PRIYOPET_SQL_DOCTOR_SIGNATURE_POLICY_APPROVED='1';
+  try {
+    const saved=await data('doctor','patch',signaturePath,signatureInput);
+    expect(saved.signature).toEqual({id:expect.any(String),createdAt:expect.any(String)});
+    await call('doctor','patch',signaturePath,signatureInput).expect(409);
+    const other=await data('reviewer','patch',signaturePath,signatureInput);
+    await call('doctor','post','/prescriptions/'+rxId+'/issue',{confirmed:true,signatureId:other.signature.id}).expect(409);
+    await call('doctor','post','/prescriptions/'+rxId+'/issue',{confirmed:true,signatureId:saved.signature.id}).expect(200);
+    const signed=await call('doctor','get','/prescriptions/'+rxId+'/pdf').expect(200);
+    const evidence=await connection.pool.query(`SELECT signature_id FROM priyopet_workspace.prescription_signature_evidence
+      WHERE prescription_id=$1`,[rxId]);
+    expect(evidence.rows).toEqual([{signature_id:saved.signature.id}]);
+    await call('doctor','delete',signaturePath,{previousId:saved.signature.id}).expect(200);
+    await call('doctor','get','/prescriptions/'+rxId+'/pdf').expect(200)
+      .expect(({body})=>expect(Buffer.compare(signed.body,body)).toBe(0));
+  } finally {
+    if(previousPolicy===undefined)delete process.env.PRIYOPET_SQL_DOCTOR_SIGNATURE_POLICY_APPROVED;
+    else process.env.PRIYOPET_SQL_DOCTOR_SIGNATURE_POLICY_APPROVED=previousPolicy;
+  }
   const versions=await data('doctor','get',visit+'/prescriptions');
   expect(versions.map((v:{version:number})=>v.version)).toEqual([2,1]);
   expect((await data('doctor','get','/prescriptions/'+rxId)).items[0].dose).toBe('7 mg');
@@ -568,6 +594,67 @@ it('groups two verified variants by product without losing their distinct SKU to
   await call('manager','get',productPath+'&format=csv').expect(200).expect('Content-Type',/text\/csv/);
   await call('manager','get',productPath+'&format=pdf').expect(200).expect('Content-Type',/application\/pdf/);
   await call('receptionist','get',productPath).expect(403);
+});
+
+it('uses approved bilingual appointment settings, safely invalidates a queued rule and rejects stale edits',async()=>{
+  const path='/settings/appointment-messages';
+  const code='appointment-'+run;
+  const {pool}=connection;
+  const initial=(await pool.query("SELECT * FROM priyopet_workspace.workspace_settings WHERE key='appointment_message_policy'")).rows[0];
+  const snapshot=await data('admin','get',path);
+  const old=process.env.PRIYOPET_SQL_APPOINTMENT_MESSAGES_APPROVED;
+  const value={booked:{channel:'email',template:code},moved:null,'day-before':{channel:'email',template:code,time:'10:15'},completed:null};
+  try {
+    await call('admin','patch',path,{revision:snapshot.revision,value}).expect(403);
+    await data('superadmin','post','/comms/templates',{code,channel:'email',locale:'bn-BD',body:'Synthetic message',approve:true});
+    await call('superadmin','patch',path,{revision:snapshot.revision,value}).expect(400);
+    await data('superadmin','post','/comms/templates',{code,channel:'email',locale:'en-BD',body:'Synthetic message',approve:true});
+    const saved=await data('superadmin','patch',path,{revision:snapshot.revision,value});
+    await call('superadmin','patch',path,{revision:snapshot.revision,value}).expect(409);
+    const startsAt=day(3)+'T12:00:00+06:00',endsAt=day(3)+'T12:30:00+06:00';
+    const schedule=await data('manager','post','/schedules',{doctorId,startsAt,endsAt});
+    const input={scheduleId:schedule.id,petId,startsAt,endsAt,reason:'Synthetic appointment configuration'};
+    const booked=await data('receptionist','post','/appointments',input);
+    const jobs=async()=>(await pool.query<{dedup_key:string;fallback_root:null;scheduled:string}>(`SELECT dedup_key,fallback_root,
+      to_char(due_at AT TIME ZONE 'Asia/Dhaka','YYYY-MM-DD HH24:MI') AS scheduled FROM priyopet_workspace.message_jobs
+      WHERE appointment_id=$1 ORDER BY due_at`,[booked.id])).rows;
+    expect(await jobs()).toHaveLength(0);
+    process.env.PRIYOPET_SQL_APPOINTMENT_MESSAGES_APPROVED='1';
+    await Promise.all([repo.transact(tx=>queueAppointmentNotice(tx,booked.id,'booked')),
+      repo.transact(tx=>queueAppointmentNotice(tx,booked.id,'booked'))]);
+    const queued=await jobs();
+    expect(queued).toHaveLength(2);
+    expect(queued[1].scheduled).toBe(day(2)+' 10:15');
+    expect(await repo.transact(tx=>appointmentNoticeAllowed(tx,queued[0]))).toBe(true);
+    await data('superadmin','patch',path,{revision:saved.revision,value:{...value,booked:null}});
+    expect(await repo.transact(tx=>appointmentNoticeAllowed(tx,queued[0]))).toBe(false);
+    await repo.transact(tx=>queueAppointmentNotice(tx,booked.id,'booked'));
+    expect(await jobs()).toHaveLength(2);
+  } finally {
+    if(old===undefined)delete process.env.PRIYOPET_SQL_APPOINTMENT_MESSAGES_APPROVED;
+    else process.env.PRIYOPET_SQL_APPOINTMENT_MESSAGES_APPROVED=old;
+    await pool.query("DELETE FROM priyopet_workspace.workspace_settings WHERE key='appointment_message_policy'");
+    if(initial)await pool.query(`INSERT INTO priyopet_workspace.workspace_settings(key,value,revision,updated_by,updated_at)
+      VALUES($1,$2,$3,$4,$5)`,[initial.key,initial.value,initial.revision,initial.updated_by,initial.updated_at]);
+  }
+});
+
+it('hashes the attachment content and custody metadata within the captured database snapshot',async()=>{
+  const client=await connection.pool.connect();
+  try{
+    await client.query('BEGIN');
+    const original=await describePrivateFiles(client);
+    expect(original.active).toBeGreaterThan(0);
+    const {rows:[photo]}=await client.query<{id:string}>(`SELECT id FROM priyopet_workspace.private_files
+      WHERE pet_id=$1 AND removed_at IS NULL LIMIT 1`,[petId]);
+    await client.query("UPDATE priyopet_workspace.private_files SET caption='Fixture custody check' WHERE id=$1",[photo.id]);
+    const changed=await describePrivateFiles(client);
+    expect(changed).toMatchObject({files:original.files,active:original.active,bytes:original.bytes});
+    expect(changed.digest).not.toBe(original.digest);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
 });
 
 it('queues preventive reminders once and blocks dispatch without opt-in',async()=>{

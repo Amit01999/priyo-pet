@@ -22,7 +22,7 @@ const enroll=shape({kind:choice('enrollment'),id,secret:text,enrollmentToken:tex
 const challenge=shape({kind:choice('challenge'),challengeToken:text,expiresAt:time});
 const category=shape({_id:id,name:text,slug:text,isActive:bool},{archivedAt:time,createdAt:time,updatedAt:time});
 const amounts={priceRegular:number,priceDiscounted:number};
-const variant=shape({_id:id,label:text,stock:integer,isEnabled:bool,isRetired:bool},amounts);
+const variant=shape({_id:id,label:text,stock:integer,isEnabled:bool,isRetired:bool},{...amounts,imageUrl:text});
 const product=shape({_id:id,name:text,slug:text,description:text,images:array(text),imageAssets:array(shape({url:text},{publicId:text})),
   imagePublicIds:array(text),hasVariants:bool,stock:integer,variants:array(variant),isEnabled:bool,catalogRevision:integer,inventoryRevision:integer},
 {...amounts,brand:text,featured:bool,attributes:{type:'object'},categoryId:id,archivedAt:time,createdAt:time,updatedAt:time});

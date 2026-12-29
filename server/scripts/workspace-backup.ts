@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { copyFile, link, lstat, mkdir, realpath, stat, unlink } from 'node:fs/promises';
+import { copyFile, link, lstat, mkdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { resolve, join } from 'node:path';
@@ -8,6 +8,7 @@ import { openPostgres } from '../src/db/postgres/client.js';
 import { readPostgresConfig } from '../src/db/postgres/config.js';
 import {z} from 'zod';
 import type {PoolClient} from 'pg';
+import { describePrivateFiles, privateFileManifest, recoveryDigest } from './private-backup-manifest.js';
 
 function run(executable:string,args:string[],env?:NodeJS.ProcessEnv) {
   return new Promise<void>((ok,fail)=>{
@@ -23,6 +24,7 @@ async function digest(file:string) {
   return hash.digest('hex');
 }
 const keyPattern=/^\d{4}-\d{2}-\d{2}-[a-f\d-]{36}\.dump$/;
+const recoveryManifest=z.object({ archive: recoveryDigest, privateFiles: privateFileManifest }).strict();
 const applicationSchemas=['priyopet_identity','priyopet_commerce','priyopet_sales','priyopet_campaign','priyopet_files','priyopet_workspace'];
 function processEnvironment(password:string) {
   const inherited=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/^PG/i.test(name)));
@@ -44,6 +46,14 @@ async function checkedFile(root:string,key:string) {
   const path=resolve(root,key);
   if((await realpath(path))!==path||!(await lstat(path)).isFile())throw new Error('Use a regular archive file within its approved root');
   return path;
+}
+async function readRecoveryManifest(archive:string, expected:string) {
+  const file=archive+'.json';
+  if(await missingPathOnly(file)) return null;
+  if(await realpath(file)!==file || !(await lstat(file)).isFile()) throw new Error('Invalid recovery sidecar');
+  const manifest=recoveryManifest.parse(JSON.parse(await readFile(file,'utf8')));
+  if(manifest.archive!==expected) throw new Error('Recovery sidecar and archive do not agree');
+  return manifest;
 }
 async function copyRoot(local:string) {
   if(process.env.PRIYOPET_SQL_SEPARATE_BACKUP_APPROVED!=='1'||!process.env.PRIYOPET_SQL_SEPARATE_BACKUP_DIR)
@@ -74,7 +84,13 @@ async function mirrorBackup(lock:PoolClient,dir:string,separate:string,key:strin
     WHERE artifact_key=$1 AND local_pruned_at IS NULL`,[key]);
   if(!record||await digest(source)!==record.digest)throw new Error('Local archive and manifest must agree');
   await mirrorArchive(source,resolve(separate,key),record.digest);
-  if(await digest(await checkedFile(separate,key))!==record.digest)throw new Error('Separate archive does not match the manifest');
+  const copy=await checkedFile(separate,key);
+  if(await digest(copy)!==record.digest)throw new Error('Separate archive does not match the manifest');
+  if(await readRecoveryManifest(source,record.digest)){
+    const sha=await digest(source+'.json');
+    await mirrorArchive(source+'.json',copy+'.json',sha);
+    if(await digest(copy+'.json')!==sha) throw new Error('Separate recovery sidecar differs');
+  }
   await lock.query('UPDATE priyopet_workspace.backup_runs SET separate_copy_at=now() WHERE artifact_key=$1',[key]);
 }
 
@@ -116,12 +132,18 @@ async function main() {
               AND newer.restored_at IS NOT NULL AND newer.local_pruned_at IS NULL)
             ORDER BY b.created_at LIMIT 30`);
           for(const record of rows) {
-            if(await digest(await checkedFile(separate,record.artifact_key))!==record.digest)throw new Error('Separate archive does not match its manifest');
+            const mirror=await checkedFile(separate,record.artifact_key);
+            if(await digest(mirror)!==record.digest)throw new Error('Separate archive does not match its manifest');
             if(!keyPattern.test(record.artifact_key))throw new Error('Invalid archive key in manifest');
             const local=await missingPathOnly(resolve(dir,record.artifact_key))?null:await checkedFile(dir,record.artifact_key);
             if(local){
               if(await digest(local)!==record.digest)throw new Error('Local archive does not match its manifest');
+              const hasManifest=await readRecoveryManifest(local,record.digest);
+              if(hasManifest && (!(await readRecoveryManifest(mirror,record.digest)) ||
+                await digest(local+'.json')!==await digest(mirror+'.json')))
+                throw new Error('Retain the local copy until the recovery sidecar is mirrored');
               await unlink(local);
+              if(hasManifest) await unlink(local+'.json');
             }
             await lock.query('UPDATE priyopet_workspace.backup_runs SET local_pruned_at=now() WHERE artifact_key=$1',[record.artifact_key]);
           }
@@ -137,6 +159,7 @@ async function main() {
       const archive=await checkedFile(record.rows[0].local_pruned_at?await copyRoot(dir):dir,key);
       const checksum=await digest(archive);
       if(record.rows[0].digest!==checksum) throw new Error('Archive checksum differs from its manifest');
+      const manifest=await readRecoveryManifest(archive,checksum);
       await run(join(bin,'pg_restore'+extension),['--list',archive]);
       if(action==='verify'){
         await connection.pool.query('UPDATE priyopet_workspace.backup_runs SET verified_at=now() WHERE artifact_key=$1',[key]);
@@ -160,8 +183,17 @@ async function main() {
           const {rows:[restored]}=await sessions.query(`SELECT count(*)::int AS count FROM information_schema.schemata
             WHERE schema_name=ANY($1::text[])`,[applicationSchemas]);
           if(restored.count!==applicationSchemas.length) throw new Error('The restored schema set is incomplete');
+          if(!manifest) {
+            console.info('Legacy database archive restored. Capture a new manifest for combined restore evidence.');
+            return;
+          }
+          await sessions.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+          const restoredFiles=await describePrivateFiles(sessions);
+          await sessions.query('COMMIT');
+          if(JSON.stringify(restoredFiles)!==JSON.stringify(manifest.privateFiles))
+            throw new Error('Restored attachment bytes or ownership differ from the capture manifest');
           await connection.pool.query('UPDATE priyopet_workspace.backup_runs SET restored_at=now() WHERE artifact_key=$1',[key]);
-          console.info('Synthetic application schemas restored to the dedicated test profile.');
+          console.info(JSON.stringify({ restored:true, privateFiles:restoredFiles.files, active:restoredFiles.active, bytes:restoredFiles.bytes }));
         } finally { sessions.release(true); }
       } finally { await target.close(); }
       return;
@@ -189,11 +221,17 @@ async function main() {
       const name=clock.day+'-'+randomUUID()+'.dump';
       const file=join(dir,name);
       const config=readPostgresConfig('dev');
+      await lock.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      const {rows:[snapshot]}=await lock.query<{id:string}>('SELECT pg_export_snapshot() AS id');
+      const privateFiles=await describePrivateFiles(lock);
       await run(join(bin,'pg_dump'+extension),['--host',config.host,'--port',String(config.port),'--username',config.user,
         '--dbname',config.database,'--no-owner','--no-privileges','--format','custom','--file',file,
-        ...applicationSchemas.flatMap(schema=>['--schema',schema])],processEnvironment(config.password));
+        '--snapshot='+snapshot.id,...applicationSchemas.flatMap(schema=>['--schema',schema])],processEnvironment(config.password));
+      await lock.query('COMMIT');
+      const archive=await digest(file);
+      await writeFile(file+'.json',JSON.stringify({ archive, privateFiles }),{flag:'wx',mode:0o600});
       await lock.query(`INSERT INTO priyopet_workspace.backup_runs(artifact_key,digest,retain_until)
-        VALUES ($1,$2,now()+interval '30 days')`,[name,await digest(file)]);
+        VALUES ($1,$2,now()+interval '30 days')`,[name,archive]);
       if(mirrorEnabled)await mirrorBackup(lock,dir,await copyRoot(dir),name);
       console.info('Synthetic backup created and manifest saved.');
     } finally { lock.release(true); }

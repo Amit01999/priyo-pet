@@ -113,6 +113,36 @@ it('preserves each SKU through rename, retirement and product archival', async (
   expect((await f.db.select().from(f.t.skus).where(eq(f.t.skus.variantId, large._id))).length).toBe(1);
 });
 
+it('limits variant photos to the current gallery and updates storefront and cart without changing stock', async () => {
+  const cover = 'https://example.test/cover.png';
+  const detail = 'https://example.test/detail.png';
+  const product = await f.catalogue.createProduct(f.staff, {
+    ...multiple, name: 'Variant gallery', images: [cover, detail],
+    variants: multiple.variants.map((variant, index) => ({ ...variant, imageUrl: index === 1 ? detail : null })),
+  });
+  const large = product.variants[1];
+  expect(large.imageUrl).toBe(detail);
+  expect((await f.catalogue.detail(product.slug)).product.variants[1].imageUrl).toBe(detail);
+  const shopper = await f.member();
+  const cart = await f.cart.add(shopper, { productId: product._id, variantId: large._id, quantity: 1 });
+  expect(cart.view.items[0].image).toBe(detail);
+  const attempted = product.variants.map(variant => ({ ...variant, imageUrl: 'https://example.test/unrelated.png' }));
+  await expect(f.catalogue.updateProduct(f.staff, product._id, { variants: attempted }))
+    .rejects.toMatchObject({ statusCode: 409 });
+  await expect(f.catalogue.updateProduct(f.staff, product._id, {
+    catalogRevision: product.catalogRevision, inventoryRevision: product.inventoryRevision, variants: attempted,
+  })).rejects.toMatchObject({ statusCode: 400 });
+  const saved = await f.catalogue.updateProduct(f.staff, product._id, {
+    images: [cover], catalogRevision: product.catalogRevision,
+  });
+  expect(saved.variants[1]).toMatchObject({ _id: large._id, stock: large.stock });
+  expect(saved.inventoryRevision).toBe(product.inventoryRevision);
+  expect(saved.variants[1].imageUrl).toBeUndefined();
+  await f.catalogue.updateProduct(f.staff, product._id, { images: [cover, detail], catalogRevision: saved.catalogRevision });
+  expect((await f.catalogue.detail(product.slug)).product.variants[1].imageUrl).toBeUndefined();
+  expect((await f.cart.get(shopper)).view.items[0].image).toBe(cover);
+});
+
 it('uses a stable base SKU and checks catalogue and inventory revisions independently', async () => {
   const product = await f.catalogue.createProduct(f.staff, { ...simple, name: 'Single source' });
   const adjusted = await f.catalogue.setStock(f.staff, product._id, null, 15, product.inventoryRevision);

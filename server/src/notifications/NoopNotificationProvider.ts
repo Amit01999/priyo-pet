@@ -11,7 +11,6 @@ export class NoopNotificationProvider implements NotificationProvider {
     try {
       logger.info('Notification (booking confirmation) — no provider configured', {
         appointmentId: String(appointment._id),
-        email: appointment.email,
       });
     } catch {
       // never let a notification failure affect the booking flow
@@ -34,19 +33,16 @@ export class NoopNotificationProvider implements NotificationProvider {
     try {
       logger.info('Notification (payment verified) — no provider configured', {
         appointmentId: String(appointment._id),
-        email: appointment.email,
       });
     } catch {
       // never let a notification failure affect the booking flow
     }
   }
 
-  async sendPaymentRejected(appointment: AppointmentDoc, reason?: string): Promise<void> {
+  async sendPaymentRejected(appointment: AppointmentDoc): Promise<void> {
     try {
       logger.info('Notification (payment rejected) — no provider configured', {
         appointmentId: String(appointment._id),
-        email: appointment.email,
-        reason,
       });
     } catch {
       // never let a notification failure affect the booking flow

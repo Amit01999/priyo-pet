@@ -56,7 +56,7 @@ export function areaFor(path:string) {
   const key=path.split('/')[3];
   if(path.endsWith('/appointments')&&key==='clients')return 'clinical';
   if(['clients','client-links','client-merges'].includes(key)) return 'registry';
-  if(['appointments','schedules','schedule-overview','visits','pets','alerts','prescriptions','prescription-templates','prescribing','files','consents','consent-templates','preventive'].includes(key)) return 'clinical';
+  if(['appointments','schedules','schedule-overview','visits','pets','alerts','prescriptions','prescription-templates','prescribing','doctor-signature','files','consents','consent-templates','preventive'].includes(key)) return 'clinical';
   if(['medicines','suppliers','lots','purchases','inventory'].includes(key)) return 'inventory';
   if(['billing','invoices','payments','cash','refunds','product-returns','services'].includes(key)) return 'billing';
   if(key==='comms') return 'communications';

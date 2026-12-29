@@ -7,6 +7,61 @@ import { useAdminAuth } from '@/contexts/AdminAuthContext';
 import { ManagedPublicImage } from './ManagedPublicImage';
 import { FormFields,moneyMinor,Panel,useCommand,useText,useWorkspace } from './ui';
 
+type NoticeChoice={channel:'email'|'sms'|'whatsapp';template:string;time?:string};
+const noticeEvents=['booked','moved','day-before','completed'] as const;
+type AppointmentMessages=Record<typeof noticeEvents[number],NoticeChoice|null>;
+type TemplateLocale={code:string;channel:NoticeChoice['channel'];locale:string;approved_at:string|null;retired_at:string|null};
+
+export function AppointmentMessageSettings(){
+  const t=useText();
+  const {admin}=useAdminAuth();
+  const path='/settings/appointment-messages';
+  const resource=useWorkspace<Snapshot<AppointmentMessages>&{approved:boolean}>(path);
+  const templates=useWorkspace<TemplateLocale[]>('/comms/templates');
+  const command=useCommand();
+  const snapshot=resource.data;
+  const title=t('Appointment messages','অ্যাপয়েন্টমেন্টের বার্তা');
+  const labels={booked:t('Booking confirmation','বুকিং নিশ্চিতকরণ'),moved:t('Rescheduling confirmation','সময় পরিবর্তনের নিশ্চিতকরণ'),
+    'day-before':t('Day-before reminder','আগের দিনের স্মরণবার্তা'),completed:t('Two-day visit follow-up','ভিজিটের দুই দিন পর ফলো-আপ')};
+  const approved=(templates.data??[]).filter(template=>template.approved_at&&!template.retired_at);
+  const options=new Set(approved.filter(template=>template.locale==='en-BD'&&approved.some(candidate=>
+    candidate.locale==='bn-BD'&&candidate.code===template.code&&candidate.channel===template.channel))
+    .map(template=>template.channel+':'+template.code));
+  const timing=new Set(['day-before','completed']);
+  return <Panel title={title}>
+    {resource.isLoading&&<p role="status">{t('Loading appointment messages…','অ্যাপয়েন্টমেন্টের বার্তা লোড হচ্ছে…')}</p>}
+    {(resource.isError||templates.isError)&&<p role="alert">{t('Could not load appointment messaging settings.','অ্যাপয়েন্টমেন্টের বার্তার সেটিংস লোড হয়নি।')}</p>}
+    {snapshot&&<>
+      <p className="mb-3 text-sm">{snapshot.approved?
+        t('Dispatch requires an active provider and the client’s current consent.','বার্তা পাঠাতে সক্রিয় মাধ্যম ও অভিভাবকের বর্তমান সম্মতি প্রয়োজন।'):
+        t('You can save these settings. Dispatch is awaiting owner approval.','সেটিংস সংরক্ষণ করতে পারবেন। বার্তা পাঠানো মালিকের অনুমোদনের অপেক্ষায় আছে।')}</p>
+      {admin?.role==='superadmin'&&templates.isSuccess?
+        <FormFields key={snapshot.revision} submit={t('Save appointment messages','অ্যাপয়েন্টমেন্টের বার্তা সংরক্ষণ করুন')} busy={command.busy}
+          fields={noticeEvents.flatMap(event=>{
+            const choice=snapshot.value[event];
+            const selected=choice?choice.channel+':'+choice.template:'';
+            const available=new Set([...options,...(selected?[selected]:[])]);
+            return [{name:event,label:labels[event],initial:selected||'off',options:[
+              {value:'off',label:t('Disabled','বন্ধ')},...Array.from(available,code=>({value:code,label:code}))]},
+            ...(timing.has(event)?[{name:event+'-time',label:labels[event]+' '+t('(Dhaka time)','(ঢাকা সময়)'),
+              type:'time' as const,initial:choice?.time??''}]:[])];
+          })} run={async values=>{
+            const rules=noticeEvents.map(event=>{
+              const selected=values[event];
+              if(!selected||selected==='off')return [event,null];
+              const breakAt=selected.indexOf(':');
+              return [event,{channel:selected.slice(0,breakAt),template:selected.slice(breakAt+1),
+                ...(timing.has(event)?{time:values[event+'-time']}:{})}];
+            });
+            await command.run('patch',path,{revision:snapshot.revision,value:Object.fromEntries(rules)});
+          }}/>:
+        <dl>{noticeEvents.map(event=><div key={event} className="mb-2"><dt className="font-medium">{labels[event]}</dt>
+          <dd>{snapshot.value[event] ? [snapshot.value[event]?.channel,snapshot.value[event]?.template,snapshot.value[event]?.time].filter(Boolean).join(' · '):
+            t('Disabled','বন্ধ')}</dd></div>)}</dl>}
+    </>}
+  </Panel>;
+}
+
 type Kind='category'|'campaign'|'doctor';
 type Copy={en:string;bn:string};
 type Editorial={homepage:{heading:Copy;description:Copy;heroImage:string|null};placements:{kind:Kind;target:string;asset:string}[]};

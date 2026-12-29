@@ -10,6 +10,7 @@ import pg from 'pg';
 import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { z } from 'zod';
 import { parseNeonUrl } from '../src/db/postgres/application/neonConfig.js';
+import { describePrivateFiles, privateFileManifest } from './private-backup-manifest.js';
 
 function successful(child: ChildProcess) {
   return new Promise<void>((resolve, reject) => {
@@ -21,7 +22,7 @@ function successful(child: ChildProcess) {
 const backupDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', dateStyle: 'short' });
 const localManifest = z.object({ profile: z.enum(['staging', 'production']), archive: z.literal('database.dump.age'),
   capturedAt: z.string().datetime(), bytes: z.number().int().positive(), sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  independentCopy: z.literal(false) });
+  privateFiles: privateFileManifest, independentCopy: z.literal(false) });
 
 async function hasDailyArchive(directory: string, profile: 'staging' | 'production', capturedAt: Date) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -115,6 +116,7 @@ async function main() {
     }
     const {rows:[watermark]} = await client.query<{ snapshot: string; captured_at: Date }>(
       'SELECT pg_export_snapshot() AS snapshot,transaction_timestamp() AS captured_at');
+    const privateFiles = await describePrivateFiles(client);
     const work = await mkdtemp(join(directory,'priyopet-'));
     const archive = join(work,'database.dump.age');
     const dumpExecutable = await realpath(settings.PRIYOPET_BACKUP_PG_DUMP);
@@ -156,7 +158,7 @@ async function main() {
     const checksum = hash.digest('base64');
     if (!independent) {
       const manifest={ profile,archive:'database.dump.age',bytes,sha256:Buffer.from(checksum,'base64').toString('hex'),
-        capturedAt:watermark.captured_at.toISOString(),independentCopy:false };
+        capturedAt:watermark.captured_at.toISOString(),privateFiles,independentCopy:false };
       await writeFile(join(work,'manifest.json'),JSON.stringify(manifest,null,2),{flag:'wx',mode:0o600});
       await client.query('COMMIT');
       console.info(JSON.stringify(manifest));
@@ -172,7 +174,7 @@ async function main() {
       const copy = await storage.send(new HeadObjectCommand({...base,Key:key,ChecksumMode:'ENABLED'}));
       if(copy.ContentLength!==bytes||copy.ChecksumSHA256!==checksum)throw new Error('Independent copy failed verification');
       const manifest = {profile, archive:key,bytes,sha256:Buffer.from(checksum,'base64').toString('hex'),
-        capturedAt:watermark.captured_at.toISOString(),verified:true};
+        capturedAt:watermark.captured_at.toISOString(),privateFiles,verified:true};
       await storage.send(new PutObjectCommand({...base,Key:key+'.manifest.json',Body:JSON.stringify(manifest),
         ContentType:'application/json',IfNoneMatch:'*',ServerSideEncryption:'AES256'}));
       console.info(JSON.stringify(manifest));

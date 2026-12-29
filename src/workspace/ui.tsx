@@ -54,7 +54,16 @@ export function useWorkspace<T>(path: string | null, live=false) {
   const seconds=useContext(RefreshSeconds);
   return useQuery({ queryKey:session.privateKey('workspace',path), enabled:!!path,
     refetchInterval:live?seconds*1000:false,
+    refetchIntervalInBackground:false,
     queryFn: async ({ signal }) => (await api.get<ApiSuccess<T>>(prefix + path,{signal})).data.data });
+}
+export function DataFreshness({updatedAt,isError}:{updatedAt:number;isError:boolean}) {
+  const t=useText(),locale=useLocale();
+  if(!updatedAt)return null;
+  return <p className="mb-2 text-xs text-muted-foreground">
+    {isError?t('Refresh failed. Last successful update','হালনাগাদ ব্যর্থ। সর্বশেষ সফল হালনাগাদ'):
+      t('Last updated','সর্বশেষ হালনাগাদ')} · {timeInDhaka(new Date(updatedAt).toISOString(),locale)}
+  </p>;
 }
 export function useCommand() {
   const client = useQueryClient();

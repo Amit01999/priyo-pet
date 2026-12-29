@@ -14,7 +14,7 @@ import {
   type CommerceSession,
   type Scope,
 } from './repository.js';
-import { productImages, productRow, skuRows } from './catalogue.js';
+import { productImages, productRow, skuRows, variantImage } from './catalogue.js';
 import type { CommerceTables } from './schema.js';
 import { shopSettings } from './settings.js';
 import { hasPendingCheckout } from '../sales/recovery.js';
@@ -83,9 +83,12 @@ async function currentView(tx: Scope, cart: Cart, forCheckout = false) {
   const lines = await rows(tx, cart);
   const settings = await shopSettings(tx, forCheckout);
   const pictures = await productImages(tx, [...new Set(lines.map((row) => row.product.id))]);
-  const covers = new Map<string, string>();
-  for (const picture of pictures)
-    if (!covers.has(picture.productId)) covers.set(picture.productId, picture.url);
+  const galleries = new Map<string, Set<string>>();
+  for (const picture of pictures) {
+    const urls = galleries.get(picture.productId) ?? new Set<string>();
+    urls.add(picture.url);
+    galleries.set(picture.productId, urls);
+  }
 
   let subtotalMinor = 0n;
   const items = lines.map((row) => {
@@ -100,13 +103,14 @@ async function currentView(tx: Scope, cart: Cart, forCheckout = false) {
           : undefined;
     const selling = valid ? row.sku.sellingMinor! : 0n;
     const total = selling * BigInt(row.line.quantity);
+    const gallery = galleries.get(row.product.id);
     subtotalMinor += total;
     return {
       lineId: row.line.lineId,
       productId: row.product.publicId,
       productSlug: visible ? row.product.slug : '',
       name: row.product.name + (valid && row.sku.label ? ' (' + row.sku.label + ')' : ''),
-      image: covers.get(row.product.id) ?? '',
+      image: gallery ? variantImage(row.sku, gallery) ?? gallery.values().next().value ?? '' : '',
       variantId: row.sku.variantId,
       variantLabel: valid ? row.sku.label : null,
       priceRegular: bdt(valid ? row.sku.regularMinor! : 0n),

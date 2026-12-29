@@ -35,7 +35,8 @@ export interface ProductFormInput {
   stock?: number;
   inventoryRevision?: number;
   catalogRevision?: number;
-  variants: { _id?: string; label: string; priceRegular: number; priceDiscounted: number; stock?: number; isEnabled?: boolean }[];
+  variants: { _id?: string; label: string; priceRegular: number; priceDiscounted: number; stock?: number; isEnabled?: boolean;
+    imageUrl?: string | null }[];
   isEnabled: boolean;
 }
 

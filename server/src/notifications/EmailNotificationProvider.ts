@@ -5,6 +5,7 @@ import { Campaign, type CampaignDoc } from '../models/Campaign.model.js';
 import { generateTicketPdf } from '../services/pdf.service.js';
 import { bookingReceivedTemplate, paymentVerifiedTemplate, paymentRejectedTemplate } from './emailTemplates.js';
 import { logger } from '../utils/logger.js';
+import { notificationFailure } from './afterCommit.js';
 import { env } from '../config/env.js';
 
 export interface MailConfig {
@@ -40,7 +41,7 @@ export class EmailNotificationProvider implements NotificationProvider {
     } catch (err) {
       logger.error('Failed to send booking-received email', {
         appointmentId: String(appointment._id),
-        error: (err as Error).message,
+        ...notificationFailure(err),
       });
     }
   }
@@ -72,7 +73,7 @@ export class EmailNotificationProvider implements NotificationProvider {
     } catch (err) {
       logger.error('Failed to send payment-verified email', {
         appointmentId: String(appointment._id),
-        error: (err as Error).message,
+        ...notificationFailure(err),
       });
     }
   }
@@ -84,7 +85,7 @@ export class EmailNotificationProvider implements NotificationProvider {
     } catch (err) {
       logger.error('Failed to send payment-rejected email', {
         appointmentId: String(appointment._id),
-        error: (err as Error).message,
+        ...notificationFailure(err),
       });
     }
   }

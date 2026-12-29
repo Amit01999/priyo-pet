@@ -9,7 +9,7 @@ import Registry from './Registry';
 import Calendar from './Calendar';
 import { Billing, Pharmacy } from './BusinessScreens';
 import './workspace.css';
-import { Locale, RefreshSeconds, Panel, Rows, FormFields, moneyMinor, dhakaToday, download, useCommand, useLocale, useText, useWorkspace, type Row } from './ui';
+import { DataFreshness, Locale, RefreshSeconds, Panel, Rows, FormFields, moneyMinor, dhakaToday, download, useCommand, useLocale, useText, useWorkspace, type Row } from './ui';
 import Governance, { type WorkspacePreferences } from './Governance';
 import { OperationalReports } from './Operational';
 import { WorkspaceChrome } from './WorkspaceChrome';
@@ -373,6 +373,7 @@ function Reports() {
         <option value="invoice">{t('By invoice and applied rate','চালান ও প্রয়োগ করা হার অনুসারে')}</option>
       </select></label>
     </div>
+    <DataFreshness updatedAt={commission.dataUpdatedAt} isError={commission.isRefetchError}/>
     <Rows rows={commission.data??[]} loading={commission.isLoading} error={commission.isError} columns={[
       {field:'doctor',label:t('Doctor','চিকিৎসক')},
       breakdown==='invoice'?{field:'invoice_number',label:t('Invoice number','চালান নম্বর')}:{field:'visits',label:t('Visits','পরামর্শ')},

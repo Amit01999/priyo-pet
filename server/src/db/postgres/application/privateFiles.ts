@@ -180,7 +180,7 @@ export function mountPrivateFiles(app: Express, api: string, handle: WorkspaceHa
       const object=objects.rows[0];
       try {
         if(object&&transport==='signed'&&mirror.signedDownload){
-          const url=await mirror.signedDownload(file.id,file.media_type,fileName);
+          const url=await mirror.signedDownload(file.id,file.media_type,fileName,{bytes:object.bytes,checksum:object.content_digest});
           await auditWorkspace(ctx,'file.signed_download_granted','file',file.id);
           return {url,fileName,expiresIn:45};
         }

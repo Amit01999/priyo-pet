@@ -14,7 +14,7 @@ export async function migrateWorkspace(pool: Pool) {
     '0028_private_object_mirror.sql', '0029_backup_retention.sql', '0030_pharmacy_dispensing.sql',
     '0031_customer_data_release.sql', '0032_registry_identity_details.sql', '0033_pet_intake_warning.sql',
     '0034_serverless_automation.sql', '0035_private_upload_intents.sql', '0036_customer_locale.sql', '0037_sensitive_workflow_audit.sql',
-    '0038_prescription_artifacts.sql', '0039_invoice_clinic_profile.sql'];
+    '0038_prescription_artifacts.sql', '0039_invoice_clinic_profile.sql', '0040_doctor_signatures.sql'];
   await runPostgresTransaction(pool, async ({ client }) => {
     await client.query('SELECT pg_advisory_xact_lock(30901, 6)');
     await client.query('CREATE SCHEMA IF NOT EXISTS priyopet_workspace');

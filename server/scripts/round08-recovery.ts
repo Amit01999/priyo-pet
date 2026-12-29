@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path';
 import type { PoolClient } from 'pg';
 import { openPostgres } from '../src/db/postgres/client.js';
 import { readPostgresConfig } from '../src/db/postgres/config.js';
+import { describePrivateFiles } from './private-backup-manifest.js';
 
 const schemas=['priyopet_identity','priyopet_commerce','priyopet_sales','priyopet_campaign','priyopet_files','priyopet_workspace'];
 const identifier=(name:string)=>{
@@ -150,7 +151,10 @@ async function main(){
   if(!['inspect','restore-test','restore-fixture','rollback-check','inspect-native','restore-native','rollback-native','reconcile-native'].includes(action)||process.env.NODE_ENV==='production')
     throw new Error('Invalid operation');
   const native=action.endsWith('-native');
-  const targetPort=native?55436:55435;
+  const override=process.env.PRIYOPET_ROUND08_RESTORE_PORT;
+  const targetPort=override===undefined?(native?55436:55435):Number(override);
+  if(override!==undefined&&(!/^\d{5}$/.test(override)||targetPort<55437||targetPort>55489))
+    throw new Error('Select a fresh dedicated loopback rehearsal port');
   const scope=native?[...schemas,'priyopet','drizzle']:schemas;
   const sourceConfig=checkedConfig('POSTGRES_TEST_DATABASE_URL',55434);
   const targetConfig=checkedConfig('PRIYOPET_ROUND08_RESTORE_URL',targetPort);
@@ -206,6 +210,7 @@ async function main(){
         await snapshot.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
         const ref=await snapshot.query('SELECT pg_export_snapshot() AS id');
         const original=await inventory(snapshot,scope);
+        const privateFiles=await describePrivateFiles(snapshot);
         if(!original['priyopet_workspace.private_files']?.rows||!original['priyopet_workspace.invoices']?.rows)
           throw new Error('The rehearsal requires private files and financial records');
         if(logical)await restoreFixture(snapshot,target,archive,Object.keys(original));
@@ -222,10 +227,12 @@ async function main(){
           await restored.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
           const comparison=await inventory(restored,scope);
           if(JSON.stringify(original)!==JSON.stringify(comparison))throw new Error('Restored data differs from the exported snapshot');
+          const recovered=await describePrivateFiles(restored);
+          if(JSON.stringify(privateFiles)!==JSON.stringify(recovered))throw new Error('Private file versions did not restore');
           const summary={kind:logical?'synthetic-logical':'pg_dump',schemas:scope.length,tables:Object.keys(original).length,
             rows:Object.values(original).reduce((n,row)=>n+row.rows,0),privateFiles:original['priyopet_workspace.private_files'].rows,
             invoices:original['priyopet_workspace.invoices'].rows,verified:true};
-          await writeFile(archive+'.manifest.json',JSON.stringify({digest,summary},null,2),{flag:'wx'});
+          await writeFile(archive+'.manifest.json',JSON.stringify({digest,summary,privateFiles},null,2),{flag:'wx',mode:0o600});
           console.info(JSON.stringify(summary));
         }finally{restored.release(true);}
       }finally{snapshot.release(true);}

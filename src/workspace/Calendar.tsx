@@ -10,7 +10,7 @@ import { api } from '@/lib/api/client';
 import PatientContext from './PatientContext';
 import { PrivateFiles } from './files';
 import { Alerts, ConsentForms, PreventiveSettings } from './ClinicalExtras';
-import PrescribingTools, { type DoseSelection } from './Prescribing';
+import PrescribingTools, { DoctorSignatureSettings, type DoctorSignature, type DoseSelection } from './Prescribing';
 import { DocumentDelivery } from './DocumentDelivery';
 import { WorkspaceSections, useWorkspaceSection } from './WorkspaceSections';
 import { useLocale } from './ui';
@@ -54,6 +54,8 @@ function Visit({id,onBack}:{id:string;onBack:()=>void}) {
   const [useDose,setUseDose]=useState(false);
   const [template,setTemplate]=useState(false);
   const [versionId,setVersionId]=useState('');
+  const signature=useWorkspace<DoctorSignature>(section.current==='prescriptions'?'/doctor-signature':null);
+  const [applySignature,setApplySignature]=useState<{prescription:string;signature:string}>();
   const [dirty,setDirty]=useState(false);
   useEffect(()=>{
     if(!dirty)return;
@@ -190,11 +192,19 @@ function Visit({id,onBack}:{id:string;onBack:()=>void}) {
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={()=>setVersionId('')}>{t('Close','বন্ধ করুন')}</Button>
           {version.data?.issued_at&&<DocumentDelivery path={'/prescriptions/'+versionId}/>}
-          {version.data&&!version.data.issued_at&&rx.data?.[0]?.id===versionId&&
+          {version.data&&!version.data.issued_at&&rx.data?.[0]?.id===versionId&&<>
+            {signature.data?.signature&&<label className="flex items-center gap-2 text-sm"><input type="checkbox"
+              checked={applySignature?.prescription===versionId&&applySignature?.signature===signature.data.signature.id}
+              onChange={event=>setApplySignature(event.target.checked&&signature.data?.signature?
+                {prescription:versionId,signature:signature.data.signature.id}:undefined)}/>
+              {t('Attach my saved signature','আমার সংরক্ষিত স্বাক্ষর যুক্ত করুন')}</label>}
             <Button size="sm" disabled={command.busy} onClick={()=>{if(window.confirm(t('Issue this reviewed prescription?','পর্যালোচিত প্রেসক্রিপশনটি ইস্যু করবেন?')))
-              void command.run('post','/prescriptions/'+versionId+'/issue',{confirmed:true});}}>{t('Issue','ইস্যু করুন')}</Button>}
+              void command.run('post','/prescriptions/'+versionId+'/issue',{confirmed:true,
+                signatureId:applySignature?.prescription===versionId?applySignature.signature:undefined});}}>{t('Issue','ইস্যু করুন')}</Button>
+          </>}
         </div>
       </div>}
+      <DoctorSignatureSettings/>
       <details><summary className="mb-3 cursor-pointer">{t('Create prescription version','প্রেসক্রিপশন তৈরি করুন')}</summary>
         <label className="mb-3 block"><input type="checkbox" checked={template} onChange={e=>{setTemplate(e.target.checked);setUseDose(false);}}/> {t('Save as a reusable template','পুনর্ব্যবহারযোগ্য টেমপ্লেট হিসেবে সংরক্ষণ করুন')}</label>
         {!template&&dose&&<label className="mb-3 block"><input type="checkbox" checked={useDose} onChange={e=>setUseDose(e.target.checked)}/> {t('Use the explicitly reviewed dose on the first line','প্রথম লাইনে পর্যালোচিত মাত্রা ব্যবহার করুন')} · {dose.name} · {dose.amount} mg</label>}

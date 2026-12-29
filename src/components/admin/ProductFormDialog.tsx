@@ -26,6 +26,7 @@ import ProductImageUpload, { type ProductImageValue } from './ProductImageUpload
 import { useAdminAuth } from '@/contexts/AdminAuthContext';
 import { productInventoryEdit } from '@/lib/productInventoryEdit';
 import { refreshCatalog } from '@/lib/shopQueries';
+import { postgresWorkspace } from '@/lib/api/publicClient';
 
 const productImageSchema = z.object({
   url: z.string().trim().min(1),
@@ -38,6 +39,7 @@ const variantSchema = z.object({
   priceRegular: z.coerce.number().min(0),
   priceDiscounted: z.coerce.number().min(0),
   stock: z.coerce.number().int().min(0),
+  imageUrl: z.string().nullable().optional(),
   isEnabled: z.boolean().optional(),
 });
 
@@ -126,6 +128,7 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
           priceRegular: v.priceRegular,
           priceDiscounted: v.priceDiscounted,
           stock: v.stock,
+          imageUrl: v.imageUrl ?? null,
           isEnabled: v.isEnabled ?? true,
         })) ?? [],
         isEnabled: product?.isEnabled ?? true,
@@ -135,6 +138,7 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
   }, [open, product]);
 
   const hasVariants = form.watch('hasVariants');
+  const gallery = form.watch('images');
 
   const mutation = useMutation({
     mutationKey: privateKey('ProductFormDialog'),
@@ -151,6 +155,9 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
         variants: values.variants.map(variant => ({
           _id: variant._id, label: variant.label, priceRegular: variant.priceRegular,
           priceDiscounted: variant.priceDiscounted, stock: variant.stock, isEnabled: variant.isEnabled,
+          imageUrl: postgresWorkspace
+            ? values.images.find(image => image.url === variant.imageUrl)?.url ?? null
+            : undefined,
         })),
         isEnabled: values.isEnabled,
       };
@@ -383,6 +390,21 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
                         <FormLabel className="text-xs text-[#1a3d1a]/70">{t('Available on storefront','অনলাইন দোকানে পাওয়া যাবে')}</FormLabel>
                       </FormItem>
                     )} />
+                    {postgresWorkspace && <FormField control={form.control} name={`variants.${index}.imageUrl`} render={({ field }) => (
+                      <FormItem className="col-span-full">
+                        <FormLabel className="text-xs">{t('Variant photo','ধরনের ছবি')}</FormLabel>
+                        <FormControl>
+                          <select className="block w-full rounded-md border bg-white px-2 py-1 text-sm"
+                            value={gallery.some(image => image.url === field.value) ? field.value ?? '' : ''}
+                            onChange={event => field.onChange(event.target.value || null)}>
+                            <option value="">{t('Use the main product photo','পণ্যের প্রধান ছবি ব্যবহার করুন')}</option>
+                            {gallery.map(({ url }, index) => <option key={url} value={url}>
+                              {t('Gallery photo','গ্যালারির ছবি')} {(index + 1).toLocaleString(locale)}
+                            </option>)}
+                          </select>
+                        </FormControl>
+                      </FormItem>
+                    )} />}
                   </div>
                 ))}
                 <Button

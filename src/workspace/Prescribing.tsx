@@ -3,6 +3,56 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FormFields, Rows, useCommand, useText, useWorkspace, type Row } from './ui';
 
+export type DoctorSignature={enabled:boolean;signature:{id:string;createdAt:string}|null};
+
+export function DoctorSignatureSettings(){
+  const t=useText();
+  const state=useWorkspace<DoctorSignature>('/doctor-signature');
+  const action=useCommand();
+  const [reading,setReading]=useState(false);
+  const [problem,setProblem]=useState('');
+  const data=state.data;
+  return <details className="mt-4">
+    <summary className="cursor-pointer">{t('My prescription signature','আমার প্রেসক্রিপশনের স্বাক্ষর')}</summary>
+    {state.isLoading&&<p role="status">{t('Loading signature settings…','স্বাক্ষরের সেটিংস লোড হচ্ছে…')}</p>}
+    {state.isError&&<p role="alert">{t('Could not load signature settings.','স্বাক্ষরের সেটিংস লোড হয়নি।')}</p>}
+    {data&&!data.enabled&&<p>{t('Signature use is awaiting clinic approval.','স্বাক্ষর ব্যবহারে ক্লিনিকের অনুমোদন প্রয়োজন।')}</p>}
+    {data?.enabled&&<>
+      <p className="my-2">{data.signature?t('A signature is available for future prescriptions.','পরবর্তী প্রেসক্রিপশনের জন্য একটি স্বাক্ষর আছে।'):
+        t('No signature is available.','কোনো স্বাক্ষর সংরক্ষিত নেই।')}</p>
+      <form className="space-y-2" onSubmit={event=>{
+        event.preventDefault();
+        if(reading||action.busy)return;
+        const form=event.currentTarget;
+        const file=new FormData(form).get('signature');
+        setProblem('');
+        if(!(file instanceof File)||file.type!=='image/png'||file.size<1||file.size>512*1024){
+          setProblem(t('Choose a PNG of 512 KiB or less.','৫১২ কিবিবাইট বা তার চেয়ে ছোট PNG বেছে নিন।'));
+          return;
+        }
+        setReading(true);
+        const reader=new FileReader();
+        reader.onerror=()=>{setProblem(t('Could not read the selected file.','নির্বাচিত ফাইলটি পড়া যায়নি।'));setReading(false);};
+        reader.onload=()=>{void action.run('patch','/doctor-signature',{
+          previousId:data.signature?.id??null,confirmed:true,png:String(reader.result).split(',')[1],
+        }).then(saved=>{if(saved)form.reset();}).finally(()=>setReading(false));};
+        reader.readAsDataURL(file);
+      }}>
+        <label className="block">{t('Signature image','স্বাক্ষরের ছবি')}
+          <Input className="max-w-sm" type="file" name="signature" accept="image/png" required/>
+        </label>
+        <label className="block"><input type="checkbox" required/> {t('This is my signature and I authorize its use on prescriptions I issue.','এটি আমার স্বাক্ষর এবং আমার ইস্যু করা প্রেসক্রিপশনে এটি ব্যবহারের অনুমতি দিচ্ছি।')}</label>
+        {problem&&<p role="alert">{problem}</p>}
+        <Button size="sm" type="submit" disabled={reading||action.busy}>{t('Save signature','স্বাক্ষর সংরক্ষণ করুন')}</Button>
+        {data.signature&&<Button size="sm" type="button" variant="ghost" disabled={reading||action.busy} onClick={()=>{
+          if(window.confirm(t('Withdraw the signature from future use?','ভবিষ্যতে ব্যবহারের জন্য স্বাক্ষরটি প্রত্যাহার করবেন?')))
+            void action.run('delete','/doctor-signature',{previousId:data.signature?.id});
+        }}>{t('Withdraw signature','স্বাক্ষর প্রত্যাহার করুন')}</Button>}
+      </form>
+    </>}
+  </details>;
+}
+
 export type DoseSelection={id:string;amount:string;name:string;medicineId:string};
 type Candidate=Omit<DoseSelection,'id'>&{id?:string;weight:string;version:number;confirmed:boolean};
 type TemplateLine={medicine:string;strength:string;dose:string;frequency:string;duration:string;instructions:string;medicineId?:string};

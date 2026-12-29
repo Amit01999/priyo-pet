@@ -1,48 +1,55 @@
 import { sql } from 'drizzle-orm';
-import { z } from 'zod';
+import type { z } from 'zod';
 import type { Scope } from '../commerce/repository.js';
-import { label } from './workspaceSupport.js';
-
-export const reminderChoice=z.object({
-  channel:z.enum(['whatsapp','sms','email']),
-  template:label,
-}).strict();
+import { activeAppointmentMessages, noticeKind, reminderChoice } from './appointmentMessageSettings.js';
+export { approvedAppointmentMessaging, reminderChoice } from './appointmentMessageSettings.js';
 
 type AppointmentNotice='booked'|'moved'|'completed';
-const clinicMessagePolicy=z.object({
-  channel:z.enum(['whatsapp','sms','email']),booked:label,moved:label,dayBefore:label,afterVisit:label,
-  reminderTime:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),followupTime:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
-});
-
-export function approvedAppointmentMessaging() {
-  if(process.env.PRIYOPET_SQL_APPOINTMENT_MESSAGES_APPROVED!=='1') return null;
-  return clinicMessagePolicy.parse({channel:process.env.PRIYOPET_SQL_APPOINTMENT_MESSAGE_CHANNEL,
-    booked:process.env.PRIYOPET_SQL_APPOINTMENT_BOOKED_TEMPLATE,moved:process.env.PRIYOPET_SQL_APPOINTMENT_MOVED_TEMPLATE,
-    dayBefore:process.env.PRIYOPET_SQL_APPOINTMENT_REMINDER_TEMPLATE,afterVisit:process.env.PRIYOPET_SQL_APPOINTMENT_FOLLOWUP_TEMPLATE,
-    reminderTime:process.env.PRIYOPET_SQL_APPOINTMENT_REMINDER_TIME,followupTime:process.env.PRIYOPET_SQL_APPOINTMENT_FOLLOWUP_TIME});
-}
 
 export async function queueAppointmentNotice(tx:Scope,id:string,event:AppointmentNotice) {
-  const policy=approvedAppointmentMessaging();
+  const policy=await activeAppointmentMessages(tx);
   if(!policy) return;
+  await tx.db.execute(sql`SELECT pg_advisory_xact_lock(30901,hashtext('appointment-message:'||${id}))`);
   const guards=event==='completed'?'completed':'scheduled';
-  const firstNotice=event==='completed'?policy.afterVisit:policy[event];
-  const firstDue=event==='completed'?
-    sql`(((now() AT TIME ZONE 'Asia/Dhaka')::date+2)+${policy.followupTime}::time) AT TIME ZONE 'Asia/Dhaka'`:sql`now()`;
-  const extra=event==='completed'?sql``:sql`UNION ALL SELECT 'day-before',${policy.dayBefore},
-    (((a.starts_at AT TIME ZONE 'Asia/Dhaka')::date-1)+${policy.reminderTime}::time) AT TIME ZONE 'Asia/Dhaka'`;
+  const notices=event==='completed'?['completed'] as const:[event,'day-before'] as const;
+  const configured=notices.flatMap(kind=>{
+    const choice=policy.value[kind];
+    if(!choice)return [];
+    const segment=policy.revision?kind+':policy:'+policy.revision:kind;
+    const due=kind==='day-before'&&policy.value[kind]?
+      sql`(((a.starts_at AT TIME ZONE 'Asia/Dhaka')::date-1)+${policy.value[kind].time}::time) AT TIME ZONE 'Asia/Dhaka'`:
+      kind==='completed'&&policy.value[kind]?
+        sql`(((now() AT TIME ZONE 'Asia/Dhaka')::date+2)+${policy.value[kind].time}::time) AT TIME ZONE 'Asia/Dhaka'`:sql`now()`;
+    return [sql`(${segment}::text,${choice.channel}::text,${choice.template}::text,
+      ${kind==='completed'||kind==='day-before'?'care_reminder':'operational'}::text,${due})`];
+  });
+  if(!configured.length) return;
   await tx.db.execute(sql`INSERT INTO priyopet_workspace.message_jobs
     (client_id,dedup_key,channel,purpose,template_code,locale,due_at,appointment_id,appointment_revision,appointment_guard)
-    SELECT c.id,a.id::text||':'||a.revision::text||':'||notice.kind,${policy.channel},
-      CASE WHEN notice.kind IN ('completed','day-before') THEN 'care_reminder' ELSE 'operational' END,
+    SELECT c.id,a.id::text||':'||a.revision::text||':'||notice.key,notice.channel,notice.purpose,
       notice.template,c.locale,notice.due,a.id,a.revision,${guards}
     FROM priyopet_workspace.clinic_appointments a JOIN priyopet_workspace.pets p ON p.id=a.pet_id AND p.archived_at IS NULL
     JOIN priyopet_workspace.clients c ON c.id=p.client_id AND c.archived_at IS NULL
-    CROSS JOIN LATERAL (SELECT ${event}::text AS kind,${firstNotice}::text AS template,${firstDue} AS due ${extra}) notice
+    CROSS JOIN LATERAL (VALUES ${sql.join(configured,sql`,`)}) notice(key,channel,template,purpose,due)
     WHERE a.id=${id} AND a.status=${guards} AND notice.due>=now()
-    AND EXISTS(SELECT 1 FROM priyopet_workspace.message_templates t WHERE t.code=notice.template AND t.channel=${policy.channel}
+    AND NOT EXISTS(SELECT 1 FROM priyopet_workspace.message_jobs previous
+      WHERE previous.appointment_id=a.id AND previous.appointment_revision=a.revision
+        AND previous.fallback_root IS NULL AND split_part(previous.dedup_key,':',3)=split_part(notice.key,':',1))
+    AND EXISTS(SELECT 1 FROM priyopet_workspace.message_templates t WHERE t.code=notice.template AND t.channel=notice.channel
       AND t.locale=c.locale AND t.approved_at IS NOT NULL AND t.retired_at IS NULL)
     ON CONFLICT(dedup_key) DO NOTHING`);
+}
+
+export async function appointmentNoticeAllowed(tx:Scope, job:{dedup_key:string;fallback_root:string|null}) {
+  const current=await activeAppointmentMessages(tx);
+  if(!current) return false;
+  const root=job.fallback_root ? (await tx.db.execute<{dedup_key:string}>(sql`
+    SELECT dedup_key FROM priyopet_workspace.message_jobs WHERE id=${job.fallback_root}`)).rows[0]?.dedup_key:job.dedup_key;
+  if(!root) return false;
+  const parts=root.split(':');
+  const event=noticeKind.safeParse(parts[2]);
+  return event.success && !!current.value[event.data] &&
+    (current.revision ? parts.length===5&&parts[3]==='policy'&&parts[4]===String(current.revision) : parts.length===3);
 }
 
 export async function queuePreventiveReminders(tx:Scope, input:z.infer<typeof reminderChoice>) {

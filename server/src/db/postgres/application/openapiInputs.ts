@@ -4,8 +4,9 @@ import {customerLoginSchema,registerSchema,updateCustomerProfileSchema} from '..
 import {addCartItemSchema,removeCartItemSchema,updateCartItemSchema} from '../../../validators/cart.validators.js';
 import {checkoutSchema,checkoutRecoverySchema,listMyOrdersQuerySchema,adminListOrdersQuerySchema,
   updateOrderStatusSchema,rejectOrderPaymentSchema} from '../../../validators/order.validators.js';
-import {listProductsQuerySchema,adminListProductsQuerySchema,createProductSchema,updateProductSchema,
+import {listProductsQuerySchema,adminListProductsQuerySchema,
   createCategorySchema,updateCategorySchema} from '../../../validators/shopCatalog.validators.js';
+import {createCatalogueProduct,updateCatalogueProduct} from '../commerce/catalogue.js';
 import {createAppointmentSchema,adminCreateAppointmentSchema,listAppointmentsQuerySchema,exportQuerySchema,
   updateStatusSchema,updateNotesSchema,rejectPaymentSchema} from '../../../validators/appointment.validators.js';
 import {slotsQuerySchema,updateDayStatusSchema,updateCampaignConfigSchema} from '../../../validators/campaign.validators.js';
@@ -28,6 +29,8 @@ import {saveDocumentSettings} from './documentSettings.js';
 import {governanceInputs} from './governance.js';
 import {finishSetupInput,saveBusinessSettings,saveSetupProgress} from './businessSettings.js';
 import {saveOperatingPolicy} from './operatingPolicy.js';
+import {saveAppointmentMessages} from './appointmentMessageSettings.js';
+import {issuePrescriptionInput,signatureInput,signatureRevision} from './doctorSignatures.js';
 import {editorialTargets,saveHomepage,savePlacement} from './editorialContent.js';
 import {updateService} from './extensions.js';
 import {webReturnInput,webReturnReview} from './webReturns.js';
@@ -160,8 +163,8 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('post',staffAuth+'/mfa/reset/{id}',{params:{id:objectId},body:resetMfa});
   map('get','/api/public/shop/products',{query:listProductsQuerySchema});
   map('get',shop+'/products',{query:adminListProductsQuerySchema});
-  map('post',shop+'/products',{body:createProductSchema});
-  map('patch',shop+'/products/{id}',{params:{id:objectId},body:updateProductSchema});
+  map('post',shop+'/products',{body:createCatalogueProduct});
+  map('patch',shop+'/products/{id}',{params:{id:objectId},body:updateCatalogueProduct});
   map('post',shop+'/categories',{body:createCategorySchema});
   map('patch',shop+'/categories/{id}',{params:{id:objectId},body:updateCategorySchema});
   map('patch',shop+'/settings',{body:deliveryCharge});
@@ -277,6 +280,10 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('post',workspace+'/settings/business/complete',{body:finishSetupInput});
   map('patch',workspace+'/settings/setup-progress',{body:saveSetupProgress});
   map('patch',workspace+'/settings/operating-policy',{body:saveOperatingPolicy});
+  map('patch',workspace+'/settings/appointment-messages',{body:saveAppointmentMessages});
+  map('patch',workspace+'/doctor-signature',{body:signatureInput});
+  map('delete',workspace+'/doctor-signature',{body:signatureRevision});
+  map('post',workspace+'/prescriptions/{id}/issue',{params:{id:uuid},body:issuePrescriptionInput});
   map('get',workspace+'/settings/editorial/targets',{query:editorialTargets});
   map('patch',workspace+'/settings/editorial/homepage',{body:saveHomepage});
   map('patch',workspace+'/settings/editorial/placement',{body:savePlacement});

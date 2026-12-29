@@ -55,6 +55,11 @@ const appointmentStates=choice('scheduled','checked_in','in_consultation','compl
 const interval={startsAt:time,endsAt:time};
 const bool={type:'boolean'};
 const text={type:'string'};
+const notice={...object({channel,template:short}),nullable:true};
+const scheduledNotice={...object({channel,template:short,time:{type:'string',pattern:'^(?:[01]\\d|2[0-3]):[0-5]\\d$'}}),nullable:true};
+const appointmentMessages=object({revision,value:object({booked:notice,moved:notice,
+  'day-before':scheduledNotice,completed:scheduledNotice}),approved:bool});
+const doctorSignature=object({enabled:bool,signature:{...object({id:uuid,createdAt:time}),nullable:true}});
 const nullableText={...text,nullable:true};
 const nullableDate={...date,nullable:true};
 const nullableId={...uuid,nullable:true};
@@ -168,6 +173,8 @@ const staffOperations=[
   method('/settings/setup-progress','patch','workspace.saveSetupProgress',adminRole,{body:setupProgress,result:setupProgress}),
   method('/settings/operating-policy','get','workspace.operatingPolicy',adminRole,{result:object({value:operatingPolicy,revision})}),
   method('/settings/operating-policy','patch','workspace.saveOperatingPolicy',adminRole,{body:object({value:operatingPolicy,revision}),result:object({value:operatingPolicy,revision})}),
+  method('/settings/appointment-messages','get','workspace.appointmentMessages',adminRole,{result:appointmentMessages}),
+  method('/settings/appointment-messages','patch','workspace.saveAppointmentMessages','superadmin',{result:appointmentMessages}),
   method('/settings/editorial','get','workspace.editorialSettings',adminRole,{result:editorialSnapshot}),
   method('/settings/editorial/targets','get','workspace.editorialTargets',adminRole,{parameters:[...lookup,query('kind',placementKind,true)],
     result:object({items:array(object({id:staffId,name:text,slug:nullableText,specialty:nullableText})),hasMore:bool})}),
@@ -247,8 +254,11 @@ const clinicalOperations=[
     result:object({id:uuid,version:revision}),status:201,
   }),
   method('/prescriptions/{id}/issue','post','workspace.issuePrescription',clinicalRole,{
-    body:object({confirmed:trueFlag}),result:{oneOf:[object({id:uuid,issued_at:time}),object({id:uuid,issuedAt:time})]},
+    result:{oneOf:[object({id:uuid,issued_at:time}),object({id:uuid,issuedAt:time})]},
   }),
+  method('/doctor-signature','get','workspace.currentDoctorSignature',clinicalRole,{result:doctorSignature}),
+  method('/doctor-signature','patch','workspace.saveDoctorSignature',clinicalRole,{result:doctorSignature}),
+  method('/doctor-signature','delete','workspace.withdrawDoctorSignature',clinicalRole,{result:doctorSignature}),
   method('/prescribing/alternatives','get','workspace.compareMedicines','doctor, catalogue lookup only',{
     parameters:[...pageQuery,query('generic',short,true)],
     result:array(object({id:uuid,name:text,generic_name:text,strength:nullableText,base_unit:text,available:minor})),
