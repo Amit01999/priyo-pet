@@ -77,8 +77,8 @@ export const petInfoSchema = z.object({
   petName: z.string().trim().min(1, 'পোষা প্রাণীর নাম লিখুন'),
   animalType: z.array(z.enum(animalTypeValues)).min(1, 'অন্তত একটি প্রাণীর ধরন নির্বাচন করুন'),
   breed: z.string().trim().optional(),
-  gender: z.enum(genderValues, { errorMap: () => ({ message: 'লিঙ্গ নির্বাচন করুন' }) }),
-  age: z.enum(ageValues, { errorMap: () => ({ message: 'বয়স নির্বাচন করুন' }) }),
+  gender: z.enum(genderValues, { error: 'লিঙ্গ নির্বাচন করুন' }),
+  age: z.enum(ageValues, { error: 'বয়স নির্বাচন করুন' }),
   weight: z.string().trim().min(1, 'আনুমানিক ওজন লিখুন'),
   colorMarkings: z.string().trim().min(1, 'রং/বিশেষ পরিচিতি লিখুন'),
 });
@@ -90,21 +90,21 @@ export const healthInfoSchema = z.object({
     .min(1, 'এই প্রশ্নের উত্তর দিন (না থাকলে "না" লিখুন)')
     .max(2000, 'উত্তরটি ২০০০ অক্ষরের মধ্যে রাখুন'),
   currentHealthStatus: z.enum(healthStatusValues, {
-    errorMap: () => ({ message: 'বর্তমান স্বাস্থ্য অবস্থা নির্বাচন করুন' }),
+    error: 'বর্তমান স্বাস্থ্য অবস্থা নির্বাচন করুন',
   }),
 });
 
 export const scheduleSchema = z.object({
   appointmentDate: z.string().min(1, 'একটি দিন নির্বাচন করুন'),
   hearAboutCampaign: z.enum(hearAboutValues, {
-    errorMap: () => ({ message: 'কীভাবে জেনেছেন তা নির্বাচন করুন' }),
+    error: 'কীভাবে জেনেছেন তা নির্বাচন করুন',
   }),
-  slotNumber: z.number({ invalid_type_error: 'একটি সময় স্লট নির্বাচন করুন' }).int().min(1, 'একটি সময় স্লট নির্বাচন করুন'),
+  slotNumber: z.number({ error: 'একটি সময় স্লট নির্বাচন করুন' }).int().min(1, 'একটি সময় স্লট নির্বাচন করুন'),
 });
 
 export const consentSchema = z.object({
   consentAcknowledged: z.literal(true, {
-    errorMap: () => ({ message: 'এগিয়ে যেতে অবশ্যই সম্মতি প্রদান করতে হবে' }),
+    error: 'এগিয়ে যেতে অবশ্যই সম্মতি প্রদান করতে হবে',
   }),
 });
 
@@ -115,7 +115,7 @@ export const paymentSchema = z.object({
     .min(4, 'সঠিক বিকাশ ট্রানজেকশন আইডি দিন')
     .max(40, 'ট্রানজেকশন আইডি অনেক বড়'),
   paymentConfirmedByUser: z.literal(true, {
-    errorMap: () => ({ message: 'অনুগ্রহ করে পেমেন্ট নিশ্চিত করুন' }),
+    error: 'অনুগ্রহ করে পেমেন্ট নিশ্চিত করুন',
   }),
 });
 

@@ -29,10 +29,10 @@ export function serverlessMaintenance(
       res.status(202).json({ success: true, data: { status: 'running' } });
       return;
     }
+    let ok:boolean;
     try {
       const outcomes = await run(repository);
-      const ok = outcomes.every(outcome => !outcome.failed);
-      res.status(ok ? 200 : 503).json({ success: ok, data: { status: ok ? 'complete' : 'review_required' } });
+      ok = outcomes.every(outcome => !outcome.failed);
     } finally {
       try {
         await repository.transact(tx => tx.db.execute(sql`DELETE FROM priyopet_workspace.automation_leases
@@ -42,5 +42,6 @@ export function serverlessMaintenance(
         console.error('Scheduled workspace lease needs expiry');
       }
     }
+    res.status(ok ? 200 : 503).json({ success: ok, data: { status: ok ? 'complete' : 'review_required' } });
   });
 }

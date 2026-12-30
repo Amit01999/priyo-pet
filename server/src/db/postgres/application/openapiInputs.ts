@@ -42,62 +42,23 @@ type Operation={ parameters?:Schema[];requestBody?:Schema;[key:string]:unknown }
 type Paths=Record<string,Record<string,unknown>>;
 
 // Serialize the accepted wire shape. Transformations and cross-field refinements remain authoritative in Zod.
-export function inputShape(source:z.ZodTypeAny):Schema {
-  const description=source.description?{description:source.description}:{};
-  if(source instanceof z.ZodOptional||source instanceof z.ZodDefault)return {...inputShape(source._def.innerType),...description};
-  if(source instanceof z.ZodNullable)return {...inputShape(source.unwrap()),nullable:true,...description};
-  if(source instanceof z.ZodEffects)return {...inputShape(source.innerType()),'x-priyopet-runtime-validation':source._def.effect.type,...description};
-  if(source instanceof z.ZodPipeline)return {...inputShape(source._def.in),'x-priyopet-runtime-validation':'pipeline',...description};
-  if(source instanceof z.ZodObject) {
-    const fields=Object.entries<z.ZodTypeAny>(source.shape);
-    const required=fields.filter(([,node])=>!(node instanceof z.ZodOptional||node instanceof z.ZodDefault)).map(([name])=>name);
-    return {type:'object',properties:Object.fromEntries(fields.map(([name,node])=>[name,inputShape(node)])),
-      ...(required.length?{required}:{}),additionalProperties:source._def.unknownKeys!=='strict',...description};
-  }
-  if(source instanceof z.ZodString) {
-    const result:Schema={type:'string',...description};
-    for(const check of source._def.checks) {
-      switch(check.kind){
-        case 'min':result.minLength=check.value;break;
-        case 'max':result.maxLength=check.value;break;
-        case 'length':result.minLength=check.value;result.maxLength=check.value;break;
-        case 'regex':result.pattern=check.regex.source;break;
-        case 'email':case 'uuid':result.format=check.kind;break;
-        case 'url':result.format='uri';break;
-        case 'datetime':result.format='date-time';break;
-        case 'date':result.format='date';break;
+export function inputShape(source:z.ZodType):Schema {
+  const schema=z.toJSONSchema(source,{
+    target:'openapi-3.0',
+    io:'input',
+    unrepresentable:'any',
+    override({zodSchema,jsonSchema}){
+      if(zodSchema instanceof z.ZodPipe)jsonSchema['x-priyopet-runtime-validation']='pipeline';
+      if(zodSchema instanceof z.ZodDate)Object.assign(jsonSchema,{type:'string',format:'date-time'});
+      if(zodSchema instanceof z.ZodDiscriminatedUnion&&jsonSchema.oneOf){
+        jsonSchema.anyOf=jsonSchema.oneOf;
+        delete jsonSchema.oneOf;
       }
-    }
-    return result;
-  }
-  if(source instanceof z.ZodNumber) {
-    const result:Schema={type:'number',...description};
-    for(const check of source._def.checks) {
-      if(check.kind==='int')result.type='integer';
-      if(check.kind==='min'){result.minimum=check.value;if(!check.inclusive)result.exclusiveMinimum=true;}
-      if(check.kind==='max'){result.maximum=check.value;if(!check.inclusive)result.exclusiveMaximum=true;}
-      if(check.kind==='multipleOf')result.multipleOf=check.value;
-    }
-    return result;
-  }
-  if(source instanceof z.ZodBoolean)return {type:'boolean',...description};
-  if(source instanceof z.ZodEnum)return {type:'string',enum:source.options,...description};
-  if(source instanceof z.ZodLiteral)return {type:typeof source.value,enum:[source.value],...description};
-  if(source instanceof z.ZodArray)return {type:'array',items:inputShape(source.element),
-    ...(source._def.minLength?{minItems:source._def.minLength.value}:{}),...(source._def.maxLength?{maxItems:source._def.maxLength.value}:{}),
-    ...(source._def.exactLength?{minItems:source._def.exactLength.value,maxItems:source._def.exactLength.value}:{}),...description};
-  if(source instanceof z.ZodUnion||source instanceof z.ZodDiscriminatedUnion)return {anyOf:source.options.map(inputShape),...description};
-  if(source instanceof z.ZodIntersection)return {allOf:[inputShape(source._def.left),inputShape(source._def.right)],...description};
-  if(source instanceof z.ZodRecord) {
-    const value=inputShape(source.valueSchema);
-    if(source.keySchema instanceof z.ZodEnum)
-      return {type:'object',properties:Object.fromEntries(source.keySchema.options.map((key:string)=>[key,value])),additionalProperties:false,...description};
-    return {type:'object',additionalProperties:value,...description};
-  }
-  if(source instanceof z.ZodDate)return {type:'string',format:'date-time',...description};
-  return {'x-priyopet-runtime-validation':source._def.typeName,...description};
+    },
+  });
+  delete schema.$schema;
+  return schema;
 }
-
 export type RequestContract={body?:z.ZodTypeAny;query?:z.ZodTypeAny;params?:Record<string,z.ZodTypeAny>;
   headers?:Record<string,z.ZodTypeAny>;bodyOptional?:boolean;queryOptions?:readonly z.ZodTypeAny[];fileField?:string};
 
@@ -222,6 +183,7 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('post',workspace+'/visits/{id}/preventive',{params,body:clinicInputs.preventive});
   map('get',workspace+'/preventive/due',{queryOptions:[clinicInputs.dueCare,clinicInputs.dueState]});
   map('get',workspace+'/clients',{query:registryInputs.directory});
+  map('get',workspace+'/data-requests/{id}/disposition',{params});
   map('get',workspace+'/shared-phone-reviews',{query:sharedPhoneInputs.reviewQueue});
   map('post',workspace+'/shared-phone-reviews',{body:sharedPhoneInputs.caseInput});
   map('post',workspace+'/shared-phone-reviews/{id}/decision',{params,body:sharedPhoneInputs.decisionInput});

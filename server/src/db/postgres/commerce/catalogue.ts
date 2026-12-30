@@ -52,7 +52,7 @@ export function variantImage(sku: Sku, gallery: ReadonlySet<string>) {
 const variant = z.object({
   _id: z.string().transform(publicId).optional(),
   label: z.string().trim().min(1),
-  attributes: z.record(z.string()).optional(),
+  attributes: z.record(z.string(),z.string()).optional(),
   priceRegular: amount,
   priceDiscounted: amount,
   stock: qty.optional(),
@@ -67,7 +67,7 @@ const createCatalogueProduct = z.object({
   categoryId: z.string().transform(publicId).nullable().optional(),
   images: z.array(z.string().trim().min(1)).optional(),
   brand: z.string().trim().optional(),
-  attributes: z.record(z.string()).optional(),
+  attributes: z.record(z.string(),z.string()).optional(),
   hasVariants: z.boolean().optional(),
   featured: z.boolean().optional(),
   priceRegular: amount.optional(),

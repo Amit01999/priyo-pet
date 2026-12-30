@@ -2,13 +2,26 @@ import type { Express } from 'express';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { BadRequest, Conflict, Forbidden } from '../../../errors/httpErrors.js';
+import type { Scope } from '../commerce/repository.js';
 import { auditWorkspace, first, label, pagination, reception, uuid, type WorkspaceHandler } from './workspaceSupport.js';
 
 const administrators=['admin','superadmin'] as const;
 const canMerge=()=>process.env.PRIYOPET_SQL_CLIENT_MERGE_APPROVED==='1';
+const canMinimize=()=>process.env.PRIYOPET_SQL_CONTACT_MINIMIZATION_APPROVED==='1';
 type Person={id:string;revision:number;linked_customer:string|null;phone:string;whatsapp_phone:string|null;email:string|null};
 const requestSchema=z.object({targetId:uuid,reason:label,evidenceChecked:z.literal(true)}).strict();
 const decisionSchema=z.object({decision:z.enum(['approved','declined']),evidenceChecked:z.literal(true)}).strict();
+
+async function erasureConstraints(tx:Scope,clientId:string){
+  return first<{linked_account:boolean;pet_history:boolean;billing_history:boolean;identity_review:boolean;delivery_review:boolean}>(tx,sql`
+    SELECT linked_customer IS NOT NULL AS linked_account,
+      EXISTS(SELECT FROM priyopet_workspace.pets WHERE client_id=c.id) AS pet_history,
+      EXISTS(SELECT FROM priyopet_workspace.invoices WHERE client_id=c.id) AS billing_history,
+      (EXISTS(SELECT FROM priyopet_workspace.clients WHERE merged_into=c.id) OR
+       EXISTS(SELECT FROM priyopet_workspace.client_link_reviews WHERE client_id=c.id AND status='pending')) AS identity_review,
+      EXISTS(SELECT FROM priyopet_workspace.message_jobs WHERE client_id=c.id AND status IN ('working','submitted','uncertain')) AS delivery_review
+    FROM priyopet_workspace.clients c WHERE c.id=${clientId} AND c.archived_at IS NULL`);
+}
 
 export function mountClientReview(app:Express,api:string,handle:WorkspaceHandler) {
   app.get(api+'/client-merges',handle(administrators,async({tx,req})=>{
@@ -80,8 +93,17 @@ export function mountClientReview(app:Express,api:string,handle:WorkspaceHandler
     await auditWorkspace(ctx,'client_merge.decided','client_merge',id,{after:{decision:data.decision,source:review.source_id,target:review.target_id}});
     return {id,decision:data.decision};
   }));
+  app.get(api+'/data-requests/:id/disposition',handle(administrators,async({tx,actor,req})=>{
+    const id=uuid.parse(req.params.id);
+    const request=await first<{client_id:string;status:string;reviewed_by:string|null;requested_by:string|null}>(tx,sql`
+      SELECT client_id,status,reviewed_by,requested_by FROM priyopet_workspace.data_requests WHERE id=${id} AND kind='erasure'`);
+    const constraints=request.status==='review'||request.status==='approved'?await erasureConstraints(tx,request.client_id):null;
+    await auditWorkspace({tx,actor},'data_request.disposition_viewed','data_request',id);
+    return {constraints,policyApproved:canMinimize(),ready:canMinimize()&&request.status==='approved'&&
+      actor!==request.requested_by&&actor!==request.reviewed_by&&constraints!==null&&Object.values(constraints).every(value=>!value)};
+  }));
   app.post(api+'/data-requests/:id/minimize',handle(administrators,async(ctx)=>{
-    if(process.env.PRIYOPET_SQL_CONTACT_MINIMIZATION_APPROVED!=='1') throw Forbidden('Contact minimization requires the approved retention policy');
+    if(!canMinimize()) throw Forbidden('Contact minimization requires the approved retention policy');
     const id=uuid.parse(ctx.req.params.id);
     z.object({confirmed:z.literal(true)}).strict().parse(ctx.req.body);
     const {tx,actor}=ctx;
@@ -89,14 +111,11 @@ export function mountClientReview(app:Express,api:string,handle:WorkspaceHandler
       SELECT client_id,reviewed_by,requested_by FROM priyopet_workspace.data_requests
       WHERE id=${id} AND kind='erasure' AND status='approved' FOR UPDATE`);
     if(actor===request.reviewed_by||actor===request.requested_by) throw Forbidden('An independent operator must apply contact minimization');
-    const person=await first<{linked_customer:string|null}>(tx,sql`SELECT linked_customer FROM priyopet_workspace.clients
+    await first(tx,sql`SELECT id FROM priyopet_workspace.clients
       WHERE id=${request.client_id} AND archived_at IS NULL FOR UPDATE`);
-    if(person.linked_customer) throw Conflict('The linked account requires a separate privacy review','WORKFLOW_CONFLICT');
-    const depends=await tx.db.execute(sql`SELECT 1 WHERE EXISTS(SELECT 1 FROM priyopet_workspace.pets WHERE client_id=${request.client_id})
-      OR EXISTS(SELECT 1 FROM priyopet_workspace.invoices WHERE client_id=${request.client_id})
-      OR EXISTS(SELECT 1 FROM priyopet_workspace.clients WHERE merged_into=${request.client_id})
-      OR EXISTS(SELECT 1 FROM priyopet_workspace.client_link_reviews WHERE client_id=${request.client_id} AND status='pending')`);
-    if(depends.rows.length) throw Conflict('This record has protected retention dependencies','WORKFLOW_CONFLICT');
+    const constraints=await erasureConstraints(tx,request.client_id);
+    if(constraints.linked_account) throw Conflict('The linked account requires a separate privacy review','WORKFLOW_CONFLICT');
+    if(Object.values(constraints).some(Boolean)) throw Conflict('This record has protected retention dependencies','WORKFLOW_CONFLICT');
     // The archived row retains the reference and a valid synthetic sentinel, never a routable active contact.
     await tx.db.execute(sql`UPDATE priyopet_workspace.clients SET name='Archived client',phone='+8801700000000',email=NULL,
       whatsapp_phone=NULL,notes='',address='',archived_at=now(),revision=revision+1,updated_at=now() WHERE id=${request.client_id}`);

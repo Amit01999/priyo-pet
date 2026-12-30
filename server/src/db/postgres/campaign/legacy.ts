@@ -14,8 +14,8 @@ const money = z.union([z.string(), z.number()]).transform(poisha);
 const sourceCampaign = dates.extend({ _id: id, slug: z.string().regex(/^[a-z\d][a-z\d-]{0,159}$/), title: z.string().min(1), sponsor: z.string(),
   organizer: z.string(), venue: z.string(), venueMapQuery: z.string(), dates: z.array(calendarDate).min(1).max(366), dailyStartTime: time,
   slotDurationMinutes: z.number().int().min(1).max(1440), maxSlotsPerDay: z.number().int().min(1).max(1440),
-  registrationOpensAt: z.date(), registrationClosesAt: z.date(), dayStatus: z.record(z.enum(['open', 'closed'])).default({}),
-  dayCapacity: z.record(z.number().int().min(1).max(1440)).default({}), fee: money.optional(), isActive: z.boolean().optional(), slotDurationLocked: z.boolean().optional(),
+  registrationOpensAt: z.date(), registrationClosesAt: z.date(), dayStatus: z.record(z.string(),z.enum(['open', 'closed'])).default({}),
+  dayCapacity: z.record(z.string(),z.number().int().min(1).max(1440)).default({}), fee: money.optional(), isActive: z.boolean().optional(), slotDurationLocked: z.boolean().optional(),
 });
 const sourceBlock = dates.extend({ _id: id, campaignId: id, date: calendarDate, slotNumber: z.number().int().positive(),
   reason: z.string().default(''), blockedByAdminId: id.optional() });

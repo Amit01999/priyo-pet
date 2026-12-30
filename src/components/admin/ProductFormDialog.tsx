@@ -36,9 +36,9 @@ const productImageSchema = z.object({
 const variantSchema = z.object({
   _id: z.string().optional(),
   label: z.string().trim().min(1, 'Variant label is required'),
-  priceRegular: z.coerce.number().min(0),
-  priceDiscounted: z.coerce.number().min(0),
-  stock: z.coerce.number().int().min(0),
+  priceRegular: z.coerce.number<string | number>().min(0),
+  priceDiscounted: z.coerce.number<string | number>().min(0),
+  stock: z.coerce.number<string | number>().int().min(0),
   imageUrl: z.string().nullable().optional(),
   isEnabled: z.boolean().optional(),
 });
@@ -50,9 +50,9 @@ const productFormSchema = z
     categoryId: z.string().optional(),
     images: z.array(productImageSchema),
     hasVariants: z.boolean(),
-    priceRegular: z.coerce.number().min(0).optional(),
-    priceDiscounted: z.coerce.number().min(0).optional(),
-    stock: z.coerce.number().int().min(0).optional(),
+    priceRegular: z.coerce.number<string | number>().min(0).optional(),
+    priceDiscounted: z.coerce.number<string | number>().min(0).optional(),
+    stock: z.coerce.number<string | number>().int().min(0).optional(),
     variants: z.array(variantSchema),
     isEnabled: z.boolean(),
   })
@@ -90,7 +90,7 @@ const ProductFormDialog = ({ open, onOpenChange, product, categories }: ProductF
     if(name.endsWith('stock')) return 'মজুতের পরিমাণ শূন্য বা তার বেশি পূর্ণসংখ্যায় লিখুন।';
     return 'সঠিক মূল্য বা তথ্য দিন।';
   };
-  const form = useForm<ProductFormValues>({
+  const form = useForm<z.input<typeof productFormSchema>, unknown, ProductFormValues>({
     resolver: zodResolver(productFormSchema),
     defaultValues: {
       name: '',

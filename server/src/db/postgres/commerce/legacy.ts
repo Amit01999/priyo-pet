@@ -25,7 +25,7 @@ const productSchema = categorySchema.omit({ isActive: true }).extend({
   description: z.string().nullish(),
   brand: z.string().nullish(),
   featured: z.boolean().optional(),
-  attributes: z.record(z.string()).optional(),
+  attributes: z.record(z.string(),z.string()).optional(),
   hasVariants: z.boolean().optional(),
   isEnabled: z.boolean().optional(),
   priceRegular: money.nullish(),
@@ -50,7 +50,7 @@ const productSchema = categorySchema.omit({ isActive: true }).extend({
         retiredAt: date,
         isEnabled: z.boolean().optional(),
         previousLabels: z.array(z.string()).optional(),
-        attributes: z.record(z.string()).optional(),
+        attributes: z.record(z.string(),z.string()).optional(),
       }),
     )
     .default([]),

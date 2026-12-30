@@ -7,7 +7,7 @@ const sha=z.string().regex(/^[a-f0-9]{64}$/);
 const counts=z.object({documents:z.number().int().nonnegative(),indexes:z.number().int().nonnegative()}).strict();
 const sourceManifest=z.object({
   version:z.literal(1),source:z.literal('priyopet'),sourceFingerprint:sha,contentSha256:sha,
-  inventory:z.record(counts),rawBytes:z.number().int().nonnegative(),
+  inventory:z.record(z.string(),counts),rawBytes:z.number().int().nonnegative(),
 }).strict();
 export const directManifestSchema=sourceManifest.extend({approvedDigest:sha});
 export type DirectManifest=z.infer<typeof directManifestSchema>;

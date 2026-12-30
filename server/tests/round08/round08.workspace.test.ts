@@ -71,6 +71,32 @@ it('persists a customer language across sessions without sharing it with staff o
   await call('customer','get',locale).expect(200).expect(({body})=>expect(body.data.locale).toBeNull());
   await call('admin','get',locale).expect(401);
 });
+
+it('shows only erasure dependency indicators and keeps linked clinical and financial history outside minimization',async()=>{
+  const {id}=await data('receptionist','post','/clients',{name:'Privacy fixture '+run,phone:'01700225577'});
+  await data('receptionist','post','/clients/'+id+'/pets',{name:'Fixture pet',species:'Synthetic species',sex:'unknown'});
+  const privacy=await data('receptionist','post','/clients/'+id+'/data-requests',{kind:'erasure'});
+  const path='/data-requests/'+privacy.id;
+  await call('receptionist','get',path+'/disposition').expect(403);
+  await call('customer','get',path+'/disposition').expect(401);
+  expect(await data('admin','get',path+'/disposition')).toEqual({constraints:{linked_account:false,pet_history:true,
+    billing_history:false,identity_review:false,delivery_review:false},policyApproved:false,ready:false});
+  await call('superadmin','post',path+'/minimize',{confirmed:true}).expect(403);
+  vi.stubEnv('PRIYOPET_SQL_PRIVACY_REQUEST_POLICY_APPROVED','1');
+  vi.stubEnv('PRIYOPET_SQL_CONTACT_MINIMIZATION_APPROVED','1');
+  try{
+    await data('admin','post',path+'/review',{status:'approved',note:'Synthetic review',identityChecked:true},200);
+    expect(await data('superadmin','get',path+'/disposition')).toMatchObject({policyApproved:true,ready:false});
+    await call('superadmin','post',path+'/minimize',{confirmed:true}).expect(409);
+    const preserved=await connection.pool.query('SELECT archived_at FROM priyopet_workspace.clients WHERE id=$1',[id]);
+    expect(preserved.rows[0].archived_at).toBeNull();
+    const audited=await connection.pool.query("SELECT count(*)::int AS n FROM priyopet_workspace.audit WHERE action='data_request.disposition_viewed' AND resource_id=$1",[privacy.id]);
+    expect(audited.rows[0].n).toBe(2);
+  }finally{
+    vi.stubEnv('PRIYOPET_SQL_PRIVACY_REQUEST_POLICY_APPROVED','0');
+    vi.stubEnv('PRIYOPET_SQL_CONTACT_MINIMIZATION_APPROVED','0');
+  }
+});
 beforeAll(async()=>{
   connection=await openPostgres('test');
   const {pool}=connection;
@@ -113,7 +139,7 @@ beforeAll(async()=>{
   await login('superadmin');
   for(const role of ['admin','manager','doctor','reviewer','receptionist','desk'] as const){
     const assigned=role==='reviewer'?'doctor':role==='desk'?'receptionist':role;
-    await data('superadmin','post','/staff',{name:'Fixture '+role,email:email(role),password,role:assigned});
+    await data('superadmin','post','/staff',{name:'Fixture '+role+' '+run,email:email(role),password,role:assigned});
     const id=await login(role);
     if(role==='doctor')doctorId=id;
     if(role==='reviewer')reviewerId=id;
@@ -1085,7 +1111,7 @@ it('publishes only attested owner-selected editorial media and resolves active l
       await call('superadmin','patch',route+'/homepage',{revision:current.revision,homepage}).expect(409);
       const initial=await data('admin','patch',route+'/homepage',{revision:current.revision,homepage});
       await call('admin','patch',route+'/placement',{revision:initial.revision,kind:'category',target:'a'.repeat(24),asset}).expect(409);
-      const {items}=await data('admin','get',route+'/targets?kind=doctor');
+      const {items}=await data('admin','get',route+'/targets?kind=doctor&search='+encodeURIComponent('doctor '+run));
       expect(items.some((row:{id:string})=>row.id===doctorId)).toBe(true);
       await data('admin','patch',route+'/placement',{revision:initial.revision,kind:'doctor',target:doctorId,asset});
       await request(app).get('/api/public/editorial').expect(200).expect(({body})=>expect(body.data).toMatchObject({

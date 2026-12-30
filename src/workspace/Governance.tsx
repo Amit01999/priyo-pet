@@ -193,6 +193,14 @@ function ClientReviews(){
   const [page,setPage]=useState(1);
   const [selected,setSelected]=useState<Row|null>(null);
   const [release,setRelease]=useState<Row|null>(null);
+  const [erasure,setErasure]=useState<string|null>(null);
+  const disposition=useWorkspace<{constraints:Record<string,boolean>|null;policyApproved:boolean;ready:boolean}>(
+    erasure?'/data-requests/'+erasure+'/disposition':null);
+  const erasureLabels:Record<string,string>={
+    linked_account:t('Linked customer account','সংযুক্ত গ্রাহক অ্যাকাউন্ট'),pet_history:t('Pet or medical history','পোষা প্রাণী বা চিকিৎসার ইতিহাস'),
+    billing_history:t('Billing history','বিলিংয়ের ইতিহাস'),identity_review:t('Related identity records','সম্পর্কিত পরিচয় রেকর্ড'),
+    delivery_review:t('Unsettled message delivery','অমীমাংসিত বার্তা প্রেরণ'),
+  };
   const merge=useWorkspace<Row[]>('/client-merges?page='+page);
   const privacy=useWorkspace<Row[]>('/data-requests?page='+page);
   return <>
@@ -223,10 +231,24 @@ function ClientReviews(){
                 void action.run('post','/data-requests/'+row.id+'/withdraw-release',{confirmed:true});
             }}>{t('Withdraw access','প্রবেশাধিকার প্রত্যাহার')}</Button>}
         </div>:
-          row.kind==='erasure'&&row.status==='approved'?<Button size="sm" variant="outline" disabled={action.busy} onClick={()=>{
-            if(window.confirm(t('Minimize contact data after reviewing retention requirements?','সংরক্ষণ বিধি যাচাই করে যোগাযোগের তথ্য ন্যূনতম করবেন?')))
-              void action.run('post','/data-requests/'+row.id+'/minimize',{confirmed:true});
-          }}>{t('Minimize contact data','যোগাযোগের তথ্য ন্যূনতম করুন')}</Button>:null}/>
+          row.kind==='erasure'&&row.status==='approved'?<Button size="sm" variant="outline" onClick={()=>setErasure(String(row.id))}>
+            {t('Check retention dependencies','সংরক্ষণের নির্ভরতা যাচাই করুন')}</Button>:null}/>
+      {erasure&&<div className="my-3 space-y-2 rounded border p-3">
+        <h3 className="font-semibold">{t('Erasure disposition','তথ্য মুছে ফেলার পর্যালোচনা')}</h3>
+        {disposition.isLoading&&<p role="status">{t('Checking retention dependencies…','সংরক্ষণের নির্ভরতা যাচাই হচ্ছে…')}</p>}
+        {disposition.isError&&<p role="alert">{t('This case could not be checked. Refresh the request and try again.','এই আবেদন যাচাই করা যায়নি। আবার চেষ্টা করুন।')}</p>}
+        {disposition.data&&<>
+          {disposition.data.constraints&&<ul className="list-disc pl-5">{Object.entries(disposition.data.constraints)
+            .filter(([,blocked])=>blocked).map(([reason])=><li key={reason}>{erasureLabels[reason]}</li>)}</ul>}
+          {!disposition.data.policyApproved&&<p>{t('Contact minimization requires an approved retention policy.','যোগাযোগের তথ্য ন্যূনতম করতে অনুমোদিত সংরক্ষণ নীতি প্রয়োজন।')}</p>}
+          {disposition.data.policyApproved&&!disposition.data.ready&&<p>{t('This case requires further review before contact data can be minimized.','যোগাযোগের তথ্য ন্যূনতম করার আগে আরও পর্যালোচনা প্রয়োজন।')}</p>}
+          {disposition.data.ready&&<Button disabled={action.busy} onClick={async()=>{
+            if(window.confirm(t('Minimize contact data after reviewing retention requirements?','সংরক্ষণ বিধি যাচাই করে যোগাযোগের তথ্য ন্যূনতম করবেন?'))&&
+              await action.run('post','/data-requests/'+erasure+'/minimize',{confirmed:true}))setErasure(null);
+          }}>{t('Minimize contact data','যোগাযোগের তথ্য ন্যূনতম করুন')}</Button>}
+        </>}
+        <Button size="sm" variant="ghost" onClick={()=>setErasure(null)}>{t('Close review','পর্যালোচনা বন্ধ করুন')}</Button>
+      </div>}
       {release&&<FormFields key={String(release.id)} busy={action.busy} submit={t('Release approved contact data','অনুমোদিত যোগাযোগের তথ্য প্রকাশ করুন')} fields={[
         {name:'lifetimeHours',label:t('Download window in hours','ডাউনলোডের সময়সীমা ঘণ্টায়'),type:'number',required:true},
       ]} run={async values=>{

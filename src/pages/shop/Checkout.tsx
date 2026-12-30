@@ -36,7 +36,7 @@ const checkoutSchema = (t:(en:string,bn:string)=>string)=>z.object({
   notes: z.string().trim().optional(),
   paymentReference: z.string().trim().min(4,t('Enter a valid bKash payment reference.','সঠিক বিকাশ ট্রানজেকশন আইডি দিন।')),
   paymentConfirmedByUser: z.literal(true, {
-    errorMap: () => ({ message:t('Confirm your payment before submitting.','অর্ডার জমা দেওয়ার আগে পেমেন্ট নিশ্চিত করুন।') }),
+    error: t('Confirm your payment before submitting.','অর্ডার জমা দেওয়ার আগে পেমেন্ট নিশ্চিত করুন।'),
   }),
 });
 type CheckoutValues = z.infer<ReturnType<typeof checkoutSchema>>;

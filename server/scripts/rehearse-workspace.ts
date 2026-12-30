@@ -13,7 +13,7 @@ import { importAssetFixture } from '../src/db/postgres/assets/legacy.js';
 import { hashToken } from '../src/utils/tokens.js';
 import { readVercelReleaseConfig } from '../src/db/postgres/application/neonConfig.js';
 
-const record = z.record(z.unknown());
+const record = z.record(z.string(),z.unknown());
 const fixture = z.object({ dataset: z.literal('priyopet-synthetic-v1'),
   staff: z.array(record).default([]),
   commerce: z.object({ customers:z.array(record).optional(), categories:z.array(record).optional(), products:z.array(record).optional(),

@@ -38,8 +38,8 @@ export const createAppointmentSchema = z.object({
     .array(z.enum(ANIMAL_TYPES))
     .min(1, 'Select at least one animal type'),
   breed: z.string().trim().optional(),
-  gender: z.enum(GENDERS, { errorMap: () => ({ message: 'Select a gender' }) }),
-  age: z.enum(AGE_BUCKETS, { errorMap: () => ({ message: "Select your pet's age" }) }),
+  gender: z.enum(GENDERS, { error: 'Select a gender' }),
+  age: z.enum(AGE_BUCKETS, { error: "Select your pet's age" }),
   weight: z.string().trim().min(1, 'Please enter approximate weight'),
   colorMarkings: z.string().trim().min(1, 'Please describe color/distinguishing marks'),
 
@@ -49,18 +49,18 @@ export const createAppointmentSchema = z.object({
     .min(1, 'Please answer the previous vaccination question')
     .max(2000, 'Please keep this under 2000 characters'),
   currentHealthStatus: z.enum(HEALTH_STATUSES, {
-    errorMap: () => ({ message: "Select your pet's current health status" }),
+    error: "Select your pet's current health status",
   }),
 
   appointmentDate: calendarDate,
   hearAboutCampaign: z.enum(HEAR_ABOUT_OPTIONS, {
-    errorMap: () => ({ message: 'Let us know how you heard about this campaign' }),
+    error: 'Let us know how you heard about this campaign',
   }),
 
   slotNumber: numberInput.pipe(z.number().int().min(1).max(1440)),
 
   consentAcknowledged: z.literal(true, {
-    errorMap: () => ({ message: 'You must agree to the consent terms to proceed' }),
+    error: 'You must agree to the consent terms to proceed',
   }),
 
   // --- bKash payment verification (added beyond the source form) ---
@@ -70,7 +70,7 @@ export const createAppointmentSchema = z.object({
     .min(4, 'সঠিক বিকাশ ট্রানজেকশন আইডি দিন')
     .max(40, 'ট্রানজেকশন আইডি অনেক বড়'),
   paymentConfirmedByUser: z.literal(true, {
-    errorMap: () => ({ message: 'অনুগ্রহ করে পেমেন্ট নিশ্চিত করুন' }),
+    error: 'অনুগ্রহ করে পেমেন্ট নিশ্চিত করুন',
   }),
 });
 export type CreateAppointmentInput = z.infer<typeof createAppointmentSchema>;

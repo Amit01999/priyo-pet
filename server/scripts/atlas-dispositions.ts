@@ -44,6 +44,19 @@ export async function recordAtlasDispositions(restoredName:string,env=process.en
   return {recorded:true,dispositions:plan.dispositions.length,receiptSha256:createHash('sha256').update(output).digest('hex')};
 }
 
+export async function verifyRecordedAtlasDispositions(directory:string,digestValue:string) {
+  const evidenceFile=join(directory,'disposition-evidence.json');
+  if(await realpath(evidenceFile)!==evidenceFile)throw new Error('Unexpected frozen-source disposition evidence location');
+  const proof=evidence.parse(JSON.parse(await readFile(evidenceFile,'utf8')));
+  if(proof.archiveSha256!==digestValue)throw new Error('Frozen-source disposition evidence does not match the approved digest');
+  if(!proof.findings.length)return;
+  const decisionFile=join(directory,'disposition-record.json');
+  if(await realpath(decisionFile)!==decisionFile)throw new Error('Unexpected frozen-source disposition record location');
+  const {recordedAt,...plan}=JSON.parse(await readFile(decisionFile,'utf8'));
+  z.string().datetime().parse(recordedAt);
+  validateAtlasDispositions(plan,digestValue,proof.findings);
+}
+
 export async function writeAtlasDispositionEvidence(directory:string,archiveSha256:string,review:{orphanCarts:{sourceId:unknown}[];
   sales:{id:string;notes:string[]}[];unconfirmedImages:{sourceProduct:unknown;position:number}[]}) {
   const proposed=evidence.parse({archiveSha256,findings:[

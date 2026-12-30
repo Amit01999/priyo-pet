@@ -17,7 +17,7 @@ export const checkoutSchema = z.object({
   notes: z.string().trim().max(500).optional(),
   paymentReference: z.string().trim().min(4, 'সঠিক বিকাশ ট্রানজেকশন আইডি দিন').max(40),
   paymentConfirmedByUser: z.literal(true, {
-    errorMap: () => ({ message: 'অনুগ্রহ করে পেমেন্ট নিশ্চিত করুন' }),
+    error: 'অনুগ্রহ করে পেমেন্ট নিশ্চিত করুন',
   }),
   checkoutKey: z.string().uuid().optional(),
   quote: z.string().regex(/^[a-f\d]{64}$/).optional(),

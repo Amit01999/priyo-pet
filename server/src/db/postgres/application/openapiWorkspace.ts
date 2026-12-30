@@ -222,6 +222,10 @@ const staffOperations=[
   method('/data-requests/{id}/review','post','workspace.reviewPrivacy',adminRole,{
     body:object({status:choice('approved','declined'),note:short,identityChecked:trueFlag}),result:object({id:uuid,status:text}),
   }),
+  method('/data-requests/{id}/disposition','get','workspace.erasureDisposition',adminRole,{
+    result:object({constraints:{...object({linked_account:bool,pet_history:bool,billing_history:bool,identity_review:bool,
+      delivery_review:bool}),nullable:true},policyApproved:bool,ready:bool}),
+  }),
   method('/data-requests/{id}/minimize','post','workspace.minimizeContact',adminRole,{
     body:object({confirmed:trueFlag}),result:object({id:uuid,status:choice('processed')}),
   }),

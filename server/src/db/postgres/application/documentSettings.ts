@@ -10,7 +10,7 @@ const documentKinds=z.enum(['laboratory','xray','medical_pdf','consent']);
 export const attachmentSizeCeiling=16*1024*1024;
 const documentClass=z.object({maxBytes:z.number().int().positive().max(attachmentSizeCeiling),
   types:z.array(medicalMediaTypes).min(1).max(3).refine(values=>new Set(values).size===values.length)}).strict();
-const documentPolicies=z.record(documentKinds,documentClass);
+const documentPolicies=z.partialRecord(documentKinds,documentClass);
 export const saveDocumentSettings=z.object({revision:z.number().int().nonnegative(),policies:documentPolicies}).strict();
 
 export async function readDocumentSettings(tx:Scope) {
