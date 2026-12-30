@@ -2,6 +2,8 @@
 
 Resolved means V2 chose the feature or policy direction. It does not indicate runtime verification or a named vendor commitment. Open or partly resolved decisions require explicit approval before enabling affected production behavior. Isolated foundation proof can proceed without decisions that do not change that scope.
 
+The [current production readiness record](../PRODUCTION_LAUNCH_READINESS.md) updates D08, D13 and D14 for the existing infrastructure, owner-approved staff acceptance after launch and a single authorized migration operator. The operational change leaves the three production approvals and domain-specific business approvals separate. Historical decision descriptions below preserve the original PDF requirements.
+
 | ID | Disposition from original register | Question or confirmed direction | Interim architecture and decision gate |
 | --- | --- | --- | --- |
 | D01 | Partly resolved | V2 explicitly defers a public clinic appointment portal. Confirm existing clinic contact/hours and staff work hours. | Preserve current public page/campaign. Clinic owner before 6A or any change to public content. |
