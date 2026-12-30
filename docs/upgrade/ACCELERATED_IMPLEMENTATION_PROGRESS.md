@@ -1,6 +1,10 @@
 # Accelerated implementation progress
 
-The isolated PostgreSQL application uses the migration chain through `0040_doctor_signatures.sql`. MongoDB remains the operational system of record. The [individual tracker](PRIYOPET_IMPLEMENTATION_TRACKER.md) retains all 86 requirement and acceptance IDs, 12 baseline IDs and 24 owner decisions.
+The isolated PostgreSQL application uses the migration chain through `0042_commission_settlements.sql`. MongoDB remains the operational system of record and the Neon production writer is disabled. The [individual tracker](PRIYOPET_IMPLEMENTATION_TRACKER.md) retains all 86 requirement and acceptance IDs, 12 baseline IDs and 24 owner decisions.
+
+## Current production preparation checkpoint
+
+Resume from the [production launch readiness record](PRODUCTION_LAUNCH_READINESS.md) for the current test and release state and the exact three approval checkpoints. The updated code and database preserve shared-phone approval and append-only commission settlement. The direct Atlas migration passed an isolated no-archive rehearsal with generated data. B2 uses the existing private bucket and local synthetic verification only. The production backup task is disabled and external dispatch remains gated. Independent engineering resumes at PP-49 sensitive-field release and disposition coverage, then PP-28/41/61 cross-channel return and profitability reconciliation and PP-02/67 language and conditional contract coverage. Keep production schema, import, application writer and live domain behind the approved sequence.
 
 ## Round 8 release preparation
 
