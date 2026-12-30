@@ -60,6 +60,7 @@ const scheduledNotice={...object({channel,template:short,time:{type:'string',pat
 const appointmentMessages=object({revision,value:object({booked:notice,moved:notice,
   'day-before':scheduledNotice,completed:scheduledNotice}),approved:bool});
 const doctorSignature=object({enabled:bool,signature:{...object({id:uuid,createdAt:time}),nullable:true}});
+const commissionPolicy=object({revision,value:object({allowCorrections:bool,allowPayouts:bool}),ownerApproved:bool});
 const nullableText={...text,nullable:true};
 const nullableDate={...date,nullable:true};
 const nullableId={...uuid,nullable:true};
@@ -87,6 +88,7 @@ const preventiveCategory=choice('vaccination','deworming','checkup','follow_up')
 const preventiveEntry={category:preventiveCategory,label:text,lot_reference:nullableText,administered_on:nullableDate,due_on:nullableDate,note:text};
 const registryRole='receptionist or manager (existing registry scope)';
 const registryClient={id:uuid,name:text,phone:text,email:nullableText,locale,revision};
+const sharedPhoneStatus=choice('pending','approved','declined','revoked','applied');
 const attachmentKind=choice('pet_photo','laboratory','xray','medical_pdf','consent');
 const fileMetadata=object({id:uuid,kind:attachmentKind,
   media_type:choice('image/jpeg','image/png','application/pdf'),bytes:revision,caption:text,captured_on:nullableDate,uploaded_at:time});
@@ -118,6 +120,7 @@ const setupProgress=object({value:object({step:setupStage,reviewed:array(setupSt
 const operatingPolicy=object({invoicePrefix:text,invoicePrint:choice('a4','thermal'),maximumDiscountBps:{...revision,nullable:true},
   maximumRefundMinor:{...minor,nullable:true},expiryAlertDays:revision,allowOnlineRegistration:bool,
   notificationChannels:object({email:bool,sms:bool,whatsapp:bool})});
+const operatingPolicyResponse=object({value:operatingPolicy,revision,deliveryConfigured:object({email:bool,sms:bool,whatsapp:bool})});
 const localizedCopy=object({en:text,bn:text});
 const homepage=object({heading:localizedCopy,description:localizedCopy,heroImage:nullableId});
 const placementKind=choice('category','campaign','doctor');
@@ -161,6 +164,18 @@ const staffOperations=[
   method('/client-merges/{id}/decision','post','workspace.reviewMerge',adminRole,{
     body:object({decision:choice('approved','declined'),evidenceChecked:trueFlag}),result:object({id:uuid,decision:text}),
   }),
+  method('/shared-phone-reviews','get','workspace.sharedPhoneReviews','Reception lists their own requests. Administrators review all requests.',{
+    result:object({canApprove:bool,hasMore:bool,items:array(object({
+      id:uuid,phone:text,applicant_name:text,target_id:nullableId,status:sharedPhoneStatus,
+      requested_at:time,holder_count:revision,evidence_reference:text,
+    },['id','phone','applicant_name','target_id','status','requested_at','holder_count']))}),
+  }),
+  method('/shared-phone-reviews','post','workspace.requestSharedPhone','Receptionist',{
+    status:201,result:object({id:uuid,status:choice('pending')}),
+  }),
+  method('/shared-phone-reviews/{id}/decision','post','workspace.decideSharedPhone',adminRole,{
+    result:object({id:uuid,status:choice('approved','declined','revoked')}),
+  }),
   method('/doctors','get','workspace.doctors',cashierRoles,{result:array(object({id:staffId,name:text}))}),
   method('/doctors/{id}/profile','patch','workspace.doctorProfile',adminRole,{idType:staffId,
     body:object({registration:short,specialty:short},['registration']),result:object({id:staffId})}),
@@ -171,10 +186,12 @@ const staffOperations=[
   method('/settings/business/complete','post','workspace.completeBusinessSetup',adminRole,{body:object({revision,reviewed:trueFlag}),result:businessSetup}),
   method('/settings/setup-progress','get','workspace.setupProgress',adminRole,{result:setupProgress}),
   method('/settings/setup-progress','patch','workspace.saveSetupProgress',adminRole,{body:setupProgress,result:setupProgress}),
-  method('/settings/operating-policy','get','workspace.operatingPolicy',adminRole,{result:object({value:operatingPolicy,revision})}),
-  method('/settings/operating-policy','patch','workspace.saveOperatingPolicy',adminRole,{body:object({value:operatingPolicy,revision}),result:object({value:operatingPolicy,revision})}),
+  method('/settings/operating-policy','get','workspace.operatingPolicy',adminRole,{result:operatingPolicyResponse}),
+  method('/settings/operating-policy','patch','workspace.saveOperatingPolicy',adminRole,{body:object({value:operatingPolicy,revision}),result:operatingPolicyResponse}),
   method('/settings/appointment-messages','get','workspace.appointmentMessages',adminRole,{result:appointmentMessages}),
   method('/settings/appointment-messages','patch','workspace.saveAppointmentMessages','superadmin',{result:appointmentMessages}),
+  method('/settings/commission-settlement','get','workspace.commissionSettlementPolicy',adminRole,{result:commissionPolicy}),
+  method('/settings/commission-settlement','patch','workspace.saveCommissionSettlementPolicy','superadmin',{result:commissionPolicy}),
   method('/settings/editorial','get','workspace.editorialSettings',adminRole,{result:editorialSnapshot}),
   method('/settings/editorial/targets','get','workspace.editorialTargets',adminRole,{parameters:[...lookup,query('kind',placementKind,true)],
     result:object({items:array(object({id:staffId,name:text,slug:nullableText,specialty:nullableText})),hasMore:bool})}),
@@ -362,6 +379,19 @@ const operationalContracts=[
   }),
   method('/commission-rates','post','workspace.recordCommissionRate',management,{
     body:object({doctorId:staffId,serviceCode:short,basisPoints:{...revision,maximum:10000},effectiveOn:date}),result:identityResponse,status:201,
+  }),
+  method('/commission-settlements/entries','get','workspace.commissionPayableEntries',management,{
+    result:object({items:array(object({id:uuid,doctor:text,invoice_number:nullableText,service_code:text,
+      amount_minor:minor,correction_minor:minor,paid_minor:minor,payable_minor:minor,posted_at:time})),
+      hasMore:bool,allowCorrections:bool,allowPayouts:bool}),
+  }),
+  method('/commission-settlements/requests','get','workspace.commissionSettlementRequests',management,{
+    result:object({items:array(object({id:uuid,entry_id:uuid,kind:choice('correction','payout'),amount_minor:minor,
+      evidence_reference:text,rationale:text,requested_at:time,decided_at:timestamp,status:choice('pending','posted','declined'),can_review:bool})),hasMore:bool}),
+  }),
+  method('/commission-settlements/requests','post','workspace.requestCommissionSettlement',management,{status:201,result:identityResponse}),
+  method('/commission-settlements/requests/{id}/decision','post','workspace.reviewCommissionSettlement','Independent superadmin',{
+    result:object({id:uuid,status:choice('posted','declined')}),
   }),
   method('/clients/{id}/consent','post','workspace.addConsent','receptionist',{
     body:object({channel,purpose:consentPurpose,allowed:bool}),result:identityResponse,status:201,
@@ -660,9 +690,10 @@ const records=[
   method('/reports/commissions','get','workspace.commissionReport',management,{
     parameters:[query('from',date,true),query('to',date,true),query('format',format),query('locale',locale),query('doctorId',staffId),
       query('serviceCode',short),query('breakdown',choice('doctor','rate','invoice'))],
-    downloads:true,result:array(object({id:text,doctor:text,visits:minor,basis:minor,commission:minor,service:text,rate_bps:revision,rate_date:date,
+    downloads:true,result:array(object({id:text,doctor:text,visits:minor,basis:minor,commission:minor,adjustment:minor,paid:minor,payable:minor,
+      service:text,rate_bps:revision,rate_date:date,
       invoice_number:nullableText,issued_on:nullableDate},
-      ['id','doctor','visits','basis','commission'])),
+      ['id','doctor','visits','basis','commission','adjustment','paid','payable'])),
   }),
   method('/medicines','post','workspace.createMedicine',management,{
     body:object({...medicine,sku:short,unit:short},['name','sku','unit','price']),result:object({id:uuid}),status:201,

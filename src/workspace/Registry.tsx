@@ -9,6 +9,7 @@ import { Forms, PrivateFiles } from './files';
 import { Panel, Rows, FormFields, useText, useWorkspace, useCommand, type Field, type Row } from './ui';
 import { Alerts } from './ClinicalExtras';
 import { WorkspaceSections,useWorkspaceSection } from './WorkspaceSections';
+import { SharedPhoneRequest, type SharedPhoneReviewData } from './SharedPhoneReviews';
 
 export default function Registry() {
   const {admin}=useAdminAuth();
@@ -45,6 +46,15 @@ export default function Registry() {
   const mergeTargets=useWorkspace<{data:Row[]}>(editable&&selected&&mergeSearch.trim().length>=2?
     '/clients?'+new URLSearchParams({search:mergeSearch,limit:'25'}):null);
   const client=detail.data?.client;
+  const inRegistration=section.current==='registration';
+  const phoneReviews=useWorkspace<SharedPhoneReviewData>(!editable?null:inRegistration?'/shared-phone-reviews?registration=1&limit=100':
+    selected&&section.current==='record'&&profile.current==='manage'?'/shared-phone-reviews?targetId='+encodeURIComponent(selected)+'&limit=100':null,true);
+  const phoneApprovalField:Field[]=(phoneReviews.data?.canApprove?phoneReviews.data.items:[])
+    .filter(row=>row.status==='approved').length?[{
+      name:'phoneApprovalId',label:t('Approved shared mobile assignment','একই মোবাইল নম্বর ব্যবহারের অনুমোদন'),
+      options:(phoneReviews.data?.items??[]).filter(row=>row.status==='approved')
+        .map(row=>({value:String(row.id),label:row.applicant_name+' · '+row.phone})),
+    }]:[];
   const pet=detail.data?.pets.find(p=>p.id===petId);
   const appointments=useWorkspace<Row[]>(selected&&section.current==='record'&&profile.current==='appointments'&&
     preferences.data&&!preferences.data.deniedAreas.includes('clinical')?
@@ -119,17 +129,18 @@ export default function Registry() {
     {section.current==='registration'&&<Panel title={t('Register a client','অভিভাবক নিবন্ধন')}>
       <p className="workspace-panel-note mb-3">{t('To register a pet in the same step, enter the pet name and species.',
         'একই ধাপে পোষা প্রাণী নিবন্ধন করতে তার নাম ও প্রজাতি লিখুন।')}</p>
-      <FormFields fields={[...personFields(),...firstPet]} busy={command.busy} submit={t('Register client','নিবন্ধন করুন')}
+      <FormFields fields={[...personFields(),...phoneApprovalField,...firstPet]} busy={command.busy} submit={t('Register client','নিবন্ধন করুন')}
         run={async (values,form)=>{
           const person=Object.fromEntries(Object.entries(values).filter(([field])=>!field.startsWith('pet.')));
           const pet=Object.fromEntries(firstPet.map(field=>[field.name.slice(4),values[field.name].trim()]));
           const hasPet=Object.entries(pet).some(([field,value])=>field!=='sex'&&Boolean(value));
           if(hasPet&&!(pet.name&&pet.species)){toast.error(t('Enter both pet name and species','নাম ও প্রজাতি দুটোই লিখুন'));return;}
           const saved=await command.run<{id:string;duplicatePhone:boolean;pet?:{id:string}}>('post','/clients',
-            {...person,pet:hasPet?petDetails({...pet,sex:pet.sex||'unknown'}):undefined});
+            {...person,phoneApprovalId:person.phoneApprovalId||undefined,pet:hasPet?petDetails({...pet,sex:pet.sex||'unknown'}):undefined});
           if(saved){openClient(saved.id,saved.pet?.id);form.reset();
             if(saved.duplicatePhone) toast.warning(t('This phone is already in use. Review the separate records.','এই ফোন নম্বর আগে ব্যবহৃত হয়েছে। রেকর্ডগুলো পর্যালোচনা করুন।'));}
         }} />
+      <SharedPhoneRequest queue={phoneReviews}/>
     </Panel>}
     {section.current==='record'&&!selected&&<Panel title={t('Client record','অভিভাবকের রেকর্ড')}>
       <Button variant="outline" onClick={()=>section.select('directory')}>{t('Choose a client from the directory','তালিকা থেকে অভিভাবক নির্বাচন করুন')}</Button>
@@ -178,13 +189,14 @@ export default function Registry() {
               <Button size="sm" variant="outline" disabled={appointmentPage===1} onClick={()=>setAppointmentPage(appointmentPage-1)}>{t('Previous','আগের পাতা')}</Button>
               <Button size="sm" variant="outline" disabled={(appointments.data?.length??0)<25} onClick={()=>setAppointmentPage(appointmentPage+1)}>{t('Next','পরের পাতা')}</Button>
             </div>}</>)}
-        {editable&&profile.current==='manage' && <FormFields key={'client:'+client.id+':'+client.revision} fields={personFields(client)} busy={command.busy}
+        {editable&&profile.current==='manage' && <><FormFields key={'client:'+client.id+':'+client.revision} fields={[...personFields(client),...phoneApprovalField]} busy={command.busy}
           submit={t('Save contact details','যোগাযোগের তথ্য সংরক্ষণ করুন')}
           run={async values=>{
-            const saved=await command.run<{duplicatePhone:boolean}>('patch','/clients/'+selected,{...values,revision:client.revision});
+            const saved=await command.run<{duplicatePhone:boolean}>('patch','/clients/'+selected,{...values,
+              phoneApprovalId:values.phoneApprovalId||undefined,revision:client.revision});
             if(saved?.duplicatePhone)toast.warning(t('This phone is shared. Review the separate records.',
               'এই ফোন নম্বর একাধিক রেকর্ডে ব্যবহৃত হচ্ছে। রেকর্ডগুলো পর্যালোচনা করুন।'));
-          }} />}
+          }} /><SharedPhoneRequest client={client} queue={phoneReviews}/></>}
         {profile.current==='pets'&&<><Rows rows={detail.data?.pets??[]} columns={[{field:'name',label:t('Pet','পোষা প্রাণী')},{field:'species',label:t('Species','প্রজাতি')},
           {field:'breed',label:t('Breed','জাত')},{field:'birth_date',type:'date',label:t('Birth date','জন্ম তারিখ')}]} action={row=>
           <Button variant="outline" size="sm" onClick={()=>openClient(selected,String(row.id))}>{t('Profile','প্রোফাইল')}</Button>} />

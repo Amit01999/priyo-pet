@@ -145,7 +145,7 @@ export function OperatingPolicySettings(){
   const t=useText();
   const {admin}=useAdminAuth();
   const path='/settings/operating-policy';
-  const settings=useWorkspace<Snapshot<OperatingPolicy>>(path);
+  const settings=useWorkspace<Snapshot<OperatingPolicy>&{deliveryConfigured:OperatingPolicy['notificationChannels']}>(path);
   const action=useCommand();
   const value=settings.data?.value;
   const supervisor=admin?.role==='superadmin';
@@ -179,7 +179,13 @@ export function OperatingPolicySettings(){
       <label className="flex gap-2"><input type="checkbox" name="allowOnlineRegistration" defaultChecked={value.allowOnlineRegistration}/>{t('Allow new online shop accounts','নতুন অনলাইন দোকান অ্যাকাউন্ট খুলতে দিন')}</label>
       <fieldset disabled={!supervisor} className="grid gap-2 rounded border p-3">
         <legend>{t('Allow approved providers to use these channels','অনুমোদিত প্রদানকারীর জন্য মাধ্যমগুলো চালু রাখুন')}</legend>
-        {channels.map(channel=><label className="flex gap-2" key={channel}><input type="checkbox" name={channel} defaultChecked={value.notificationChannels[channel]}/>{({email:'Email',sms:'SMS',whatsapp:'WhatsApp'})[channel]}</label>)}
+        {channels.map(channel=><label className="flex flex-wrap gap-2" key={channel}>
+          <input type="checkbox" name={channel} defaultChecked={value.notificationChannels[channel]}/>
+          {({email:t('Email','ইমেইল'),sms:t('SMS','এসএমএস'),whatsapp:t('WhatsApp','হোয়াটসঅ্যাপ')})[channel]}
+          <span className="text-sm text-muted-foreground">{settings.data?.deliveryConfigured?.[channel]
+            ? t('Delivery provider configured','বার্তা পাঠানোর সেবা কনফিগার করা আছে')
+            : t('Delivery unavailable until provider setup is approved','সেবা সেটআপ অনুমোদনের আগ পর্যন্ত বার্তা পাঠানো বন্ধ')}</span>
+        </label>)}
       </fieldset>
       <Button type="submit" className="justify-self-start">{t('Save operating policy','কার্যক্রমের নীতি সংরক্ষণ করুন')}</Button>
     </fieldset></form>}

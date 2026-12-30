@@ -82,7 +82,7 @@ export async function approvedAtlasB2Map(archiveSha256:string,data:AtlasData) {
   const review=process.env.PRIYOPET_ATLAS_B2_REVIEW;
   const hash=process.env.PRIYOPET_ATLAS_B2_MAP_SHA256;
   if(!review&&!hash)return;
-  if(!/^restored-[a-zA-Z0-9]{6}$/.test(review??'')||!digest.safeParse(hash).success)throw new Error('Select digest-bound media evidence');
+  if(!/^(?:restored|direct)-[a-zA-Z0-9]{6}$/.test(review??'')||!digest.safeParse(hash).success)throw new Error('Select digest-bound media evidence');
   const root=await realpath(resolve('postgres.local','atlas-round93'));
   const dir=await realpath(join(root,review!));
   if(dirname(dir)!==root)throw new Error('Media review is outside the protected archive directory');
@@ -97,12 +97,12 @@ export async function approvedAtlasB2Map(archiveSha256:string,data:AtlasData) {
   try {
     for(const image of plan.images){
       if(image.original){
-        const original=await store.read(originalImageKey(image.id),{bytes:image.original.bytes,checksum:image.original.sha256});
+        const original=await store.read(originalImageKey(image.id),{bytes:image.original.bytes,checksum:image.original.sha256,version:image.original.version});
         if(original.type!==image.original.type)throw new Error('Original media type differs from its archive evidence');
       }
       for(const width of widths){
         const variant=image.variants[width];
-        await store.read(imageKey(image.id,width),{bytes:variant.bytes,checksum:variant.sha256});
+        await store.read(imageKey(image.id,width),{bytes:variant.bytes,checksum:variant.sha256,version:variant.version});
       }
     }
   } finally {config.client.destroy();}
@@ -127,7 +127,8 @@ export async function copyAtlasB2Images(data:AtlasData,archiveSha256:string,fold
     if(existing&&(existing.bytes!==expected.bytes||existing.checksum!==expected.checksum||existing.type!==type))
       throw new Error('An existing media object has conflicting contents');
     const object=existing??await s3.put(key,data,type);
-    await s3.read(key,expected);
+    if(!object.version||object.version==='null')throw new Error('The migrated media version is unavailable');
+    await s3.read(key,{...expected,version:object.version});
     return {bytes:expected.bytes,sha256:expected.checksum,version:object.version};
   }
   try {
@@ -161,7 +162,7 @@ export async function copyAtlasB2Images(data:AtlasData,archiveSha256:string,fold
       images.push({sourceUrl,publicId,id,sourceSha256:original.sha256,original:{...original,type:source.type},variants:stored});
     }
     if(write)await writeFile(join(folder,'b2-image-map.json'),JSON.stringify(validateAtlasB2Map({archiveSha256,images},archiveSha256,data),null,2),{flag:'wx',mode:0o600});
-    await writeFile(join(folder,'b2-image-review.json'),JSON.stringify({archiveSha256,findings},null,2),{flag:'wx',mode:0o600});
+    await writeFile(join(folder,write?'b2-image-review.json':'b2-image-discovery.json'),JSON.stringify({archiveSha256,findings},null,2),{flag:'wx',mode:0o600});
     const reasons:Record<string,number>={};
     for(const row of findings)reasons[row.status]=(reasons[row.status]??0)+1;
     return {references:atlasImageReferences(data).size,verified,copied:images.length,unresolved:findings.length,reasons,

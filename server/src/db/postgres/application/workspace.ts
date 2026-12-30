@@ -7,13 +7,13 @@ import { asyncHandler } from '../../../middlewares/asyncHandler.js';
 import { escapeLike, type CommerceRepository } from '../commerce/repository.js';
 import { postgresErrorCode } from '../errors.js';
 import type { IdentityService } from '../identity/service.js';
-import { normalizeBdPhone, isValidBdPhone } from '../../../utils/phone.js';
+import { isValidBdPhone } from '../../../utils/phone.js';
 import { calendarDate } from '../../../validators/primitives.js';
 import { auditWorkspace, first, label, pagination, reception, registryRead, uuid, type ActionContext, type Role, type WorkspaceHandler } from './workspaceSupport.js';
 import { mountClinic } from './clinic.js';
 import { mountBusiness } from './business.js';
 import { mountExtensions } from './extensions.js';
-import { areaFor, mountGovernance, readWorkspaceSettings } from './governance.js';
+import { areaFor, mountGovernance } from './governance.js';
 import { mountBusinessSettings } from './businessSettings.js';
 import { mountOperatingPolicy } from './operatingPolicy.js';
 import { mountAppointmentMessageSettings } from './appointmentMessageSettings.js';
@@ -24,13 +24,12 @@ import { mountClientReview } from './clientReview.js';
 import { mountClinicalReview } from './clinicalReview.js';
 import { mountOperationalReports } from './operationalReports.js';
 import { mountStockReconciliation } from './stockReconciliation.js';
+import { assessPhone, bdPhone, clientName, mountSharedClientPhone, recordPhoneApproval } from './sharedClientPhone.js';
 import { withBusinessActor } from '../auditContext.js';
 import type { PrivateFileOptions } from './privateFiles.js';
 
 const managers: Role[] = ['admin','superadmin'];
-const bdPhone = z.string().trim().refine(isValidBdPhone, 'Enter a valid Bangladesh mobile number')
-  .transform((value) => '+88' + normalizeBdPhone(value).slice(-11));
-const clientFields = z.object({ name: z.string().trim().min(2).max(160), phone: bdPhone,
+const clientFields = z.object({ name: clientName, phone: bdPhone, phoneApprovalId:uuid.optional(),
   whatsappPhone: z.union([bdPhone,z.literal('')]).optional(),
   email: z.string().email().max(254).or(z.literal('')).optional(), address: z.string().trim().max(400).default(''),
   notes: z.string().trim().max(2000).default(''),
@@ -55,18 +54,6 @@ export const staffDirectory=pagination.extend({
   role:z.enum(['admin','superadmin','doctor','receptionist','manager']).optional(),
 }).strict();
 
-async function assessPhone(ctx:ActionContext,phone:string,existingId:string|null=null,unchanged=false) {
-  const {tx}=ctx;
-  await tx.db.execute(sql`SELECT pg_advisory_xact_lock_shared(30901,10)`);
-  await tx.db.execute(sql`SELECT pg_advisory_xact_lock(30909,hashtext(${phone}))`);
-  const match=await first<{duplicate:boolean}>(tx,sql`SELECT EXISTS(SELECT 1 FROM priyopet_workspace.clients
-    WHERE phone=${phone} AND archived_at IS NULL AND id IS DISTINCT FROM ${existingId}::uuid) AS duplicate`);
-  if(match.duplicate&&!unchanged&&process.env.PRIYOPET_SQL_CANONICAL_CLIENT_PHONE_APPROVED==='1'&&
-    (await readWorkspaceSettings(tx)).settings.clientPhonePolicy==='block-new')
-    throw Conflict('This phone requires a duplicate identity review before it can be assigned','WORKFLOW_CONFLICT');
-  return match.duplicate;
-}
-
 function token(req: Request) {
   const value = req.get('Authorization');
   if (!value?.startsWith('Bearer ')) throw Unauthorized();
@@ -82,7 +69,8 @@ async function insertPet(ctx: ActionContext, client: string, data: z.infer<typeo
 }
 
 export function mountWorkspace(app: Express, identity: { auth: IdentityService }, repository: CommerceRepository,
-  privateFiles?: PrivateFileOptions&{storageUsage?:()=>Promise<StorageUsage>;documentLogo?:DocumentLogoReader}) {
+  privateFiles?: PrivateFileOptions&{storageUsage?:()=>Promise<StorageUsage>;documentLogo?:DocumentLogoReader;
+    deliveryChannels?:readonly ('email'|'sms'|'whatsapp')[]}) {
   const api = '/api/workspace';
   const handle: WorkspaceHandler = (roles, handler, status = 200) => asyncHandler(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
@@ -189,11 +177,12 @@ export function mountWorkspace(app: Express, identity: { auth: IdentityService }
   app.post(api + '/clients', handle(reception, async (ctx) => {
     const { tx, actor, req } = ctx;
     const input=registryInputs.createClient.parse(req.body);
-    const duplicatePhone=await assessPhone(ctx,input.phone);
+    const {duplicatePhone,reviewId}=await assessPhone(ctx,input);
     const person = await first<{ id: string }>(tx, sql`INSERT INTO priyopet_workspace.clients(name,phone,whatsapp_phone,email,address,notes,locale,created_by)
       VALUES (${input.name},${input.phone},${input.whatsappPhone||null},${input.email||null},${input.address},${input.notes},${input.locale},${actor})
       RETURNING id`);
     const pet = input.pet ? await insertPet(ctx, person.id, input.pet) : null;
+    await recordPhoneApproval(ctx,reviewId,person.id);
     await auditWorkspace(ctx, 'client.created', 'client', person.id);
     if (pet) await auditWorkspace(ctx, 'pet.created', 'pet', pet.id);
     return { ...person, pet, duplicatePhone };
@@ -220,13 +209,14 @@ export function mountWorkspace(app: Express, identity: { auth: IdentityService }
     const { tx, req } = ctx;
     const id = uuid.parse(req.params.id);
     const input = clientPatch.parse(req.body);
-    const old = await first<{revision:number;email:string|null;phone:string;whatsapp_phone:string|null}>(tx, sql`SELECT revision,email,phone,whatsapp_phone
+    const old = await first<{revision:number;name:string;email:string|null;phone:string;whatsapp_phone:string|null}>(tx, sql`SELECT revision,name,email,phone,whatsapp_phone
       FROM priyopet_workspace.clients WHERE id=${id} AND archived_at IS NULL FOR UPDATE`);
     if (old.revision !== input.revision) throw Conflict('Client was edited. Reload before saving.', 'WORKFLOW_CONFLICT');
     const phone=input.phone??old.phone;
     const email=input.email===undefined?old.email:input.email||null;
     const whatsapp=input.whatsappPhone===undefined?old.whatsapp_phone:input.whatsappPhone||null;
-    const duplicatePhone=await assessPhone(ctx,phone,id,phone===old.phone);
+    const {duplicatePhone,reviewId}=await assessPhone(ctx,{phone,name:input.name??old.name,oldPhone:old.phone,
+      existingId:id,revision:old.revision,phoneApprovalId:input.phoneApprovalId});
     const person = await first<{ id: string; phone: string; revision: number }>(tx,
       sql`UPDATE priyopet_workspace.clients SET name=COALESCE(${input.name ?? null},name), phone=${phone},
       email=${email}, whatsapp_phone=${whatsapp}, address=COALESCE(${input.address ?? null},address), notes=COALESCE(${input.notes??null},notes),
@@ -244,6 +234,7 @@ export function mountWorkspace(app: Express, identity: { auth: IdentityService }
           ORDER BY channel,purpose,id DESC
         ) prior WHERE allowed`);
     }
+    await recordPhoneApproval(ctx,reviewId,id);
     await auditWorkspace(ctx, 'client.updated', 'client', id);
     return { ...person, duplicatePhone };
   }));
@@ -320,10 +311,11 @@ export function mountWorkspace(app: Express, identity: { auth: IdentityService }
   mountExtensions(app, api, handle);
   mountGovernance(app,api,handle,privateFiles?.storageUsage);
   mountBusinessSettings(app,api,handle);
-  mountOperatingPolicy(app,api,handle);
+  mountOperatingPolicy(app,api,handle,privateFiles?.deliveryChannels);
   mountAppointmentMessageSettings(app,api,handle);
   mountEditorialContent(app,api,handle);
   mountClientReview(app,api,handle);
+  mountSharedClientPhone(app,api,handle);
   mountClinicalReview(app,api,handle);
   mountOperationalReports(app,api,handle);
   mountStockReconciliation(app,api,handle);

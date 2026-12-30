@@ -162,6 +162,7 @@ export type ApplicationDependencies = {
   campaignRegistration?: boolean;
   whatsappReceiver?: WhatsAppReceiver;
   smsReceiverSecret?: string;
+  deliveryChannels?: readonly ('email'|'sms'|'whatsapp')[];
   documentation?:{swaggerUi?:string};
 };
 
@@ -256,7 +257,8 @@ export function createPostgresApplication(config: ApplicationDependencies) {
     return send(res,{status:await publicDocumentStatus(repo,req.params.reference)});
   }));
   mountWorkspace(app, config.identity, config.repository, {serverless:config.vercel,uploadStore:config.privateUploads,
-    objectStore:config.privateObjects,storageUsage:config.storageUsage,documentLogo:config.documentLogo});
+    objectStore:config.privateObjects,storageUsage:config.storageUsage,documentLogo:config.documentLogo,
+    deliveryChannels:config.deliveryChannels});
   app.get('/api/health', (_req,res) => send(res, undefined, 200, 'ok'));
   app.get('/api/public/editorial',asyncHandler(async (_req,res)=>send(res,await repo.read(publicEditorialContent))));
   app.get('/api/customer/preferences/locale', customer(async (actor, _req, res) => send(res, await customers.getLocale(actor))));

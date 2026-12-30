@@ -55,12 +55,12 @@ export function areaFor(path:string) {
   if(path.startsWith('/api/workspace/settings/services'))return 'billing';
   const key=path.split('/')[3];
   if(path.endsWith('/appointments')&&key==='clients')return 'clinical';
-  if(['clients','client-links','client-merges'].includes(key)) return 'registry';
+  if(['clients','client-links','client-merges','shared-phone-reviews'].includes(key)) return 'registry';
   if(['appointments','schedules','schedule-overview','visits','pets','alerts','prescriptions','prescription-templates','prescribing','doctor-signature','files','consents','consent-templates','preventive'].includes(key)) return 'clinical';
   if(['medicines','suppliers','lots','purchases','inventory'].includes(key)) return 'inventory';
   if(['billing','invoices','payments','cash','refunds','product-returns','services'].includes(key)) return 'billing';
   if(key==='comms') return 'communications';
-  if(['reports','dashboard','commission-rates'].includes(key)) return 'reports';
+  if(['reports','dashboard','commission-rates','commission-settlements'].includes(key)) return 'reports';
 }
 
 export function mountGovernance(app:Express,api:string,handle:WorkspaceHandler,storageUsage?:()=>Promise<StorageUsage>) {

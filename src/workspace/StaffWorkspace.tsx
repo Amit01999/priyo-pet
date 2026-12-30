@@ -10,6 +10,7 @@ import Calendar from './Calendar';
 import { Billing, Pharmacy } from './BusinessScreens';
 import './workspace.css';
 import { DataFreshness, Locale, RefreshSeconds, Panel, Rows, FormFields, moneyMinor, dhakaToday, download, useCommand, useLocale, useText, useWorkspace, type Row } from './ui';
+import CommissionSettlements from './CommissionSettlements';
 import Governance, { type WorkspacePreferences } from './Governance';
 import { OperationalReports } from './Operational';
 import { WorkspaceChrome } from './WorkspaceChrome';
@@ -274,6 +275,7 @@ function Reports() {
     {key:'operations',label:t('Operations','কার্যক্রম')},
     {key:'products',label:t('Product sales','পণ্য বিক্রয়')},
     {key:'commissions',label:t('Doctor commissions','চিকিৎসকের কমিশন')},
+    {key:'commission-settlements',label:t('Commission settlements','কমিশন নিষ্পত্তি')},
   ];
   const section=useWorkspaceSection(sections);
   const [from,setFrom]=useState(()=>dhakaToday().slice(0,8)+'01');
@@ -374,10 +376,14 @@ function Reports() {
       </select></label>
     </div>
     <DataFreshness updatedAt={commission.dataUpdatedAt} isError={commission.isRefetchError}/>
+    <p className="my-2 text-sm">{t('Original accruals are grouped by the selected dates. Corrections and payouts include approved postings through the end date.',
+      'মূল কমিশন নির্বাচিত তারিখ অনুযায়ী দেখানো হয়েছে। শেষ তারিখ পর্যন্ত অনুমোদিত সমন্বয় ও পরিশোধ অন্তর্ভুক্ত আছে।')}</p>
     <Rows rows={commission.data??[]} loading={commission.isLoading} error={commission.isError} columns={[
       {field:'doctor',label:t('Doctor','চিকিৎসক')},
       breakdown==='invoice'?{field:'invoice_number',label:t('Invoice number','চালান নম্বর')}:{field:'visits',label:t('Visits','পরামর্শ')},
-      {field:'basis',type:'money',label:t('Basis','হিসাবের ভিত্তি')},{field:'commission',type:'money',label:t('Commission','কমিশন')},
+      {field:'basis',type:'money',label:t('Basis','হিসাবের ভিত্তি')},{field:'commission',type:'money',label:t('Original commission','মূল কমিশন')},
+      {field:'adjustment',type:'money',label:t('Corrections','সমন্বয়')},{field:'paid',type:'money',label:t('Paid','পরিশোধিত')},
+      {field:'payable',type:'money',label:t('Payable','বকেয়া')},
     ]} secondary={breakdown!=='doctor'?[...(breakdown==='invoice'?[{field:'issued_on',type:'date' as const,label:t('Invoice date','চালানের তারিখ')}]:[]),
       {field:'service',label:t('Service','সেবা')},{field:'rate_bps',label:t('Recorded rate (basis points)','নথিভুক্ত হার (বেসিস পয়েন্ট)')},
       {field:'rate_date',type:'date',label:t('Rate effective date','হার কার্যকর হওয়ার তারিখ')}]:undefined}/>
@@ -393,7 +399,8 @@ function Reports() {
       {name:'basisPoints',label:t('Basis points','বেসিস পয়েন্ট'),required:true,type:'number'},
       {name:'effectiveOn',label:t('Effective date','কার্যকর তারিখ'),required:true,type:'date'},
     ]} run={async v=>{await command.run('post','/commission-rates',{...v,basisPoints:Number(v.basisPoints)});}}/>
-  </Panel>}</>;
+  </Panel>}
+  {section.current==='commission-settlements'&&<CommissionSettlements/>}</>;
 }
 function Workspace({preferences,changeLanguage,languageBusy}:{preferences:WorkspacePreferences;changeLanguage:(value:'en-BD'|'bn-BD')=>void;languageBusy:boolean}) {
   const {admin,logout}=useAdminAuth();

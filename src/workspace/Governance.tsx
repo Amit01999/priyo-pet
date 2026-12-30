@@ -6,6 +6,8 @@ import { WorkspaceSections,useWorkspaceSection } from './WorkspaceSections';
 import { BusinessConfiguration,SetupWizard } from './BusinessSetup';
 import AdminShopSettings from '@/pages/admin/AdminShopSettings';
 import { AppointmentMessageSettings,EditorialSettings,OperatingPolicySettings,ServicesSettings,StorageSettings } from './SettingsPanels';
+import { SharedPhoneDecisionQueue } from './SharedPhoneReviews';
+import { CommissionSettlementSettings } from './CommissionSettlements';
 
 export type WorkspacePreferences={locale:'bn-BD'|'en-BD';clinicLabel:string;refreshSeconds:number;deniedAreas:string[];invoicePrint?:'a4'|'thermal'};
 type Settings={clinicLabel:string;defaultLocale:string;refreshSeconds:number;inventoryVelocityDays:number|null;inventoryFastUnits:number|null;
@@ -22,6 +24,7 @@ export default function Governance(){
     {key:'services',label:t('Services and pricing','সেবা ও মূল্য')},
     {key:'operating-policy',label:t('Operating policies','কার্যক্রমের নীতি')},
     {key:'appointment-messages',label:t('Appointment messages','অ্যাপয়েন্টমেন্টের বার্তা')},
+    {key:'commission-settlement',label:t('Commission settlement','কমিশন নিষ্পত্তি')},
     {key:'storage',label:t('Private storage','ব্যক্তিগত ফাইল সংরক্ষণ')},
     {key:'medical-documents',label:t('Medical file policy','চিকিৎসা ফাইলের নীতি')},
     {key:'permissions',label:t('Permissions','অনুমতি')},
@@ -48,6 +51,7 @@ export default function Governance(){
     {section.current==='services'&&<ServicesSettings/>}
     {section.current==='operating-policy'&&<OperatingPolicySettings/>}
     {section.current==='appointment-messages'&&<AppointmentMessageSettings/>}
+    {section.current==='commission-settlement'&&<CommissionSettlementSettings/>}
     {section.current==='storage'&&<StorageSettings/>}
     {section.current==='clinic-profile'&&<ClinicProfile/>}
     {section.current==='medical-documents'&&<MedicalDocumentSettings/>}
@@ -192,6 +196,7 @@ function ClientReviews(){
   const merge=useWorkspace<Row[]>('/client-merges?page='+page);
   const privacy=useWorkspace<Row[]>('/data-requests?page='+page);
   return <>
+    <SharedPhoneDecisionQueue/>
     <Panel title={t('Client merge reviews','অভিভাবকের রেকর্ড একত্র করার পর্যালোচনা')}>
       <Rows rows={merge.data??[]} loading={merge.isLoading} error={merge.isError} columns={[
         {field:'source',label:t('Archive source','যে রেকর্ড আর্কাইভ হবে')},{field:'target',label:t('Keep target','যে রেকর্ড রাখা হবে')},

@@ -16,6 +16,7 @@ import { documentDeliveryApproved } from './documentDelivery.js';
 import { customerReleaseApproved } from './customerPrivacy.js';
 import { readDispatchPolicy,readOperatingPolicy } from './operatingPolicy.js';
 import type { DocumentLogoReader } from './documentBranding.js';
+import { commissionAmountProjection, mountCommissionSettlements } from './commissionSettlements.js';
 
 const channel = z.enum(['whatsapp','sms','email']);
 const audience = z.enum(['care_reminder','operational','marketing']);
@@ -314,19 +315,25 @@ export function mountBusiness(app: Express, api: string, handle: WorkspaceHandle
     await auditWorkspace(ctx,'commission.rate_recorded','commission_rate',row.id);
     return row;
   },201));
+  mountCommissionSettlements(app,api,handle);
   app.get(api+'/reports/commissions',handle(managers,async (ctx)=>{
     const p = commissionRange.parse(ctx.req.query);
     const byInvoice=p.breakdown==='invoice';
     const byRate=p.breakdown!=='doctor';
     const summary=await ctx.tx.db.execute<{id:string;doctor:string;visits:string;basis:string;commission:string;
+      adjustment:string;paid:string;payable:string;
       service?:string;rate_bps?:number;rate_date?:string;invoice_number?:string|null;issued_on?:string|null}>(sql`
       SELECT a.public_id${byRate?sql`||':'||r.id::text`:sql``}${byInvoice?sql`||':'||i.id::text`:sql``} AS id,a.name AS doctor,
-      count(DISTINCT i.visit_id)::text AS visits,sum(e.basis_minor)::text AS basis,sum(e.amount_minor)::text AS commission
+      count(DISTINCT i.visit_id)::text AS visits,sum(e.basis_minor)::text AS basis,sum(e.amount_minor)::text AS commission,
+      sum(ledger.correction)::text AS adjustment,sum(ledger.paid)::text AS paid,
+      sum(e.amount_minor+ledger.correction-ledger.paid)::text AS payable
       ${byRate?sql`,r.service_code AS service,e.basis_points AS rate_bps,r.effective_on::text AS rate_date`:sql``}
       ${byInvoice?sql`,i.number AS invoice_number,(i.issued_at AT TIME ZONE 'Asia/Dhaka')::date::text AS issued_on`:sql``}
       FROM priyopet_workspace.commission_entries e JOIN priyopet_workspace.commission_rates r ON r.id=e.rate_id
       JOIN priyopet_identity.accounts a ON a.id=r.doctor_id JOIN priyopet_workspace.invoice_lines l ON l.id=e.line_id
       JOIN priyopet_workspace.invoices i ON i.id=l.invoice_id
+      CROSS JOIN LATERAL (${commissionAmountProjection} WHERE r.entry_id=e.id
+        AND d.decided_at < ( (${p.to}::date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')) ledger
       WHERE e.posted_at >= (${p.from}::date::timestamp AT TIME ZONE 'Asia/Dhaka')
         AND e.posted_at < ((${p.to}::date+1)::timestamp AT TIME ZONE 'Asia/Dhaka')
       ${p.doctorId?sql`AND a.public_id=${p.doctorId}`:sql``}
@@ -342,7 +349,10 @@ export function mountBusiness(app: Express, api: string, handle: WorkspaceHandle
         {key:'rate_date',header:bn?'কার্যকর তারিখ':'Rate effective date'}]:[]),
       ...(!byInvoice?[{key:'visits',header:bn?'পরামর্শ':'Visits'}]:[]),
       {key:'basis',header:bn?'স্বীকৃত হিসাবের ভিত্তি (পয়সা)':'Recognized basis (poisha)'},
-      {key:'commission',header:bn?'কমিশন (পয়সা)':'Commission (poisha)'}];
+      {key:'commission',header:bn?'মূল কমিশন (পয়সা)':'Original commission (poisha)'},
+      {key:'adjustment',header:bn?'সমন্বয় (পয়সা)':'Corrections (poisha)'},
+      {key:'paid',header:bn?'পরিশোধিত (পয়সা)':'Paid (poisha)'},
+      {key:'payable',header:bn?'বকেয়া কমিশন (পয়সা)':'Payable (poisha)'}];
     if(p.format==='pdf'){
       ctx.res.set({'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="commissions.pdf"'});
       return workspacePdf(bn?'চিকিৎসকের কমিশন':'Doctor commissions',[p.from+' – '+p.to,

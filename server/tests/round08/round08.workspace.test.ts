@@ -304,6 +304,65 @@ it('registers a family, warns on normalized duplicates and protects the private 
   ]));
 });
 
+it('reviews and consumes a shared mobile exception once without linking distinct people or inheriting consent',async()=>{
+  const {pool}=connection;
+  const path='/shared-phone-reviews';
+  const settingsPath='/settings/system';
+  const prior=(await pool.query("SELECT * FROM priyopet_workspace.workspace_settings WHERE key='workspace'")).rows[0];
+  const current=await data('superadmin','get',settingsPath);
+  const phone='019'+String(parseInt(run,16)%100_000_000).padStart(8,'0');
+  const otherNumber='016'+phone.slice(3);
+  const applicant={name:'Separate family member '+run,phone};
+  const opts={name:applicant.name,phone:'+88'+phone,evidenceReference:'Synthetic identity case '+run,evidenceChecked:true};
+  const canonical='PRIYOPET_SQL_CANONICAL_CLIENT_PHONE_APPROVED';
+  const shared='PRIYOPET_SQL_SHARED_CLIENT_PHONE_APPROVED';
+  const oldCanonical=process.env[canonical],oldShared=process.env[shared];
+  try{
+    const holder=await data('receptionist','post','/clients',{name:'Shared number holder '+run,phone});
+    await data('receptionist','post','/clients/'+holder.id+'/consent',{channel:'sms',purpose:'operational',allowed:true});
+    process.env[canonical]='1';
+    delete process.env[shared];
+    await data('superadmin','patch',settingsPath,{revision:current.revision,settings:{...current.settings,clientPhonePolicy:'block-new'}});
+    await call('receptionist','post','/clients',applicant).expect(409);
+    const review=await data('receptionist','post',path,opts);
+    await call('receptionist','post',path,opts).expect(409);
+    const publicFields=await data('receptionist','get',path);
+    expect(publicFields.items.find((row:{id:string})=>row.id===review.id)).not.toHaveProperty('evidence_reference');
+    const other=await data('desk','get',path);
+    expect(other.items.some((row:{id:string})=>row.id===review.id)).toBe(false);
+    const admin=await data('admin','get',path);
+    expect(admin.items.find((row:{id:string})=>row.id===review.id)).toMatchObject({holder_count:1,evidence_reference:opts.evidenceReference});
+    const approve={decision:'approved',evidenceChecked:true};
+    await call('manager','get',path).expect(403);
+    await call('receptionist','post',path+'/'+review.id+'/decision',approve).expect(403);
+    await call('admin','post',path+'/'+review.id+'/decision',approve).expect(403);
+    process.env[shared]='1';
+    await call('admin','post',path+'/'+review.id+'/decision',approve).expect(200);
+    await call('desk','post','/clients',{...applicant,phoneApprovalId:review.id}).expect(409);
+    await call('receptionist','post','/clients',{...applicant,name:'Wrong applicant',phoneApprovalId:review.id}).expect(409);
+    const approvals=await Promise.allSettled([0,1].map(()=>call('receptionist','post','/clients',{...applicant,phoneApprovalId:review.id})));
+    const responses=approvals.map(item=>item.status==='fulfilled'?item.value:null);
+    expect(responses.map(item=>item?.status).sort()).toEqual([201,409]);
+    const created=responses.find(item=>item?.status===201)?.body.data;
+    expect(created).toMatchObject({duplicatePhone:true});
+    const {rows}=await pool.query(`SELECT c.linked_customer,(SELECT count(*)::int FROM priyopet_workspace.consent_events e
+      WHERE e.client_id=c.id) AS consents FROM priyopet_workspace.clients c WHERE c.id=$1`,[created.id]);
+    expect(rows).toEqual([{linked_customer:null,consents:0}]);
+    const move=await data('receptionist','post','/clients',{name:'Existing family member '+run,phone:otherNumber});
+    const pending=await data('receptionist','post',path,{...opts,name:'Existing family member '+run,targetId:move.id});
+    await call('admin','post',path+'/'+pending.id+'/decision',approve).expect(200);
+    await call('receptionist','patch','/clients/'+move.id,{revision:0,address:'Client revision changed'}).expect(200);
+    await call('receptionist','patch','/clients/'+move.id,{revision:1,phone,phoneApprovalId:pending.id}).expect(409);
+    await call('admin','post',path+'/'+pending.id+'/decision',{decision:'revoked',evidenceChecked:true}).expect(200);
+  }finally{
+    if(oldCanonical===undefined)delete process.env[canonical];else process.env[canonical]=oldCanonical;
+    if(oldShared===undefined)delete process.env[shared];else process.env[shared]=oldShared;
+    await pool.query("DELETE FROM priyopet_workspace.workspace_settings WHERE key='workspace'");
+    if(prior)await pool.query(`INSERT INTO priyopet_workspace.workspace_settings(key,value,revision,updated_by,updated_at)
+      VALUES($1,$2,$3,$4,$5)`, [prior.key,prior.value,prior.revision,prior.updated_by,prior.updated_at]);
+  }
+});
+
 it('serializes two receptionists, protects rescheduling and restricts clinical history to the assigned doctor',async()=>{
   const schedule=await data('manager','post','/schedules',{doctorId,...interval('08:00','11:00')});
   const input={scheduleId:schedule.id,petId,...interval('08:00','08:30'),reason:'Synthetic consultation'};
@@ -470,6 +529,61 @@ it('posts a single mixed invoice with FEFO and an independently reconciled servi
   }
   await call('desk','get',path+'/pdf').expect(404);
   await call('receptionist','get','/reports/commissions?from='+day()+'&to='+day()).expect(403);
+});
+
+it('posts independently reviewed commission corrections and payouts without rewriting the original calculation',async()=>{
+  const {pool}=connection;
+  const entries='/commission-settlements/entries',requests='/commission-settlements/requests',settings='/settings/commission-settlement';
+  const prior=(await pool.query("SELECT * FROM priyopet_workspace.workspace_settings WHERE key='commission_settlement_policy'")).rows[0];
+  const env='PRIYOPET_SQL_COMMISSION_SETTLEMENT_APPROVED',old=process.env[env];
+  delete process.env[env];
+  const {rows:[entry]}=await pool.query<{id:string}>(`SELECT e.id FROM priyopet_workspace.commission_entries e
+    JOIN priyopet_workspace.invoice_lines l ON l.id=e.line_id WHERE l.invoice_id=$1`,[invoiceId]);
+  const make=(kind:string,amount:string,evidenceReference:string)=>({
+    entryId:entry.id,requestKey:randomUUID(),kind,amount,evidenceReference,rationale:'Synthetic commission review',
+  });
+  const post={decision:'posted',evidenceChecked:true};
+  try {
+    await call('receptionist','get',entries).expect(403);
+    await call('doctor','get',requests).expect(403);
+    const policy=await data('admin','get',settings);
+    const patch={revision:policy.revision,value:{allowCorrections:true,allowPayouts:true}};
+    await call('admin','patch',settings,patch).expect(403);
+    await call('superadmin','patch',settings,patch).expect(403);
+    const correction=make('correction','-1.00','REV-'+run);
+    await call('manager','post',requests,correction).expect(403);
+    process.env[env]='1';
+    await data('superadmin','patch',settings,patch);
+    await call('superadmin','patch',settings,patch).expect(409);
+    const proposal=await data('manager','post',requests,correction);
+    expect(await data('manager','post',requests,correction)).toEqual(proposal);
+    await call('manager','post',requests,{...correction,amount:'-2'}).expect(409);
+    await call('admin','post',requests+'/'+proposal.id+'/decision',post).expect(403);
+    await call('superadmin','post',requests+'/'+proposal.id+'/decision',post).expect(200);
+    await call('superadmin','post',requests+'/'+proposal.id+'/decision',post).expect(200);
+    const self=await data('superadmin','post',requests,make('correction','1.00','SELF-'+run));
+    await call('superadmin','post',requests+'/'+self.id+'/decision',post).expect(403);
+    const one=await data('manager','post',requests,make('payout','7.00','VOUCHER-'+run+'-one'));
+    const two=await data('manager','post',requests,make('payout','7.00','VOUCHER-'+run+'-two'));
+    const race=await Promise.all([one,two].map(row=>call('superadmin','post',requests+'/'+row.id+'/decision',post)));
+    expect(race.map(result=>result.status).sort()).toEqual([200,409]);
+    const winning=race[0].status===200?'one':'two';
+    const repeated=await data('manager','post',requests,make('payout','1.00',('VOUCHER-'+run+'-'+winning).toLowerCase()));
+    await call('superadmin','post',requests+'/'+repeated.id+'/decision',post).expect(409);
+    const overcorrect=await data('manager','post',requests,make('correction','-2.00','TOO-MUCH-'+run));
+    await call('superadmin','post',requests+'/'+overcorrect.id+'/decision',post).expect(409);
+    const updated=await data('manager','get',entries+'?entryId='+entry.id);
+    expect(updated.items).toMatchObject([{amount_minor:'900',correction_minor:'-100',paid_minor:'700',payable_minor:'100'}]);
+    const report=await data('manager','get','/reports/commissions?from='+day()+'&to='+day()+'&serviceCode=SRV-'+run);
+    expect(report).toMatchObject([{commission:'900',adjustment:'-100',paid:'700',payable:'100'}]);
+    await expect(pool.query('UPDATE priyopet_workspace.commission_entries SET amount_minor=0 WHERE id=$1',[entry.id]))
+      .rejects.toMatchObject({code:'55000'});
+  }finally{
+    if(old===undefined)delete process.env[env];else process.env[env]=old;
+    await pool.query("DELETE FROM priyopet_workspace.workspace_settings WHERE key='commission_settlement_policy'");
+    if(prior)await pool.query(`INSERT INTO priyopet_workspace.workspace_settings(key,value,revision,updated_by,updated_at)
+      VALUES($1,$2,$3,$4,$5)`,[prior.key,prior.value,prior.revision,prior.updated_by,prior.updated_at]);
+  }
 });
 
 it('records partial payment once, scopes positive balances, settles and closes the actual drawer',async()=>{
@@ -921,12 +1035,14 @@ it('updates ordinary service prices while keeping draft snapshots and applies th
   await withWorkspaceSetting('operating_policy',async()=>{
     const policyPath='/settings/operating-policy';
     const old=await data('admin','get',policyPath);
+    expect(old.deliveryConfigured).toEqual({email:false,sms:false,whatsapp:false});
     const value={...old.value,invoicePrefix:'FIXTURE',invoicePrint:'thermal',maximumDiscountBps:1000,
       maximumRefundMinor:'1000',expiryAlertDays:65,allowOnlineRegistration:false};
     await call('admin','patch',policyPath,{revision:old.revision,value}).expect(403);
     await call('superadmin','patch',policyPath,{revision:old.revision,value:{...value,expiryAlertDays:59}}).expect(400);
     const updated=await data('superadmin','patch',policyPath,{revision:old.revision,value});
     expect(updated.value.expiryAlertDays).toBe(65);
+    expect(updated.deliveryConfigured.sms).toBe(false);
     await request(app).post('/api/customer/auth/register').send({name:'Blocked fixture',email:'paused.'+run+'@example.test',password}).expect(403);
     expect((await data('receptionist','get','/preferences')).invoicePrint).toBe('thermal');
 

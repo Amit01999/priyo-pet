@@ -31,6 +31,16 @@ BEGIN
       priyopet_workspace.prescription_signature_evidence FROM priyopet_release_runtime;
     GRANT UPDATE (retired_at) ON priyopet_workspace.doctor_signature_versions TO priyopet_release_runtime;
   END IF;
+  IF to_regclass('priyopet_workspace.shared_client_phone_reviews') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE ON priyopet_workspace.shared_client_phone_reviews FROM priyopet_release_runtime;
+    GRANT UPDATE (decision, decided_by, decided_at, revoked_by, revoked_at, applied_client_id, applied_at)
+      ON priyopet_workspace.shared_client_phone_reviews TO priyopet_release_runtime;
+  END IF;
+  IF to_regclass('priyopet_workspace.commission_settlement_requests') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE ON priyopet_workspace.commission_settlement_requests,
+      priyopet_workspace.commission_settlement_decisions, priyopet_workspace.commission_rates,
+      priyopet_workspace.commission_entries FROM priyopet_release_runtime;
+  END IF;
 END
 $$;
 COMMIT;

@@ -8,6 +8,7 @@ import {describe,expect,it} from 'vitest';
 import {inspectAtlasExceptions,type AtlasData} from '../../scripts/atlas-conversion.js';
 import {readOnlyAtlasRoles,validateManualAtlasFence,writableAtlasPrincipals,type AtlasUser} from '../../scripts/atlas-writer-fence.js';
 import {validateAtlasDispositions} from '../../scripts/atlas-dispositions.js';
+import {captureDirectSource,directApproval,parseDirectManifest,verifyDirectSource} from '../../scripts/atlas-direct-source.js';
 
 function account(username:string,roleName:string,cluster='fixture'):AtlasUser {
   return {username,databaseName:'admin',roles:[{roleName,databaseName:'priyopet'}],scopes:[{type:'CLUSTER',name:cluster}]};
@@ -96,5 +97,40 @@ describe('Atlas writer cutover and exception handling',()=>{
     expect(result.orphanCarts).toEqual([{sourceId:'legacy-cart',missingCustomerId:'absent',lines:1}]);
     expect(result.images).toEqual([{sourceProduct:'product',position:0,code:'missing_paired_registration'}]);
     expect(result.counts).toEqual({orphanCarts:1,distinctMissingCustomers:1,unconfirmedImages:1,sourceMovements:0});
+  });
+
+  it('binds a direct import to the exact frozen BSON, indexes and reviewer fence without writing a data archive',async()=>{
+    const daemon=await MongoMemoryServer.create({instance:{storageEngine:'wiredTiger'},binary:{version:'7.0.24'}});
+    const client=new mongo.MongoClient(daemon.getUri('priyopet'),{retryWrites:false,readPreference:'primary'});
+    try{
+      const db=client.db('priyopet');
+      const id=new mongo.ObjectId();
+      for(const name of ['admins','appointments','campaigns','customers','orders','products'])
+        await db.createCollection(name);
+      await db.collection('products').insertOne({_id:id,amount:mongo.Decimal128.fromString('100.10'),name:'Synthetic product'});
+      await db.collection('products').createIndex({name:1},{name:'fixture_product_name'});
+      const fence=async()=>({fingerprint:'a'.repeat(64)});
+      const result=await captureDirectSource(db,fence);
+      expect(result.data.products).toEqual([{_id:id.toHexString(),amount:'100.10',name:'Synthetic product'}]);
+      expect(result.manifest.inventory.products).toEqual({documents:1,indexes:2});
+      expect(parseDirectManifest(result.manifest)).toEqual(result.manifest);
+      expect(()=>parseDirectManifest({...result.manifest,rawBytes:result.manifest.rawBytes+1})).toThrow('did not match');
+      expect(()=>directApproval(result.manifest,'b'.repeat(64))).toThrow('exact frozen-source digest');
+      expect(()=>directApproval(result.manifest,result.manifest.approvedDigest)).not.toThrow();
+      await expect(verifyDirectSource(db,fence,result.manifest)).resolves.toBeUndefined();
+      await expect(verifyDirectSource(db,async()=>({fingerprint:'b'.repeat(64)}),result.manifest)).rejects.toThrow('identity changed');
+      await db.collection('products').updateOne({_id:id},{$set:{name:'Same count, different content'}});
+      await expect(verifyDirectSource(db,fence,result.manifest)).rejects.toThrow('content changed');
+      const next=await captureDirectSource(db,fence);
+      expect(next.manifest.approvedDigest).not.toBe(result.manifest.approvedDigest);
+      await db.collection('products').dropIndex('fixture_product_name');
+      await db.collection('products').createIndex({name:-1},{name:'fixture_product_name'});
+      await expect(verifyDirectSource(db,fence,next.manifest)).rejects.toThrow('content changed');
+      await db.createCollection('unclassified_fixture');
+      await expect(captureDirectSource(db,fence)).rejects.toThrow('Unclassified Atlas collection');
+    }finally{
+      await client.close();
+      await daemon.stop();
+    }
   });
 });

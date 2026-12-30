@@ -5,6 +5,7 @@ import { createIdentityService } from '../identity/service.js';
 import { postgresCommerceRepository } from '../commerce/repository.js';
 import { createPostgresApplication } from './app.js';
 import { approvedAppointmentMessaging } from './communicationQueue.js';
+import { latestWorkspaceMigration } from '../workspaceMigrations.js';
 import { localProductFiles } from './localProductFiles.js';
 import { approvedB2ProductFiles,b2ProductFiles } from './b2ProductFiles.js';
 import { createB2Media } from './b2Media.js';
@@ -67,7 +68,7 @@ export async function initializeVercelApplication(env = process.env) {
           AND EXISTS(SELECT 1 FROM priyopet_workspace.schema_versions WHERE name=$5) AS ready
           FROM pg_roles r WHERE r.rolname=current_user`,
         values: [config.database.database, config.database.user, config.profile, readOnly,
-          readOnly ? '0036_customer_locale.sql' : '0040_doctor_signatures.sql'],
+          readOnly ? '0036_customer_locale.sql' : latestWorkspaceMigration],
         query_timeout: 5000,
       };
       const { rows } = await pool.query<{ ready: boolean }>(query);
@@ -94,6 +95,7 @@ export async function initializeVercelApplication(env = process.env) {
       campaignRegistration: config.campaignRegistration, privateUploads,
       privateObjects:preview||backblaze||env.PRIYOPET_SQL_PRIVATE_OBJECT_READ_APPROVED==='1'?privateObjects:null,
       whatsappReceiver: providers?.whatsappReceiver, smsReceiverSecret: providers?.smsReceiverSecret,
+      deliveryChannels:config.cronSecret ? dispatch?.policy.channels : undefined,
       scheduled: config.cronSecret ? serverlessMaintenance(repository, config.cronSecret) : undefined,
       delivery: config.cronSecret && dispatch ? serverlessMaintenance(repository, config.cronSecret, async repo => [
         await recordAutomation(repo, 'hosted_dispatch', () => runWorkspaceDispatchBatch(repo, dispatch.transport, dispatch.policy, 1)),

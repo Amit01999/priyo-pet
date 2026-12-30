@@ -26,10 +26,13 @@ export async function readDispatchPolicy(tx:Scope) {
   return (await readOperatingPolicy(tx)).value.notificationChannels;
 }
 
-export function mountOperatingPolicy(app:Express,api:string,handle:WorkspaceHandler) {
+export function mountOperatingPolicy(app:Express,api:string,handle:WorkspaceHandler,
+  deliveryChannels:readonly (typeof channels)[number][] = []) {
   const path=api+'/settings/operating-policy';
   const admins=['admin','superadmin'] as const;
-  app.get(path,handle(admins,({tx})=>readOperatingPolicy(tx)));
+  const deliveryConfigured={email:deliveryChannels.includes('email'),sms:deliveryChannels.includes('sms'),
+    whatsapp:deliveryChannels.includes('whatsapp')};
+  app.get(path,handle(admins,async ({tx})=>({...await readOperatingPolicy(tx),deliveryConfigured})));
   app.patch(path,handle(admins,async ctx=>{
     const input=saveOperatingPolicy.parse(ctx.req.body);
     await ctx.tx.db.execute(sql`SELECT pg_advisory_xact_lock(30901,25)`);
@@ -41,6 +44,6 @@ export function mountOperatingPolicy(app:Express,api:string,handle:WorkspaceHand
       throw Forbidden('Only a superadmin can change financial limits or notification availability');
     const saved=await saveWorkspaceRecord(ctx,key,input.revision,next);
     await auditWorkspace(ctx,'operating_policy.updated','workspace',undefined,{before:{...old,revision:current.revision},after:{...saved.value,revision:saved.revision}});
-    return saved;
+    return {...saved,deliveryConfigured};
   }));
 }

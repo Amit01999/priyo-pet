@@ -6,15 +6,14 @@ import { createConnection } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { parseEnv } from 'node:util';
 import { mongo } from 'mongoose';
 import { inspectAtlasExceptions, readAtlasData } from './atlas-conversion.js';
 import { inspectAtlasFence, requireAtlasFence } from './atlas-writer-fence.js';
 import { inspectNeonProductionMigration, openNeonProductionMigration, runAtlasMigration } from './atlas-hosted-migration.js';
 import { recordAtlasDispositions } from './atlas-dispositions.js';
 import { copyAtlasB2Images } from './atlas-b2-images.js';
+import { atlasSourceDatabase as sourceDatabase, sourceConnection } from './atlas-source-connection.js';
 
-const sourceDatabase = 'priyopet';
 const restoreDatabase = 'priyopet_atlas_rehearsal';
 const essentialCollections = ['admins', 'appointments', 'campaigns', 'customers', 'orders', 'products'];
 
@@ -83,21 +82,6 @@ async function contentDigest(db:mongo.Db, entries:Inventory) {
     if(scanned!==entries[name].documents)throw new Error('Source content changed while calculating its archive digest');
   }
   return hash.digest('hex');
-}
-
-async function sourceConnection() {
-  const path = resolve('.env');
-  const raw = parseEnv(await readFile(path, 'utf8')).MONGODB_URI;
-  const url = URL.parse(raw ?? '');
-  if (!raw || !url || url.protocol !== 'mongodb+srv:' || !url.hostname.endsWith('.mongodb.net') ||
-      url.pathname !== '/' + sourceDatabase || !url.username || !url.password || url.hash || url.port ||
-      [...url.searchParams].some(([key, value]) => /^(tls|ssl)$/i.test(key) && value.toLowerCase() !== 'true' ||
-        /^(tlsInsecure|tlsAllowInvalidCertificates|tlsAllowInvalidHostnames|directConnection)$/i.test(key) && value.toLowerCase() !== 'false')) {
-    throw new Error('Verify the existing Atlas SRV and explicit PriyoPet database in server/.env');
-  }
-  const client = new mongo.MongoClient(raw, { retryWrites: false, readPreference: 'primary', serverSelectionTimeoutMS: 10_000,
-    appName: 'PriyoPetAtlasReadOnlyRehearsal' });
-  return { client, uri: raw };
 }
 
 async function executable(key: string) {

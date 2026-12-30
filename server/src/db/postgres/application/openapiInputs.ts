@@ -30,6 +30,8 @@ import {finishSetupInput,saveBusinessSettings,saveSetupProgress} from './busines
 import {saveOperatingPolicy} from './operatingPolicy.js';
 import {saveAppointmentMessages} from './appointmentMessageSettings.js';
 import {issuePrescriptionInput,signatureInput,signatureRevision} from './doctorSignatures.js';
+import {sharedPhoneInputs} from './sharedClientPhone.js';
+import {commissionSettlementInputs} from './commissionSettlements.js';
 import {editorialTargets,saveHomepage,savePlacement} from './editorialContent.js';
 import {updateService} from './extensions.js';
 import {webReturnInput,webReturnReview} from './webReturns.js';
@@ -220,6 +222,9 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('post',workspace+'/visits/{id}/preventive',{params,body:clinicInputs.preventive});
   map('get',workspace+'/preventive/due',{queryOptions:[clinicInputs.dueCare,clinicInputs.dueState]});
   map('get',workspace+'/clients',{query:registryInputs.directory});
+  map('get',workspace+'/shared-phone-reviews',{query:sharedPhoneInputs.reviewQueue});
+  map('post',workspace+'/shared-phone-reviews',{body:sharedPhoneInputs.caseInput});
+  map('post',workspace+'/shared-phone-reviews/{id}/decision',{params,body:sharedPhoneInputs.decisionInput});
   map('post',workspace+'/clients',{body:registryInputs.createClient});
   map('get',workspace+'/clients/{id}',{params});
   map('patch',workspace+'/clients/{id}',{params,body:registryInputs.editClient});
@@ -256,6 +261,10 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('get',workspace+'/audit',{query:auditDirectory});
   map('get',workspace+'/staff',{query:staffDirectory});
   map('get',workspace+'/reports/commissions',{query:commissionRange});
+  map('get',workspace+'/commission-settlements/entries',{query:commissionSettlementInputs.listing});
+  map('get',workspace+'/commission-settlements/requests',{query:commissionSettlementInputs.requestListing});
+  map('post',workspace+'/commission-settlements/requests',{body:commissionSettlementInputs.requestInput});
+  map('post',workspace+'/commission-settlements/requests/{id}/decision',{params,body:commissionSettlementInputs.decisionInput});
   map('get',workspace+'/reports/products',{query:productReportInput});
   map('get',workspace+'/medicines',{query:pagination});
   map('post',workspace+'/medicines',{body:inventoryInputs.medicine});
@@ -280,6 +289,7 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('patch',workspace+'/settings/setup-progress',{body:saveSetupProgress});
   map('patch',workspace+'/settings/operating-policy',{body:saveOperatingPolicy});
   map('patch',workspace+'/settings/appointment-messages',{body:saveAppointmentMessages});
+  map('patch',workspace+'/settings/commission-settlement',{body:commissionSettlementInputs.policyInput});
   map('patch',workspace+'/doctor-signature',{body:signatureInput});
   map('delete',workspace+'/doctor-signature',{body:signatureRevision});
   map('post',workspace+'/prescriptions/{id}/issue',{params:{id:uuid},body:issuePrescriptionInput});

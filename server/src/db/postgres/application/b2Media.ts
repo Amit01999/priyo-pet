@@ -67,12 +67,14 @@ export function createB2Media({client,bucket,prefix=''}:ObjectStorageConfigurati
     const response=await client.send(new HeadObjectCommand(target(key)),{abortSignal:AbortSignal.timeout(5000)});
     return {...metadata(response),version:response.VersionId};
   }
-  async function read(key:string,expected?:{bytes:number;checksum:string}) {
-    const response=await client.send(new GetObjectCommand(target(key)),{abortSignal:AbortSignal.timeout(8000)});
+  async function read(key:string,expected?:{bytes:number;checksum:string;version?:string}) {
+    const response=await client.send(new GetObjectCommand({...target(key),...(expected?.version?{VersionId:expected.version}:{})}),
+      {abortSignal:AbortSignal.timeout(8000)});
     let verified:ReturnType<typeof metadata>;
     try {
       verified=metadata(response);
       if(expected&&(verified.bytes!==expected.bytes||verified.checksum!==expected.checksum))throw new Error('Image integrity mismatch');
+      if(expected?.version&&response.VersionId!==expected.version)throw new Error('Image version mismatch');
     } catch(error) {
       if(response.Body&&'destroy' in response.Body)response.Body.destroy();
       throw error;
@@ -80,7 +82,8 @@ export function createB2Media({client,bucket,prefix=''}:ObjectStorageConfigurati
     return {...verified,data:await readCheckedPrivateObject(response,verified,verified.type)};
   }
   async function remove({key,version}:StoredVersion) {
-    await client.send(new DeleteObjectCommand({...target(key),...(version?{VersionId:version}:{})}),{abortSignal:AbortSignal.timeout(5000)});
+    if(!version||version==='null')throw new Error('An exact private object version is required for cleanup');
+    await client.send(new DeleteObjectCommand({...target(key),VersionId:version}),{abortSignal:AbortSignal.timeout(5000)});
   }
   return {put,head,read,remove};
 }

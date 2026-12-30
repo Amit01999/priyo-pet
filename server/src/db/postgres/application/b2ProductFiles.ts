@@ -19,12 +19,13 @@ export function b2ProductFiles(repository:CommerceRepository,origin:string,store
     const id=imageId.safeParse(req.params.id);
     const width=imageWidth.safeParse(req.query.width??'1280');
     if(!id.success||!width.success)throw NotFound();
-    const asset=await repository.read(async tx=>(await tx.db.execute<{bytes:string;checksum:string}>(sql`
-      SELECT size_bytes::text AS bytes,content_hash AS checksum FROM priyopet_files.assets
+    const asset=await repository.read(async tx=>(await tx.db.execute<{bytes:string;checksum:string;version:string|null}>(sql`
+      SELECT size_bytes::text AS bytes,content_hash AS checksum,object_version AS version FROM priyopet_files.assets
       WHERE provider=${b2PublicProvider} AND provider_key=${id.data} AND purpose='product' AND visibility='public'
         AND state='Available' AND ownership='attested'`)).rows[0]);
     if(!asset)throw NotFound();
-    const item=await store.read(imageKey(id.data,width.data),width.data==='1280'?{bytes:Number(asset.bytes),checksum:asset.checksum}:undefined);
+    const item=await store.read(imageKey(id.data,width.data),width.data==='1280'?
+      {bytes:Number(asset.bytes),checksum:asset.checksum,version:asset.version??undefined}:undefined);
     if(item.type!=='image/webp')throw NotFound();
     res.set({'Content-Type':item.type,'Cache-Control':'public, max-age=60, s-maxage=300',
       'Cross-Origin-Resource-Policy':'same-site','X-Content-Type-Options':'nosniff',ETag:'"'+item.checksum+'"'});
