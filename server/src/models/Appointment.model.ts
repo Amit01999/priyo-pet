@@ -9,6 +9,8 @@ import {
   APPOINTMENT_SOURCE,
   PAYMENT_STATUS,
   PAYMENT_METHODS,
+  type BookingStatus,
+  type PaymentStatus,
 } from '../config/constants.js';
 
 const appointmentSchema = new Schema(
@@ -123,7 +125,7 @@ export interface AppointmentDoc {
   appointmentDate: string;
   appointmentTime: string;
   slotNumber: number;
-  bookingStatus: string;
+  bookingStatus: BookingStatus;
   notes: string;
   source: string;
   isActive: boolean;
@@ -131,7 +133,7 @@ export interface AppointmentDoc {
   paymentAmount: number;
   paymentReference: string;
   paymentConfirmedByUser: boolean;
-  paymentStatus: string;
+  paymentStatus: PaymentStatus;
   verifiedBy?: Types.ObjectId;
   verifiedAt?: Date;
   paymentRejectionReason?: string;

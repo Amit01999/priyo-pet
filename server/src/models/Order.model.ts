@@ -1,5 +1,5 @@
 import { Schema, model, Types } from 'mongoose';
-import { ORDER_STATUS, PAYMENT_STATUS, PAYMENT_METHODS } from '../config/constants.js';
+import { ORDER_STATUS, PAYMENT_STATUS, PAYMENT_METHODS, type OrderStatus, type PaymentStatus } from '../config/constants.js';
 
 const orderItemSchema = new Schema(
   {
@@ -91,7 +91,7 @@ orderSchema.index({ customerId: 1, checkoutInProgress: 1 }, {
 orderSchema.index({ stockRestorationStatus: 1, updatedAt: -1 });
 orderSchema.index({ checkoutState: 1, updatedAt: -1 });
 
-export const publishedOrders = { checkoutState: { $nin: ['Validating', 'Reserving', 'Aborting', 'Aborted'] } };
+export const publishedOrders = { checkoutState: { $nin: ['Validating', 'Reserving', 'Aborting', 'Aborted'] as const } };
 
 export interface OrderItemSnapshot {
   productId: Types.ObjectId;
@@ -125,12 +125,12 @@ export interface OrderDoc {
   subtotal: number;
   deliveryCharge: number;
   total: number;
-  orderStatus: string;
+  orderStatus: OrderStatus;
   paymentMethod: string;
   paymentAmount: number;
   paymentReference: string;
   paymentConfirmedByUser: boolean;
-  paymentStatus: string;
+  paymentStatus: PaymentStatus;
   verifiedBy?: Types.ObjectId;
   verifiedAt?: Date;
   paymentRejectionReason?: string;

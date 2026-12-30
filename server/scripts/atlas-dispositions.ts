@@ -29,7 +29,7 @@ export function validateAtlasDispositions(input:unknown, archiveSha256:string, f
 const evidence=z.object({archiveSha256:digest,findings:z.array(finding)}).strict();
 
 export async function recordAtlasDispositions(restoredName:string,env=process.env) {
-  if(!/^(?:restored|direct-run)-[a-zA-Z0-9]{6}$/.test(restoredName))throw new Error('Select a restricted archive review directory');
+  if(!/^(?:restored|direct|direct-run)-[a-zA-Z0-9]{6}$/.test(restoredName))throw new Error('Select a restricted migration review directory');
   const root=await realpath(resolve('postgres.local','atlas-round93'));
   const directory=await realpath(join(root,restoredName));
   if(dirname(directory)!==root)throw new Error('Review is outside the protected archive directory');
