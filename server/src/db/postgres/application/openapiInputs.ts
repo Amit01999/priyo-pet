@@ -1,4 +1,6 @@
 import {z} from 'zod';
+import {webClinicInputs} from './publicClinic.js';
+import {saveSmsEvents,smsCampaignLink} from './smsEvents.js';
 import {loginSchema} from '../../../validators/auth.validators.js';
 import {customerLoginSchema,registerSchema,updateCustomerProfileSchema} from '../../../validators/customerAuth.validators.js';
 import {addCartItemSchema,removeCartItemSchema,updateCartItemSchema} from '../../../validators/cart.validators.js';
@@ -167,6 +169,12 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('patch',appointments+'/{id}/reject-payment',{params:{id:objectId},body:rejectPaymentSchema,bodyOptional:true});
   const workspace='/api/workspace';
   const params={id:uuid};
+  map('get','/api/public/clinic/slots',{query:webClinicInputs.availability},false);
+  map('post','/api/customer/appointments',{body:webClinicInputs.request});
+  map('patch',workspace+'/settings/public-clinic/{id}',{params:{id:objectId},body:webClinicInputs.publication});
+  map('patch',workspace+'/schedules/{id}/blocks',{params,body:webClinicInputs.blockChange});
+  map('patch',workspace+'/medicines/{id}/online',{params,body:z.object({
+    policy:z.enum(['hidden','prescription','approved']),revision:z.number().int().nonnegative()}).strict()});
   map('get',workspace+'/schedules',{query:clinicInputs.scheduleQuery});
   map('post',workspace+'/schedules',{body:clinicInputs.schedule});
   map('delete',workspace+'/schedules/{id}',{params});
@@ -251,6 +259,8 @@ export function applyValidatedRequestContracts(paths:Paths) {
   map('patch',workspace+'/settings/setup-progress',{body:saveSetupProgress});
   map('patch',workspace+'/settings/operating-policy',{body:saveOperatingPolicy});
   map('patch',workspace+'/settings/appointment-messages',{body:saveAppointmentMessages});
+  map('patch',workspace+'/settings/sms-events',{body:saveSmsEvents});
+  map('post',workspace+'/settings/sms-events/campaign-link',{body:smsCampaignLink});
   map('patch',workspace+'/settings/commission-settlement',{body:commissionSettlementInputs.policyInput});
   map('patch',workspace+'/doctor-signature',{body:signatureInput});
   map('delete',workspace+'/doctor-signature',{body:signatureRevision});

@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, ShoppingBag, ShoppingCart, UserCircle, LogOut, ChevronRight, Loader2 } from 'lucide-react';
+import {postgresWorkspace} from '@/lib/api/publicClient';
+import { CalendarDays, LayoutDashboard, ShoppingBag, ShoppingCart, UserCircle, LogOut, ChevronRight, Loader2 } from 'lucide-react';
 import {
   Sidebar,
   SidebarContent,
@@ -30,6 +31,7 @@ import logo from '../../../public/logo1.png';
 
 const NAV_ITEMS = [
   { to: '/account', en:'Overview',bn:'ওভারভিউ', icon: LayoutDashboard, end: true },
+  ...(postgresWorkspace?[{to:'/account/appointments',en:'My appointments',bn:'আমার অ্যাপয়েন্টমেন্ট',icon:CalendarDays,end:false}]:[]),
   { to: '/account/orders', en:'My orders',bn:'আমার অর্ডার', icon: ShoppingBag, end: false },
   { to: '/account/cart', en:'Cart',bn:'কার্ট', icon: ShoppingCart, end: false },
   { to: '/account/profile', en:'Profile',bn:'প্রোফাইল', icon: UserCircle, end: false },

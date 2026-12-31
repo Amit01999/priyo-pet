@@ -368,14 +368,17 @@ export default function Calendar() {
   function interval(values:Record<string,string>) {
     return {startsAt:dateInDhaka(values.startsAt),endsAt:dateInDhaka(values.endsAt)};
   }
+  const dateLabel=(s:string)=>new Date(s).toLocaleString(locale,{timeZone:'Asia/Dhaka',dateStyle:'short',timeStyle:'short'});
   const appointmentAction=(row:Row)=>
         <div className="flex justify-end gap-1">
+          {desk&&row.status==='requested'&&<Button size="sm" disabled={command.busy}
+            onClick={()=>command.run('patch','/appointments/'+row.id+'/status',{status:'scheduled',revision:row.revision})}>{t('Confirm request','অনুরোধ নিশ্চিত করুন')}</Button>}
           {desk&&row.status==='scheduled'&&<><Button size="sm" variant="outline" disabled={command.busy}
             onClick={()=>command.run('patch','/appointments/'+row.id+'/status',{status:'checked_in',revision:row.revision})}>{t('Check in','উপস্থিত')}</Button>
             <Button size="sm" variant="outline" onClick={()=>setReschedule(row)}>{t('Reschedule','সময় পরিবর্তন')}</Button>
             <Button size="sm" variant="ghost" disabled={command.busy}
               onClick={()=>command.run('patch','/appointments/'+row.id+'/status',{status:'no_show',revision:row.revision})}>{t('No show','অনুপস্থিত')}</Button></>}
-          {desk&&['checked_in','scheduled'].includes(String(row.status))&&<Button size="sm" variant="ghost" disabled={command.busy}
+          {desk&&['requested','checked_in','scheduled'].includes(String(row.status))&&<Button size="sm" variant="ghost" disabled={command.busy}
             onClick={()=>{if(window.confirm(t('Cancel this appointment?','অ্যাপয়েন্টমেন্ট বাতিল করবেন?')))
               void command.run('patch','/appointments/'+row.id+'/status',{status:'cancelled',revision:row.revision});}}>{t('Cancel','বাতিল')}</Button>}
           {doctor&&row.visit_id&&<Button size="sm" onClick={()=>setVisit(String(row.visit_id))}>{t('Consultation','পরামর্শ')}</Button>}
@@ -418,6 +421,7 @@ export default function Calendar() {
       {section.current==='queue'&&calendarMode==='agenda'&&<label className="mb-3 block">{t('Appointment status','অ্যাপয়েন্টমেন্টের অবস্থা')}{' '}
         <select className="rounded border p-2" value={appointmentState} onChange={e=>{setAppointmentState(e.target.value);setReschedule(null);}}>
           <option value="">{t('All statuses','সব অবস্থা')}</option>
+          <option value="requested">{t('Requested','অনুরোধ করা হয়েছে')}</option>
           <option value="scheduled">{t('Scheduled','নির্ধারিত')}</option><option value="checked_in">{t('Arrived','উপস্থিত')}</option>
           <option value="in_consultation">{t('In consultation','পরামর্শ চলছে')}</option>
           <option value="completed">{t('Completed','সম্পন্ন')}</option><option value="cancelled">{t('Cancelled','বাতিল')}</option>
@@ -440,6 +444,18 @@ export default function Calendar() {
         action={manager?row=><Button variant="outline" size="sm" disabled={command.busy} onClick={()=>{
           if(window.confirm(t('Close this availability?','এই সময়টি বন্ধ করবেন?'))) void command.run('delete','/schedules/'+row.id);
         }}>{t('Close','বন্ধ')}</Button>:undefined} />
+      {manager&&<details className="my-4"><summary className="cursor-pointer">{t('Manage breaks','বিরতি ব্যবস্থাপনা')}</summary>
+        {(schedules.data??[]).map(row=><div key={row.id}>
+          {Array.isArray(row.blocks)&&row.blocks.map((block:{starts_at:string;ends_at:string})=><p key={block.starts_at}>
+            {row.doctor} · {dateLabel(block.starts_at)} – {dateLabel(block.ends_at)}{' '}
+            <Button size="sm" variant="outline" disabled={command.busy} onClick={()=>command.run('patch','/schedules/'+row.id+'/blocks',
+              {start:block.starts_at,end:block.ends_at,block:false})}>{t('Unblock','বিরতি সরান')}</Button></p>)}
+        </div>)}
+        <FormFields busy={command.busy} submit={t('Block time','সময় বন্ধ করুন')} fields={[
+          {name:'scheduleId',label:t('Schedule','সময়সূচি'),options:scheduleOptions,required:true},...schedulingFields]}
+          run={async values=>{const range=interval(values);await command.run('patch','/schedules/'+values.scheduleId+'/blocks',
+            {start:range.startsAt,end:range.endsAt,block:true});}}/>
+      </details>}
       {manager&&<FormFields key={day} fields={[
         {name:'doctorId',label:t('Doctor','চিকিৎসক'),options:(doctors.data??[]).map(row=>({value:String(row.id),label:String(row.name)})),required:true},
         ...schedulingFields]} busy={command.busy} submit={t('Add availability','সময় যোগ করুন')}

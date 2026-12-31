@@ -137,6 +137,7 @@ export interface ProductVariant {
   priceRegular: number;
   priceDiscounted: number;
   stock: number;
+  availabilityOnly?: boolean;
   isEnabled?: boolean;
   isRetired?: boolean;
 }
@@ -154,6 +155,7 @@ export interface Product {
   priceRegular?: number;
   priceDiscounted?: number;
   stock?: number;
+  availabilityOnly?: boolean;
   variants: ProductVariant[];
   isEnabled: boolean;
   inventoryRevision?: number;
@@ -175,6 +177,7 @@ export interface CartLine {
   quantity: number;
   lineTotal: number;
   availableStock: number;
+  availabilityOnly?: boolean;
   isAvailable: boolean;
   unavailableReason?: string;
 }

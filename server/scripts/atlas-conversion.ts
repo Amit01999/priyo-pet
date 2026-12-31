@@ -54,14 +54,20 @@ export async function readAtlasData(db: mongo.Db, expected: Record<string,{docum
 
 export function inspectAtlasExceptions(data: AtlasData) {
   const customers = new Set(data.customers.map(row=>row._id));
-  const registered = new Map(data.productimageassets.map(row=>[row.publicId,row.url]));
+  const registry = new Map<unknown,Set<unknown>>();
+  for(const row of data.productimageassets){
+    const urls=registry.get(row._id)??new Set();
+    urls.add(row.url);
+    registry.set(row._id,urls);
+  }
   const orphanCarts = data.carts.filter(row=>!customers.has(row.customerId)).map(row=>({
     sourceId:row._id, missingCustomerId:row.customerId, lines:Array.isArray(row.items)?row.items.length:0,
   }));
   const images = data.products.flatMap(row=>Array.isArray(row.images)?row.images.flatMap((url,position)=>{
     const pairs=Array.isArray(row.imageAssets)?row.imageAssets.filter(pair=>pair.url===url&&typeof pair.publicId==='string'):[];
     const ids=new Set(pairs.map(pair=>pair.publicId));
-    const proved=ids.size===1&&registered.get([...ids][0])===url;
+    const registered=registry.get([...ids][0]);
+    const proved=ids.size===1&&registered?.size===1&&registered.has(url);
     return proved?[]:[{sourceProduct:row._id,position,code:ids.size>1?'ambiguous_registration':ids.size?'registration_unproven':'missing_paired_registration'}];
   }):[]);
   return { orphanCarts, images, counts:{ orphanCarts:orphanCarts.length, distinctMissingCustomers:new Set(orphanCarts.map(row=>row.missingCustomerId)).size,
@@ -114,10 +120,10 @@ export async function convertAtlas(pool: Pool, data: AtlasData, present: Readonl
   const replayStable = JSON.stringify(beforeReplay) === JSON.stringify(afterReplay) &&
     [replay.summary.admins,replay.summary.commerce,replay.summary.sales,replay.summary.campaign,replay.summary.assets].every(counts=>!counts.imported);
   const {rows: convertedOrders} = await pool.query<{
-    legacy_id:string; owner:string; subtotal:string; delivery:string; total:string; status:string; amount:string|null; payment_status:string;
+    legacy_id:string; owner:string; subtotal:string; delivery:string; total:string; status:string; amount:string|null; payment_status:string; reference:string;
   }>(`
     SELECT o.legacy_id,a.public_id AS owner,o.subtotal_minor::text AS subtotal,o.delivery_minor::text AS delivery,
-      o.total_minor::text AS total,o.status,c.amount_minor::text AS amount,c.status AS payment_status
+      o.total_minor::text AS total,o.status,c.amount_minor::text AS amount,c.status AS payment_status,c.reference
     FROM priyopet_sales.orders o JOIN priyopet_identity.accounts a ON a.id=o.owner_id
     JOIN priyopet_sales.shop_payment_claims c ON c.order_id=o.id`);
   const orders = new Map(data.orders.map(row=>[row._id,row]));
@@ -125,7 +131,8 @@ export async function convertAtlas(pool: Pool, data: AtlasData, present: Readonl
     const original = orders.get(row.legacy_id);
     return !original || original.customerId!==row.owner || money(original.subtotal)!==BigInt(row.subtotal) ||
       money(original.deliveryCharge)!==BigInt(row.delivery) || money(original.total)!==BigInt(row.total) || original.orderStatus!==row.status ||
-      money(original.paymentAmount)!==(row.amount===null?null:BigInt(row.amount)) || original.paymentStatus!==row.payment_status;
+      money(original.paymentAmount)!==(row.amount===null?null:BigInt(row.amount)) || original.paymentStatus!==row.payment_status ||
+      String(original.paymentReference??'').trim()!==row.reference;
   }).length;
   const {rows: targetLines} = await pool.query<{
     order:string; position:number; product:string; variant:string|null; quantity:string; regular:string; selling:string; total:string;
@@ -165,8 +172,8 @@ export async function convertAtlas(pool: Pool, data: AtlasData, present: Readonl
   const stockSourceDifferences=Math.abs(sourceBalances.size-targetBalances.length) + targetBalances.filter(row=>
     String(sourceBalances.get(stockKey(row.product,row.variant)))!==row.quantity).length;
   const {rows: campaignRows} = await pool.query<{
-    legacy_id:string; campaign:string; day:string; slot:number; active:boolean; status:string; payment:string|null; amount:string|null;
-  }>(`SELECT a.legacy_id,c.public_id AS campaign,d.local_date::text AS day,a.slot_number AS slot,a.active,a.status,p.status AS payment,p.amount_minor::text AS amount
+    legacy_id:string; campaign:string; day:string; slot:number; active:boolean; status:string; payment:string|null; amount:string|null; reference:string|null;
+  }>(`SELECT a.legacy_id,c.public_id AS campaign,d.local_date::text AS day,a.slot_number AS slot,a.active,a.status,p.status AS payment,p.amount_minor::text AS amount,p.reference
     FROM priyopet_campaign.appointments a JOIN priyopet_campaign.campaigns c ON c.id=a.campaign_id
     JOIN priyopet_campaign.campaign_days d ON d.id=a.day_id
     JOIN priyopet_campaign.campaign_payment_claims p ON p.appointment_id=a.id`);
@@ -175,7 +182,8 @@ export async function convertAtlas(pool: Pool, data: AtlasData, present: Readonl
     const original=appointments.get(row.legacy_id);
     return !original || original.campaignId!==row.campaign || original.appointmentDate!==row.day || original.slotNumber!==row.slot ||
       original.bookingStatus!==row.status || (original.isActive??(original.bookingStatus!=='Cancelled'))!==row.active ||
-      (original.paymentStatus??null)!==row.payment || money(original.paymentAmount)!==(row.amount===null?null:BigInt(row.amount));
+      (original.paymentStatus??null)!==row.payment || money(original.paymentAmount)!==(row.amount===null?null:BigInt(row.amount)) ||
+      (typeof original.paymentReference==='string'?original.paymentReference.trim():null)!==row.reference;
   }).length;
   const accounts = [...data.admins,...data.customers];
   const savedCredentials = await pool.query<{ legacy_id:string; password_hash:string }>(`SELECT a.legacy_id,c.hash AS password_hash
@@ -184,16 +192,33 @@ export async function convertAtlas(pool: Pool, data: AtlasData, present: Readonl
   const passwordHashDifferences = savedCredentials.rows.filter(row=>hashes.get(row.legacy_id)!==row.password_hash).length;
   const ignoredSessions = data.refreshtokens.length + data.customerrefreshtokens.length;
   const unclassifiedCollections = [...present].filter(name=>!(sourceNames as readonly string[]).includes(name)).length;
+  const campaignVerified=(rows:{status:unknown;amount:bigint|null}[])=>({
+    records:rows.filter(row=>row.status==='Verified').length,
+    amountMinor:String(rows.reduce((sum,row)=>sum+(row.status==='Verified'?row.amount??0n:0n),0n)),
+  });
+  const financialTotals={currency:'BDT',unit:'poisha',
+    sourceShop:Object.fromEntries(Object.entries(first.sourceTotals).map(([key,value])=>[key,typeof value==='bigint'?String(value):value])),
+    targetShop:targetTotals,
+    sourceCampaignVerified:campaignVerified(data.appointments.map(row=>({status:row.paymentStatus,amount:money(row.paymentAmount)}))),
+    targetCampaignVerified:campaignVerified(campaignRows.map(row=>({status:row.payment,amount:row.amount===null?null:BigInt(row.amount)}))),
+  };
   const report={ first:first.summary,replay:replay.summary,converted:afterReplay,replayStable,financialDifferences,salesAggregateDifferences,
     orderLineDifferences,campaignDifferences,stockSourceDifferences,stockJournalDifferences:balanceCheck.differences,passwordHashDifferences,
     sourceOrders:data.orders.length,convertedOrders:convertedOrders.length,sourceAccounts:accounts.length,preservedHashes:savedCredentials.rowCount,
-    sourceCollections:present.size,archivedRefreshSessions:ignoredSessions,sourceGuardsHeld:data.operationguards.length,unclassifiedCollections };
+    sourceCollections:present.size,archivedRefreshSessions:ignoredSessions,sourceGuardsHeld:data.operationguards.length,unclassifiedCollections,financialTotals };
   const {admins,commerce,sales,campaign,assets,salesProtectedHolds,invalidMovements,invalidReceipts}=first.summary;
   const blocked = !replayStable || financialDifferences || salesAggregateDifferences || orderLineDifferences || campaignDifferences || stockSourceDifferences || balanceCheck.differences ||
       passwordHashDifferences || savedCredentials.rowCount!==accounts.length || unclassifiedCollections || afterReplay.sessions || afterReplay.message_jobs ||
       afterReplay.order_holds || afterReplay.campaign_holds || salesProtectedHolds || invalidMovements || invalidReceipts ||
       [admins,commerce,sales,campaign,assets].some(counts=>counts.review||counts.held);
   const exceptionEvidence=inspectAtlasExceptions(data);
+  const {rows:retainedHolds}=await pool.query<{id:string}>(`SELECT o.legacy_id AS id
+    FROM priyopet_sales.order_reconciliation r JOIN priyopet_sales.orders o ON o.id=r.order_id
+    WHERE r.code='historical_order_evidence' AND r.evidence->'notes' ? 'unresolved_original_inventory'`);
+  const salesReview=[...first.review.sales];
+  const reportedHolds=new Set(salesReview.filter(row=>row.notes.includes('unresolved_original_inventory')).map(row=>row.id));
+  for(const {id} of retainedHolds)if(!reportedHolds.has(id))
+    salesReview.push({id,state:'existing',notes:['unresolved_original_inventory']});
   return { report:{...report,exceptionCounts:exceptionEvidence.counts}, blocked,
-    review:{...first.review,orphanCarts:exceptionEvidence.orphanCarts,unconfirmedImages:exceptionEvidence.images,imageMigration} };
+    review:{...first.review,sales:salesReview,orphanCarts:exceptionEvidence.orphanCarts,unconfirmedImages:exceptionEvidence.images,imageMigration} };
 }

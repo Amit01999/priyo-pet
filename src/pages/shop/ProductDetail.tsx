@@ -47,6 +47,8 @@ function ProductDetailPage({slug}:{slug:string}) {
   const priceDiscounted = product?.hasVariants ? variant?.priceDiscounted ?? 0 : product?.priceDiscounted ?? 0;
   const stock = product?.hasVariants ? variant?.stock ?? 0 : product?.stock ?? 0;
   const inStock = stock > 0;
+  const availabilityOnly=(product?.hasVariants?variant:product)?.availabilityOnly;
+  const maximum=availabilityOnly?Number.MAX_SAFE_INTEGER:stock;
   const needsVariant = Boolean(product?.hasVariants && !variant);
 
   const addToCartMutation = useMutation({
@@ -60,7 +62,7 @@ function ProductDetailPage({slug}:{slug:string}) {
   });
 
   const handleAddToCart = () => {
-    if (!inStock || quantity > stock || addToCartMutation.isPending) return;
+    if (!inStock || quantity > maximum || addToCartMutation.isPending) return;
     if (!customer) {
       navigate('/account/login', { state: { from: location } });
       return;
@@ -167,7 +169,7 @@ function ProductDetailPage({slug}:{slug:string}) {
                     <SelectContent>
                       {variants.map((v) => (
                         <SelectItem key={v._id} value={v._id}>
-                          {v.label} — {formatBdt(v.priceDiscounted,locale)} ({v.stock>0?t(v.stock+' in stock',v.stock.toLocaleString(locale)+' স্টকে আছে'):t('Out of stock','স্টক নেই')})
+                          {v.label} — {formatBdt(v.priceDiscounted,locale)} ({v.stock>0?v.availabilityOnly?t('In stock','স্টকে আছে'):t(v.stock+' in stock',v.stock.toLocaleString(locale)+' স্টকে আছে'):t('Out of stock','স্টক নেই')})
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -177,8 +179,8 @@ function ProductDetailPage({slug}:{slug:string}) {
 
               <p role="status" className={`text-sm font-medium mb-5 ${inStock ? 'text-green-700' : 'text-destructive'}`}>
                 {needsVariant&&variants.length?t('Select an available option.','একটি উপলব্ধ বিকল্প বেছে নিন।'):
-                  inStock?t('In stock','স্টকে আছে')+' ('+stock.toLocaleString(locale)+')':t('Out of stock','স্টক নেই')}
-                {inStock&&quantity>stock&&' '+t('Lower the quantity to continue.','চালিয়ে যেতে পরিমাণ কমান।')}
+                  inStock?t('In stock','স্টকে আছে')+(availabilityOnly?'':' ('+stock.toLocaleString(locale)+')'):t('Out of stock','স্টক নেই')}
+                {inStock&&quantity>maximum&&' '+t('Lower the quantity to continue.','চালিয়ে যেতে পরিমাণ কমান।')}
               </p>
 
               <div className="flex items-center gap-4 mb-6">
@@ -197,8 +199,8 @@ function ProductDetailPage({slug}:{slug:string}) {
                   <button
                     type="button"
                     aria-label={t('Increase quantity','পরিমাণ বাড়ান')}
-                    disabled={quantity>=stock}
-                    onClick={() => setQuantity((q) => Math.min(stock || 1, q + 1))}
+                    disabled={quantity>=maximum}
+                    onClick={() => setQuantity((q) => Math.min(maximum || 1, q + 1))}
                     className="p-2.5 text-[#1a3d1a] hover:bg-[#1a3d1a]/5 rounded-full transition-colors"
                   >
                     <Plus className="w-4 h-4" />
@@ -208,7 +210,7 @@ function ProductDetailPage({slug}:{slug:string}) {
 
               <Button
                 size="lg"
-                disabled={!inStock || quantity > stock || addToCartMutation.isPending}
+                disabled={!inStock || quantity > maximum || addToCartMutation.isPending}
                 onClick={handleAddToCart}
                 className="w-full bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full shadow-md transition-all duration-300 hover:scale-[1.02]"
               >

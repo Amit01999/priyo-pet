@@ -19,7 +19,7 @@ async function main() {
   }
   approvedAppointmentMessaging();
   const settings = { accessKey: requiredKey('PRIYOPET_SQL_ACCESS_KEY'), mfaEncryptionKey: requiredKey('PRIYOPET_SQL_MFA_KEY') };
-  const policy = { workspaceStaff: true, enforceAdministratorMfa: process.env.PRIYOPET_SQL_TOTP_APPROVED === '1' };
+  const policy = { workspaceStaff: true, passwordOnlyStaff: true };
   const merchant = process.env.PRIYOPET_SQL_FIXTURE_MERCHANT;
   const whatsappReceiver:WhatsAppReceiver|undefined=process.env.PRIYOPET_SQL_SANDBOX_WEBHOOK_APPROVED==='1'?{
     phoneNumberId:process.env.PRIYOPET_SQL_SANDBOX_META_PHONE_ID??'',webhookSecret:process.env.PRIYOPET_SQL_SANDBOX_META_WEBHOOK_SECRET??'',

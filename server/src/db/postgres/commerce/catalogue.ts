@@ -26,7 +26,26 @@ export type Product = CommerceTables['products']['$inferSelect'];
 type Sku = CommerceTables['skus']['$inferSelect'];
 type Category = CommerceTables['categories']['$inferSelect'];
 type Image = CommerceTables['images']['$inferSelect'];
-type SkuView = { sku: Sku; stock: number };
+type SkuView = { sku: Sku; stock: number; pharmacy?:boolean };
+
+// A linked shop product cannot expose an unreviewed sibling SKU. Standalone
+// commerce fixtures have no workspace schema or pharmacy links.
+export function webSku(t:CommerceTables){
+  if(t.schema.schemaName!=='priyopet_commerce')return {allowed:sql<boolean>`true`,pharmacy:sql<boolean>`false`};
+  const pharmacy=sql<boolean>`EXISTS(SELECT 1 FROM priyopet_workspace.stock_links x
+    JOIN priyopet_commerce.skus sibling ON sibling.id=x.sku_id WHERE sibling.product_id=${t.skus.productId})`;
+  return {pharmacy,allowed:sql<boolean>`(NOT ${pharmacy} OR EXISTS(
+    SELECT 1 FROM priyopet_workspace.stock_links x JOIN priyopet_workspace.medicines med ON med.id=x.medicine_id
+    WHERE x.sku_id=${t.skus.id} AND med.archived_at IS NULL AND med.online_policy='approved'))`};
+}
+function visibleProduct(t:CommerceTables){
+  if(t.schema.schemaName!=='priyopet_commerce')return undefined;
+  // Preserve the storefront's existing visibility rules for ordinary merchandise.
+  return sql`(NOT EXISTS(SELECT 1 FROM priyopet_workspace.stock_links l
+    JOIN priyopet_commerce.skus linked ON linked.id=l.sku_id WHERE linked.product_id=${t.products.id})
+    OR EXISTS(SELECT 1 FROM ${t.skus} WHERE ${t.skus.productId}=${t.products.id}
+      AND ${t.skus.enabled} AND NOT ${t.skus.retired} AND (${t.skus.variantId} IS NOT NULL)=${t.products.hasVariants} AND ${webSku(t).allowed}))`;
+}
 export type CatalogueQuery = {
   page: number;
   limit: number;
@@ -102,13 +121,13 @@ export async function productRow({ db, t }: Scope, id: string, lock = false, arc
   return row;
 }
 
-export async function skuRows({ db, t }: Scope, productIds: string[]) {
+export async function skuRows({ db, t }: Scope, productIds: string[],online=false) {
   if (!productIds.length) return [];
   return db
-    .select({ sku: t.skus, stock: t.balances.onHand })
+    .select({ sku: t.skus, stock: t.balances.onHand, pharmacy: online?webSku(t).pharmacy:sql<boolean>`false` })
     .from(t.skus)
     .innerJoin(t.balances, eq(t.skus.id, t.balances.skuId))
-    .where(inArray(t.skus.productId, productIds))
+    .where(and(inArray(t.skus.productId, productIds),online?webSku(t).allowed:undefined))
     .orderBy(asc(t.skus.position), asc(t.skus.variantId));
 }
 
@@ -139,29 +158,30 @@ function render(
     description: product.description,
     categoryId: categoryId ?? undefined,
     images: images.map((row) => row.url),
-    imageAssets: images.map((row) => ({ url: row.url, publicId: row.providerPublicId ?? undefined })),
+    ...(staff?{imageAssets: images.map((row) => ({ url: row.url, publicId: row.providerPublicId ?? undefined })),
     imagePublicIds: [
       ...new Set(images.flatMap((row) => (row.providerPublicId ? [row.providerPublicId] : []))),
-    ],
+    ]}:{}),
     hasVariants: product.hasVariants,
     priceRegular: price(base?.sku.regularMinor),
     priceDiscounted: price(base?.sku.sellingMinor),
-    stock: base?.stock ?? 0,
+    stock: base?.pharmacy ? Number(base.stock>0) : base?.stock ?? 0,
+    availabilityOnly: base?.pharmacy || undefined,
     variants: entries
       .filter((row) => row.sku.variantId && !row.sku.retired && (staff || row.sku.enabled) && accepts(row))
-      .map(({ sku, stock }) => ({
+      .map(({ sku, stock, pharmacy }) => ({
         _id: sku.variantId!,
         label: sku.label!,
         priceRegular: price(sku.regularMinor),
         priceDiscounted: price(sku.sellingMinor),
-        stock,
+        stock: pharmacy ? Number(stock>0) : stock,
+        availabilityOnly: pharmacy || undefined,
         imageUrl: variantImage(sku, gallery),
         isEnabled: sku.enabled,
         isRetired: sku.retired,
       })),
     isEnabled: product.enabled,
-    catalogRevision: product.catalogRevision,
-    inventoryRevision: product.inventoryRevision,
+    ...(staff?{catalogRevision:product.catalogRevision,inventoryRevision:product.inventoryRevision}:{}),
     brand: product.brand ?? undefined,
     featured: product.featured || undefined,
     attributes: Object.keys(product.attributes).length ? product.attributes : undefined,
@@ -189,7 +209,7 @@ async function renderRows(
   accepts?: (sku: SkuView) => boolean,
 ) {
   const ids = rows.map((row) => row.product.id);
-  const skus = group(await skuRows(tx, ids), (row) => row.sku.productId);
+  const skus = group(await skuRows(tx, ids,!staff), (row) => row.sku.productId);
   const pictures = group(await productImages(tx, ids), (row) => row.productId);
   return rows.map(({ product, categoryId }) =>
     render(product, categoryId, skus.get(product.id) ?? [], pictures.get(product.id) ?? [], staff, accepts),
@@ -215,6 +235,7 @@ export async function cataloguePage(tx: Scope, query: CatalogueQuery, staff: boo
     isNull(t.products.archivedAt),
     staff ? undefined : eq(t.products.enabled, true),
     staff ? undefined : visibleCategory(t),
+    staff ? undefined : visibleProduct(t),
     query.categorySlug === undefined ? undefined : eq(t.categories.slug, query.categorySlug),
     query.categoryId === undefined ? undefined : eq(t.categories.publicId, publicId(query.categoryId)),
     query.featured === undefined ? undefined : eq(t.products.featured, query.featured),
@@ -232,6 +253,7 @@ export async function cataloguePage(tx: Scope, query: CatalogueQuery, staff: boo
                 eq(t.skus.productId, t.products.id),
                 eq(t.skus.enabled, true),
                 eq(t.skus.retired, false),
+                staff ? undefined : webSku(t).allowed,
                 sql`(${t.skus.variantId} IS NOT NULL) = ${t.products.hasVariants}`,
                 min === undefined ? undefined : gte(t.skus.sellingMinor, min),
                 max === undefined ? undefined : lte(t.skus.sellingMinor, max),
@@ -530,7 +552,7 @@ export function commerceCatalogue(repository: CommerceRepository) {
         const publicFilter = and(
           eq(t.products.enabled, true),
           isNull(t.products.archivedAt),
-          visibleCategory(t),
+          visibleCategory(t),visibleProduct(t),
         );
         const joined = () =>
           db

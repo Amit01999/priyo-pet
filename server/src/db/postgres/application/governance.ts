@@ -52,6 +52,8 @@ export async function readWorkspaceSettings(tx:Scope) {
 }
 
 export function areaFor(path:string) {
+  if(path.startsWith('/api/workspace/settings/sms-events'))return 'communications';
+  if(path.startsWith('/api/workspace/settings/public-clinic'))return 'clinical';
   if(path.startsWith('/api/workspace/settings/services'))return 'billing';
   const key=path.split('/')[3];
   if(path.endsWith('/appointments')&&key==='clients')return 'clinical';

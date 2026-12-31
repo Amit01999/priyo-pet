@@ -35,7 +35,7 @@ const ProductCard = ({ product }: ProductCardProps) => {
   const discountPercent = priceRegular > 0 ? Math.round(((priceRegular - priceDiscounted) / priceRegular) * 100) : 0;
   const savings = priceRegular - priceDiscounted;
   const inStock = stock > 0;
-  const lowStock = inStock && stock <= 5;
+  const lowStock = inStock && stock <= 5 && !(product.hasVariants?selectedVariant:product)?.availabilityOnly;
 
   const addToCartMutation = useMutation({
     mutationKey: privateKey('addToCartMutation'),

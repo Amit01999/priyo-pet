@@ -88,7 +88,7 @@ export async function initializeVercelApplication(env = process.env) {
     return createPostgresApplication({
       repository,
       identity: { repository: identity, auth: createIdentityService(identity, config.identity, {
-        workspaceStaff: true, enforceAdministratorMfa: true,
+        workspaceStaff: true, passwordOnlyStaff: true,
       }) },
       vercel: true, readOnly, ready, origin: config.origin, merchant: config.merchant,
       allowBusinessPayments:config.mode==='live',

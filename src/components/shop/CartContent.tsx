@@ -100,7 +100,7 @@ const CartContent = ({locale}:{locale?:'bn-BD'|'en-BD'}) => {
                       <button
                         aria-label={t('Increase quantity','পরিমাণ বাড়ান')+' · '+item.name}
                         className="p-1.5 text-[#1a3d1a] hover:bg-[#1a3d1a]/5 rounded-full"
-                        disabled={updateMutation.isPending || item.quantity >= item.availableStock}
+                        disabled={updateMutation.isPending || (item.availabilityOnly?!item.isAvailable:item.quantity >= item.availableStock)}
                         onClick={() =>
                           updateMutation.mutate({
                             productId: item.productId,

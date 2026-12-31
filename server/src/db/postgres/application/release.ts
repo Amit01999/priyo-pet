@@ -60,7 +60,7 @@ async function main(){
     const privateObjects=configuredPrivateObjects(process.env,config.profile);
     const privateUploads=configuredPrivateUploads(process.env,config.profile);
     const app=createPostgresApplication({repository,identity:{repository:identity,
-      auth:createIdentityService(identity,config.identity,{workspaceStaff:true,enforceAdministratorMfa:true})},
+      auth:createIdentityService(identity,config.identity,{workspaceStaff:true,passwordOnlyStaff:true})},
       origin:config.origin,httpsProxy:true,ready:schemaReady,merchant:config.merchant,campaignRegistration:config.campaignRegistration,
       allowBusinessPayments:production,privateUploads,
       privateObjects:isBackblazeProvider(process.env.PRIYOPET_PRIVATE_UPLOAD_PROVIDER)||process.env.PRIYOPET_SQL_PRIVATE_OBJECT_READ_APPROVED==='1'?privateObjects:null,

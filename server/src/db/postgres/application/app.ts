@@ -50,6 +50,7 @@ import type { PrivateObjectStore } from './privateObjects.js';
 import { businessPayment, publicBusinessProfile } from './businessSettings.js';
 import type { StorageUsage } from './b2Usage.js';
 import { readOperatingPolicy } from './operatingPolicy.js';
+import {directory,slots,mine,requestVisit} from './publicClinic.js';
 import { publicEditorialContent } from './editorialContent.js';
 import type { DocumentLogoReader } from './documentBranding.js';
 
@@ -74,7 +75,8 @@ function mountIdentityRoutes(app: Express, auth: Identity, secure: boolean, regi
       next();
     });
     function publish(res: Response, session: Awaited<ReturnType<typeof auth.refresh>>, status: number, message: string) {
-      res.cookie(cookie, session.refreshToken, { ...flags, maxAge: 7 * 86_400_000 });
+      const maxAge = staff && auth.passwordOnlyStaff ? session.refreshLifetimeMs : 7 * 86_400_000;
+      res.cookie(cookie, session.refreshToken, { ...flags, maxAge });
       return send(res, { [member]: session.user, accessToken: session.accessToken, sessionId: session.sessionId }, status, message);
     }
     router.post('/login', credentialLimiter(), asyncHandler(async (req, res) => {
@@ -90,7 +92,7 @@ function mountIdentityRoutes(app: Express, auth: Identity, secure: boolean, regi
       await auth.logout(realm, req.cookies[cookie]);
       return publish(res, result, 201, 'Account created');
     }));
-    if (staff) {
+    if (staff && auth && !auth.passwordOnlyStaff) {
       router.post('/mfa/challenge', credentialLimiter(), asyncHandler(async (req, res) => {
         const input = mfaChallenge.parse(req.body);
         return publish(res, await auth.completeChallenge(input.token, { kind: input.kind, value: input.code }), 200, 'Logged in');
@@ -260,6 +262,10 @@ export function createPostgresApplication(config: ApplicationDependencies) {
     objectStore:config.privateObjects,storageUsage:config.storageUsage,documentLogo:config.documentLogo,
     deliveryChannels:config.deliveryChannels});
   app.get('/api/health', (_req,res) => send(res, undefined, 200, 'ok'));
+  app.get('/api/public/clinic',asyncHandler(async (_req,res)=>{noStore(res);return send(res,await repo.read(directory));}));
+  app.get('/api/public/clinic/slots',asyncHandler(async (req,res)=>{noStore(res);return send(res,await repo.read(tx=>slots(tx,req.query)));}));
+  app.get('/api/customer/appointments',customer(async(actor,_req,res)=>send(res,await repo.read(tx=>mine(tx,actor)))));
+  app.post('/api/customer/appointments',customer(async(actor,req,res)=>send(res,await requestVisit(repo,actor,req.body),201,'Appointment requested')));
   app.get('/api/public/editorial',asyncHandler(async (_req,res)=>send(res,await repo.read(publicEditorialContent))));
   app.get('/api/customer/preferences/locale', customer(async (actor, _req, res) => send(res, await customers.getLocale(actor))));
   app.patch('/api/customer/preferences/locale', customer(async (actor, req, res) => send(res, await customers.updateLocale(actor, req.body))));

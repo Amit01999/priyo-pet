@@ -29,7 +29,7 @@ export function validateAtlasDispositions(input:unknown, archiveSha256:string, f
 const evidence=z.object({archiveSha256:digest,findings:z.array(finding)}).strict();
 
 export async function recordAtlasDispositions(restoredName:string,env=process.env) {
-  if(!/^(?:restored|direct|direct-run)-[a-zA-Z0-9]{6}$/.test(restoredName))throw new Error('Select a restricted migration review directory');
+  if(!/^(?:restored|direct|direct-run|snapshot|export)-[a-zA-Z0-9]{6}$/.test(restoredName))throw new Error('Select a restricted migration review directory');
   const root=await realpath(resolve('postgres.local','atlas-round93'));
   const directory=await realpath(join(root,restoredName));
   if(dirname(directory)!==root)throw new Error('Review is outside the protected archive directory');
@@ -58,7 +58,7 @@ export async function verifyRecordedAtlasDispositions(directory:string,digestVal
 }
 
 export async function writeAtlasDispositionEvidence(directory:string,archiveSha256:string,review:{orphanCarts:{sourceId:unknown}[];
-  sales:{id:string;notes:string[]}[];unconfirmedImages:{sourceProduct:unknown;position:number}[]}) {
+  sales:{id:string;notes:string[]}[];unconfirmedImages:{sourceProduct:unknown;position:number}[]},reuseChecked=false) {
   const proposed=evidence.parse({archiveSha256,findings:[
     ...review.orphanCarts.filter(row=>objectId.safeParse(row.sourceId).success).map(row=>({kind:'orphan-cart',source:row.sourceId})),
     ...review.sales.filter(row=>objectId.safeParse(row.id).success&&row.notes.includes('unresolved_original_inventory'))
@@ -66,5 +66,12 @@ export async function writeAtlasDispositionEvidence(directory:string,archiveSha2
     ...review.unconfirmedImages.filter(row=>objectId.safeParse(row.sourceProduct).success)
       .map(row=>({kind:'unverified-image',source:row.sourceProduct,position:row.position})),
   ]});
-  await writeFile(join(directory,'disposition-evidence.json'),JSON.stringify(proposed,null,2),{flag:'wx',mode:0o600});
+  const file=join(directory,'disposition-evidence.json');
+  const payload=JSON.stringify(proposed,null,2);
+  try{
+    await writeFile(file,payload,{flag:'wx',mode:0o600});
+  }catch(error){
+    if(!reuseChecked||!(error instanceof Error)||!('code' in error)||error.code!=='EEXIST'||
+      await realpath(file)!==file||await readFile(file,'utf8')!==payload)throw error;
+  }
 }

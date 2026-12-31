@@ -57,7 +57,8 @@ export function mountInventory(app: Express, api: string, handle: WorkspaceHandl
     const page = pagination.parse(req.query);
     const search = page.search ? escapeLike(page.search) : '%';
     const rows = await tx.db.execute(sql`SELECT m.id,m.sku,m.barcode,m.name,m.generic_name,m.strength,m.base_unit,m.selling_minor::text,m.low_units,
-      m.catalogue_category,m.item_type,m.revision,
+      m.catalogue_category,m.item_type,m.revision,m.online_policy,
+      EXISTS(SELECT 1 FROM priyopet_workspace.stock_links x WHERE x.medicine_id=m.id) AS linked,
       coalesce(SUM(l.on_hand) FILTER (WHERE l.state='sellable' AND l.expires_on > (now() AT TIME ZONE 'Asia/Dhaka')::date),0)::text AS available
       FROM priyopet_workspace.medicines m LEFT JOIN priyopet_workspace.stock_lots l ON l.medicine_id=m.id
       WHERE m.archived_at IS NULL AND (m.name ILIKE ${search} OR m.generic_name ILIKE ${search} OR m.sku ILIKE ${search}
@@ -74,13 +75,28 @@ export function mountInventory(app: Express, api: string, handle: WorkspaceHandl
     await auditWorkspace(ctx,'medicine.created','medicine',saved.id);
     return saved;
   },201));
+  app.patch(api+'/medicines/:id/online',handle(['admin','superadmin'],async ctx=>{
+    const id=uuid.parse(ctx.req.params.id);
+    const input=z.object({policy:z.enum(['hidden','prescription','approved']),revision:z.number().int().nonnegative()}).strict().parse(ctx.req.body);
+    await lockSharedMedicine(ctx.tx,id);
+    const item=await first<{online_policy:string}>(ctx.tx,sql`SELECT online_policy FROM priyopet_workspace.medicines WHERE id=${id} FOR UPDATE`);
+    const result=await ctx.tx.db.execute(sql`UPDATE priyopet_workspace.medicines SET online_policy=${input.policy},revision=revision+1
+      WHERE id=${id} AND archived_at IS NULL AND revision=${input.revision}
+      AND (${input.policy}<>'approved' OR (online_policy<>'prescription' AND EXISTS(
+        SELECT 1 FROM priyopet_workspace.stock_links WHERE medicine_id=${id}))) RETURNING id`);
+    if(!result.rows.length)throw Conflict('Review prescription status, SKU link and current revision first','WORKFLOW_CONFLICT');
+    await auditWorkspace(ctx,'medicine.online_policy','medicine',id,{before:{policy:item.online_policy},after:{policy:input.policy}});
+    return {id};
+  }));
   app.patch(api+'/medicines/:id',handle(managers,async(ctx)=>{
     const id=uuid.parse(ctx.req.params.id);
     const {tx}=ctx;
     const item=inventoryInputs.editMedicine.parse(ctx.req.body);
+    await lockSharedMedicine(tx,id);
     const updated=await tx.db.execute(sql`UPDATE priyopet_workspace.medicines SET name=${item.name},barcode=${item.barcode??null},
       generic_name=${item.generic??null},strength=${item.strength??null},selling_minor=${item.price.toString()},low_units=${item.lowUnits},
-      catalogue_category=${item.category??null},item_type=${item.type??null},revision=revision+1
+      catalogue_category=${item.category??null},item_type=${item.type??null},
+      online_policy=CASE WHEN online_policy='approved' THEN 'hidden' ELSE online_policy END,revision=revision+1
       WHERE id=${id} AND revision=${item.revision} AND archived_at IS NULL RETURNING revision`);
     if(!updated.rows.length) throw Conflict('The medicine has changed or is unavailable','WORKFLOW_CONFLICT');
     await auditWorkspace(ctx,'medicine.updated','medicine',id);

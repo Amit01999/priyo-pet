@@ -1,3 +1,4 @@
+import {smsEvents} from './smsEvents.js';
 type Schema=Record<string,unknown>;
 type Verb='get'|'post'|'patch'|'delete';
 
@@ -51,7 +52,7 @@ const method=(subject:string,method:Verb,operationId:string,roles:string,options
 
 const management='administrator, superadmin, manager';
 const all='administrator, superadmin, manager, doctor, receptionist';
-const appointmentStates=choice('scheduled','checked_in','in_consultation','completed','cancelled','no_show');
+const appointmentStates=choice('requested','scheduled','checked_in','in_consultation','completed','cancelled','no_show');
 const interval={startsAt:time,endsAt:time};
 const bool={type:'boolean'};
 const text={type:'string'};
@@ -98,6 +99,7 @@ const directUploadFields={kind:attachmentKind,mediaType:choice('image/jpeg','ima
   bytes:{type:'integer',minimum:1,maximum:16777216},checksum:{type:'string',pattern:'^[a-f0-9]{64}$'},
   caption:fileUploadFields.caption,capturedOn:date};
 const adminRole='administrator or superadmin';
+const smsSettings=object({revision,value:object(Object.fromEntries(smsEvents.map(event=>[event,time])),[])});
 const clinicalRole='assigned doctor';
 const staffRole=choice('admin','doctor','manager','receptionist');
 const staffProfile=object({id:staffId,name:text,email:text,role:staffRole});
@@ -189,6 +191,9 @@ const staffOperations=[
   method('/settings/operating-policy','get','workspace.operatingPolicy',adminRole,{result:operatingPolicyResponse}),
   method('/settings/operating-policy','patch','workspace.saveOperatingPolicy',adminRole,{body:object({value:operatingPolicy,revision}),result:operatingPolicyResponse}),
   method('/settings/appointment-messages','get','workspace.appointmentMessages',adminRole,{result:appointmentMessages}),
+  method('/settings/sms-events','get','workspace.smsEvents',adminRole,{result:smsSettings}),
+  method('/settings/sms-events','patch','workspace.saveSmsEvents',adminRole,{result:smsSettings,body:object({revision,enabled:array(choice(...smsEvents))})}),
+  method('/settings/sms-events/campaign-link','post','workspace.linkSmsRegistration',adminRole,{body:object({campaignId:staffId,appointmentId:staffId,clientId:uuid}),result:object({revision,value:object({clientId:uuid})})}),
   method('/settings/appointment-messages','patch','workspace.saveAppointmentMessages','superadmin',{result:appointmentMessages}),
   method('/settings/commission-settlement','get','workspace.commissionSettlementPolicy',adminRole,{result:commissionPolicy}),
   method('/settings/commission-settlement','patch','workspace.saveCommissionSettlementPolicy','superadmin',{result:commissionPolicy}),
@@ -628,8 +633,15 @@ const records=[
     binary:['application/pdf','image/jpeg','image/png'],jsonWithBinary:true,
   }),
   method('/files/{id}','delete','workspace.withdrawFile','authorized original uploader',{result:identityResponse}),
+  method('/settings/public-clinic','get','workspace.publication','admin, superadmin',{
+    result:object({doctors:array(object({id:staffId,name:text,specialty:nullableText,published:{...bool,nullable:true},
+      bio:nullableText,revision:{...revision,nullable:true},services:array(object({service:uuid,minutes:revision}))})),
+      services:array(object({id:uuid,label:text,active:bool,fee:minor}))}),
+  }),
+  method('/settings/public-clinic/{id}','patch','workspace.publishClinic','admin, superadmin',{idType:staffId,result:object({id:staffId})}),
+  method('/schedules/{id}/blocks','patch','workspace.blockSchedule',management,{result:identityResponse}),
   method('/schedules','get','workspace.schedules',all,{
-    result:array(object({id:uuid,starts_at:time,ends_at:time,doctor:text})),
+    result:array(object({id:uuid,starts_at:time,ends_at:time,doctor:text,blocks:array(object({starts_at:time,ends_at:time}))})),
   }),
   method('/schedules','post','workspace.createSchedule',management,{result:identityResponse,status:201}),
   method('/schedules/{id}','delete','workspace.closeSchedule',management,{result:identityResponse}),
@@ -707,8 +719,10 @@ const records=[
   }),
   method('/medicines','get','workspace.listMedicines',all,{
     result:array(object({id:uuid,sku:text,barcode:nullableText,name:text,generic_name:nullableText,strength:nullableText,
-      base_unit:text,selling_minor:minor,low_units:revision,catalogue_category:nullableText,item_type:nullableText,revision,available:minor})),
+      base_unit:text,selling_minor:minor,low_units:revision,catalogue_category:nullableText,item_type:nullableText,revision,available:minor,
+      linked:bool,online_policy:choice('approved','prescription','hidden')})),
   }),
+  method('/medicines/{id}/online','patch','workspace.onlineMedicine','admin, superadmin',{result:identityResponse}),
   method('/medicines/{id}','delete','workspace.archiveMedicine',management,{result:identityResponse}),
   method('/lots','get','workspace.listLots',management,{
     result:array(object({id:uuid,name:text,sku:text,lot_number:text,expires_on:date,on_hand:revision,

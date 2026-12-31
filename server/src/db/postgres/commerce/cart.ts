@@ -14,7 +14,7 @@ import {
   type CommerceSession,
   type Scope,
 } from './repository.js';
-import { productImages, productRow, skuRows, variantImage } from './catalogue.js';
+import { productImages, productRow, skuRows, variantImage, webSku } from './catalogue.js';
 import type { CommerceTables } from './schema.js';
 import { shopSettings } from './settings.js';
 import { hasPendingCheckout } from '../sales/recovery.js';
@@ -37,7 +37,7 @@ async function openCart(tx: Scope, accountId: string) {
 
 async function rows({ db, t }: Scope, cart: Cart) {
   return db
-    .select({ line: t.cartLines, sku: t.skus, product: t.products, stock: t.balances.onHand })
+    .select({ line: t.cartLines, sku: t.skus, product: t.products, stock: t.balances.onHand,...webSku(t) })
     .from(t.cartLines)
     .innerJoin(t.products, eq(t.cartLines.productId, t.products.id))
     .innerJoin(t.skus, eq(t.cartLines.skuId, t.skus.id))
@@ -92,7 +92,7 @@ async function currentView(tx: Scope, cart: Cart, forCheckout = false) {
 
   let subtotalMinor = 0n;
   const items = lines.map((row) => {
-    const visible = row.product.enabled && !row.product.archivedAt;
+    const visible = row.allowed && row.product.enabled && !row.product.archivedAt;
     const valid = visible && knownSku(row);
     const unavailableReason = !visible
       ? 'পণ্যটি আর কেনা যাচ্ছে না'
@@ -117,7 +117,8 @@ async function currentView(tx: Scope, cart: Cart, forCheckout = false) {
       priceDiscounted: bdt(selling),
       quantity: row.line.quantity,
       lineTotal: bdt(total),
-      availableStock: valid ? row.stock : 0,
+      availableStock: valid ? (row.pharmacy?Number(row.stock>0):row.stock) : 0,
+      availabilityOnly: row.pharmacy || undefined,
       isAvailable: !unavailableReason,
       unavailableReason,
     };
@@ -227,7 +228,7 @@ export function commerceCart(repository: CommerceRepository) {
           throw Conflict('Please select a variant for this product', ERROR_CODES.VALIDATION_ERROR);
         }
         if (!product.hasVariants && selection.variantId) throw NotFound('Selected variant no longer exists');
-        const row = (await skuRows(tx, [product.id])).find(
+        const row = (await skuRows(tx, [product.id],true)).find(
           (row) => row.sku.variantId === selection.variantId,
         );
         if (!row || row.sku.retired || !row.sku.enabled) throw NotFound('Selected variant is unavailable');
@@ -263,6 +264,7 @@ export function commerceCart(repository: CommerceRepository) {
           (row) => row.product.publicId === productId && row.sku.variantId === variantId,
         );
         if (!row) throw NotFound('Item not found in cart');
+        if(!row.allowed) throw NotFound('Selected item is unavailable');
         if (row.line.quantity === quantity) return false;
         await tx.db
           .update(tx.t.cartLines)

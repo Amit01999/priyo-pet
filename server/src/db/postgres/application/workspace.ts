@@ -17,6 +17,8 @@ import { areaFor, mountGovernance } from './governance.js';
 import { mountBusinessSettings } from './businessSettings.js';
 import { mountOperatingPolicy } from './operatingPolicy.js';
 import { mountAppointmentMessageSettings } from './appointmentMessageSettings.js';
+import {mountPublication} from './publicClinic.js';
+import { mountSmsEvents } from './smsEvents.js';
 import { mountEditorialContent } from './editorialContent.js';
 import type { StorageUsage } from './b2Usage.js';
 import type { DocumentLogoReader } from './documentBranding.js';
@@ -313,6 +315,8 @@ export function mountWorkspace(app: Express, identity: { auth: IdentityService }
   mountBusinessSettings(app,api,handle);
   mountOperatingPolicy(app,api,handle,privateFiles?.deliveryChannels);
   mountAppointmentMessageSettings(app,api,handle);
+  mountPublication(app,api,handle);
+  mountSmsEvents(app,api,handle);
   mountEditorialContent(app,api,handle);
   mountClientReview(app,api,handle);
   mountSharedClientPhone(app,api,handle);

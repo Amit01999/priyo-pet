@@ -22,13 +22,16 @@ const enroll=shape({kind:choice('enrollment'),id,secret:text,enrollmentToken:tex
 const challenge=shape({kind:choice('challenge'),challengeToken:text,expiresAt:time});
 const category=shape({_id:id,name:text,slug:text,isActive:bool},{archivedAt:time,createdAt:time,updatedAt:time});
 const amounts={priceRegular:number,priceDiscounted:number};
-const variant=shape({_id:id,label:text,stock:integer,isEnabled:bool,isRetired:bool},{...amounts,imageUrl:text});
+const variant=shape({_id:id,label:text,stock:integer,isEnabled:bool,isRetired:bool},{...amounts,imageUrl:text,availabilityOnly:bool});
+const publicProduct=shape({_id:id,name:text,slug:text,description:text,images:array(text),
+  hasVariants:bool,stock:integer,variants:array(variant),isEnabled:bool},
+  {...amounts,availabilityOnly:bool,brand:text,featured:bool,attributes:{type:'object'},categoryId:id,createdAt:time,updatedAt:time});
 const product=shape({_id:id,name:text,slug:text,description:text,images:array(text),imageAssets:array(shape({url:text},{publicId:text})),
   imagePublicIds:array(text),hasVariants:bool,stock:integer,variants:array(variant),isEnabled:bool,catalogRevision:integer,inventoryRevision:integer},
 {...amounts,brand:text,featured:bool,attributes:{type:'object'},categoryId:id,archivedAt:time,createdAt:time,updatedAt:time});
 const settings=shape({_id:id,deliveryChargeBdt:number,revision:integer},{createdAt:time,updatedAt:time});
 const cartLine=shape({lineId:text,productId:id,productSlug:text,name:text,image:text,variantId:nullable(id),variantLabel:nullable(text),
-  ...amounts,quantity:integer,lineTotal:number,availableStock:integer,isAvailable:bool},{unavailableReason:text});
+  ...amounts,quantity:integer,lineTotal:number,availableStock:integer,isAvailable:bool},{unavailableReason:text,availabilityOnly:bool});
 const cart=shape({items:array(cartLine),subtotal:number,deliveryCharge:number,total:number,quote:text},{hasPendingCheckout:bool});
 const orderItem=shape({productId:id,variantId:nullable(id),name:text,image:text,variantLabel:nullable(text),quantity:integer,
   unitPriceRegular:number,unitPriceDiscounted:number,lineTotal:number});
@@ -91,6 +94,18 @@ export function addLegacyResponses(paths:Paths) {
   response('get','/api/public/business-profile',nullable(shape({displayName:text,phone:text,email:text,address:text,
     hoursEn:text,hoursBn:text,logoUrl:nullable(text)})));
   operation('get','/api/public/editorial','website.editorialContent',{});
+  const clinic='/api/public/clinic',visits='/api/customer/appointments',uuid={type:'string',format:'uuid'};
+  const status=choice('requested','scheduled','checked_in','in_consultation','completed','cancelled','no_show');
+  operation('get',clinic,'clinic.directory',{});
+  response('get',clinic,array(shape({id,name:text,specialty:nullable(text),bio:nullable(text),
+    services:array(shape({id:uuid,label:text,fee:text,minutes:integer}))},{image:text})));
+  operation('get',clinic+'/slots','clinic.availableTimes',{});
+  response('get',clinic+'/slots',array(time));
+  operation('get',visits,'clinic.customerAppointments',{},sessionRequired);
+  response('get',visits,shape({pets:array(shape({id:uuid,name:text,species:text})),
+    bookings:array(shape({id:uuid,status,starts_at:time,ends_at:time,pet:text,service:text,fee:text,doctor:text}))}));
+  operation('post',visits,'clinic.requestVisit',{},sessionRequired).responses={};
+  response('post',visits,shape({id:uuid,status}),201);
   const bilingual=shape({en:text,bn:text});
   response('get','/api/public/editorial',shape({heading:bilingual,description:bilingual,heroImage:nullable(text),
     placements:array(shape({kind:choice('category','campaign','doctor'),id,name:text,slug:nullable(text),specialty:nullable(text),image:text}))}));
@@ -144,8 +159,8 @@ export function addLegacyResponses(paths:Paths) {
   operation('get',stats,'shop.dashboard',{},sessionRequired);
   response('get',stats,shape({totalOrders:integer,byOrderStatus:counts,byPaymentStatus:counts,revenue:number,
     totalProducts:integer,lowStockProducts:integer,newCustomers:integer}));
-  response('get',store+'/products',page(product));
-  response('get',store+'/products/{slug}',shape({product,related:array(product)}));
+  response('get',store+'/products',page(publicProduct));
+  response('get',store+'/products/{slug}',shape({product:publicProduct,related:array(publicProduct)}));
   response('get',store+'/categories',array(category));
   response('get',store+'/payment-info',shape({method:choice('bKash'),bkashNumber:text,deliveryChargeBdt:number},{qrUrl:text}));
   response('get',shop+'/products',page(product));

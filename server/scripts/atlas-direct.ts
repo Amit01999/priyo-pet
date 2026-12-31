@@ -1,10 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import type { PoolClient } from 'pg';
 import { captureDirectSource, directApproval, parseDirectManifest, verifyDirectSource } from './atlas-direct-source.js';
 import { atlasSourceDatabase, sourceConnection } from './atlas-source-connection.js';
 import { requireAtlasFence, validateAtlasSourceReader } from './atlas-writer-fence.js';
@@ -12,44 +9,11 @@ import { approvedAtlasB2Map, atlasImageReferences, copyAtlasB2Images } from './a
 import { convertAtlas, inspectAtlasExceptions } from './atlas-conversion.js';
 import { inspectNeonProductionMigration, openNeonProductionMigration, runAtlasMigration } from './atlas-hosted-migration.js';
 import { verifyRecordedAtlasDispositions, writeAtlasDispositionEvidence } from './atlas-dispositions.js';
-import { openPostgres } from '../src/db/postgres/client.js';
-import { readPostgresConfig } from '../src/db/postgres/config.js';
-import { migrateIdentity } from '../src/db/postgres/identity/migrate.js';
-import { migrateCommerce } from '../src/db/postgres/commerce/migrate.js';
-import { migrateSales } from '../src/db/postgres/sales/migrate.js';
-import { migrateCampaign } from '../src/db/postgres/campaign/migrate.js';
-import { latestWorkspaceMigration, migrateWorkspace } from '../src/db/postgres/workspaceMigrations.js';
+import { emptyRehearsalTarget, prepareRehearsalTarget, protectedAtlasRoot, requireRehearsalSchema } from './atlas-rehearsal-target.js';
+import { latestWorkspaceMigration } from '../src/db/postgres/workspaceMigrations.js';
 
 const folderName=/^direct-[a-zA-Z0-9]{6}$/;
 const exec=promisify(execFile);
-const businessTables=['priyopet_identity.accounts','priyopet_commerce.products','priyopet_sales.orders',
-  'priyopet_campaign.campaigns','priyopet_workspace.clients','priyopet_workspace.invoices','priyopet_workspace.message_jobs'];
-
-async function emptyRehearsalTarget<T>(work:(target:Awaited<ReturnType<typeof openPostgres>>,lock:PoolClient)=>Promise<T>) {
-  const {port}=readPostgresConfig('test');
-  if(port<55437||port>55489)throw new Error('Select a fresh dedicated loopback rehearsal port');
-  const target=await openPostgres('test');
-  try {
-    const lock=await target.pool.connect();
-    try {
-      const {rows:[fence]}=await lock.query('SELECT pg_try_advisory_lock(30993,1) AS locked');
-      if(!fence.locked)throw new Error('The isolated rehearsal target is in use');
-      for(const table of businessTables){
-        const {rows:[relation]}=await lock.query('SELECT to_regclass($1) IS NOT NULL AS present',[table]);
-        if(relation.present&&(await lock.query(`SELECT 1 FROM ${table} LIMIT 1`)).rowCount)
-          throw new Error('The isolated rehearsal target already contains business data');
-      }
-      return await work(target,lock);
-    }finally{lock.release(true);}
-  }finally{await target.close();}
-}
-
-async function protectedRoot() {
-  const parent=await realpath(resolve('postgres.local'));
-  const root=await realpath(join(parent,'atlas-round93'));
-  if(dirname(root)!==parent) throw new Error('Use the protected Atlas rehearsal location');
-  return root;
-}
 
 async function verifySingleOperatorRevision() {
   if(process.env.PRIYOPET_ATLAS_FENCE_MODE!=='manual-ui-single')return;
@@ -82,14 +46,7 @@ async function main() {
     return;
   }
   if(action==='prepare-rehearsal'&&!name){
-    await emptyRehearsalTarget(async target=>{
-      await migrate(target.db,{migrationsFolder:fileURLToPath(new URL('../drizzle/',import.meta.url))});
-      await migrateIdentity(target.pool);
-      await migrateCommerce(target.pool);
-      await migrateSales(target.pool);
-      await migrateCampaign(target.pool);
-      await migrateWorkspace(target.pool);
-    });
+    await prepareRehearsalTarget();
     console.info(JSON.stringify({target:'isolated loopback rehearsal',workspace:latestWorkspaceMigration}));
     return;
   }
@@ -102,7 +59,7 @@ async function main() {
   if(process.env.PRIYOPET_ATLAS_READ_APPROVED!==atlasSourceDatabase)
     throw new Error('Explicit source rehearsal approval is required');
   await verifySingleOperatorRevision();
-  const root=await protectedRoot();
+  const root=await protectedAtlasRoot();
   const reviewed=action==='capture'?undefined:await reviewedSource(root,name);
   const apply=action==='migrate'&&mode==='--apply';
   const preserveMedia=action==='rehearse'&&mode==='--preserve-source-media';
@@ -150,8 +107,7 @@ async function main() {
       throw new Error('The media map must be stored with the approved frozen-source review');
     if(action==='rehearse'){
       await emptyRehearsalTarget(async (target,lock)=>{
-        const {rows:[version]}=await lock.query('SELECT name FROM priyopet_workspace.schema_versions ORDER BY name DESC LIMIT 1');
-        if(version?.name!==latestWorkspaceMigration)throw new Error('Run prepare-rehearsal for the selected isolated test target');
+        await requireRehearsalSchema(lock);
         const media=preserveMedia?undefined:await approvedAtlasB2Map(manifest.approvedDigest,source.data);
         await verifySource();
         const result=await convertAtlas(target.pool,source.data,source.present,media?.plan);

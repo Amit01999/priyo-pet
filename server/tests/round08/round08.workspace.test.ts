@@ -665,6 +665,55 @@ it('bounds a returned lot and separates a settled refund from the original sale 
   expect((await data('manager','get','/invoices/'+invoiceId)).invoice.total_minor).toBe('21000');
 });
 
+it('publishes clinic times without patient data and lets reception confirm one private request per time',async()=>{
+  const date=day(3), stamp=(hour:string)=>date+'T'+hour+':00.000Z';
+  const path='/settings/public-clinic',web='/api/public/clinic',mine='/api/customer/appointments';
+  const doctor=(await data('admin','get',path)).doctors.find((d:{id:string})=>d.id===doctorId);
+  const service=await data('admin','post','/services',{code:'WEB-'+run,label:'Web fixture',price:'100'});
+  const publication={published:true,bio:'Available by request',revision:doctor.revision,services:[{service:service.id,minutes:30}]};
+  await call('doctor','patch',path+'/'+doctorId,publication).expect(403);
+  await call('admin','patch',path+'/'+doctorId,publication).expect(200);
+  await call('admin','patch',path+'/'+doctorId,publication).expect(409);
+  const directory=(await request(app).get(web).expect(200)).body.data;
+  const profile=directory.find((p:{id:string})=>p.id===doctorId);
+  expect(profile.bio).toBe(publication.bio);
+  expect(JSON.stringify(profile)).not.toMatch(/registration|email|phone|signature|linked_customer/);
+  const schedule=await data('manager','post','/schedules',{doctorId,startsAt:stamp('03:00'),endsAt:stamp('04:00')});
+  const blocks='/schedules/'+schedule.id+'/blocks';
+  await call('manager','patch',blocks,{start:stamp('03:30'),end:stamp('04:00'),block:true}).expect(200);
+  const query={date,doctor:doctorId,service:service.id};
+  const times=async()=>(await request(app).get(web+'/slots').query(query).expect(200)).body.data;
+  expect(await times()).toEqual([stamp('03:00')]);
+  const week=await request(app).get(web+'/slots').query({...query,date:day(1),days:7}).expect(200);
+  expect(week.body.data).toEqual([stamp('03:00')]);
+  await request(app).get(web+'/slots').query({...query,days:999}).expect(400);
+  const body={...query,start:stamp('03:00'),pet:petId,minutes:30,fee:'10000',requestId:randomUUID()};
+  await request(app).get(mine).expect(401);
+  await call('customer','post',mine,body).expect(404);
+  await connection.pool.query(`UPDATE priyopet_workspace.clients SET linked_customer=(
+    SELECT id FROM priyopet_identity.accounts WHERE realm='customer' AND email=$1) WHERE id=$2`,
+    ['customer.'+run+'@example.test',clientId]);
+  await call('customer','post',mine,{...body,start:stamp('03:30')}).expect(409);
+  await call('customer','post',mine,{...body,fee:'1'}).expect(409);
+  const inputs=[body,{...body,requestId:randomUUID()}];
+  const race=await Promise.all(inputs.map(input=>call('customer','post',mine,input)));
+  expect(race.map(result=>result.status).sort()).toEqual([201,409]);
+  const index=race.findIndex(result=>result.status===201);
+  const {id}=race[index].body.data;
+  expect(await data('customer','post',mine,inputs[index])).toEqual({id,status:'requested'});
+  expect(await times()).toEqual([]);
+  await call('manager','patch',blocks,{start:stamp('03:00'),end:stamp('03:30'),block:true}).expect(409);
+  expect(await data('desk','get','/appointments?date='+date)).toContainEqual(expect.objectContaining({id,status:'requested'}));
+  const change='/appointments/'+id+'/status';
+  await call('desk','patch',change,{status:'checked_in',revision:0}).expect(409);
+  await call('desk','patch',change,{status:'scheduled',revision:0}).expect(200);
+  const overview=await data('customer','get',mine);
+  expect(overview.bookings).toContainEqual(expect.objectContaining({id,status:'scheduled',fee:'10000'}));
+  expect(JSON.stringify(overview)).not.toMatch(/diagnosis|notes|intake_warning|client_id|reason/);
+  await call('desk','patch',change,{status:'cancelled',revision:1}).expect(200);
+  expect(await times()).toEqual([stamp('03:00')]);
+});
+
 it('reconciles historical missing allocations and a linked sale without inventing costs or double deductions',async()=>{
   const product=await data('admin','post',shop+'/products',{name:'Linked fixture '+run,priceRegular:25,priceDiscounted:20,stock:9});
   const purchase=async()=>{
@@ -680,6 +729,28 @@ it('reconciles historical missing allocations and a linked sale without inventin
   const decision={decision:'linked',reviewed:true};
   await call('manager','post','/inventory/link-review/'+link.id+'/decision',decision).expect(409);
   await call('admin','post','/inventory/link-review/'+link.id+'/decision',decision).expect(200);
+  const online='/medicines/'+medicineId+'/online';
+  const detail='/api/public/shop/products/'+product.slug;
+  const setPolicy=async(policy:string,expected=200)=>{
+    const {rows:[{revision}]}=await connection.pool.query('SELECT revision FROM priyopet_workspace.medicines WHERE id=$1',[medicineId]);
+    await call('admin','patch',online,{revision,policy}).expect(expected);
+  };
+  const cartItem={productId:product._id,quantity:1};
+  await request(app).get(detail).expect(404);
+  await call('customer','post','/api/customer/cart/items',cartItem).expect(404);
+  await call('manager','patch',online,{policy:'approved',revision:0}).expect(403);
+  await setPolicy('approved');
+  const published=(await request(app).get(detail).expect(200)).body.data.product;
+  expect(published).toMatchObject({availabilityOnly:true,stock:1,priceDiscounted:20});
+  expect(JSON.stringify(published)).not.toMatch(/inventoryRevision|catalogRevision|supplier|cost_minor|lot_number|imagePublicIds/);
+  await call('customer','post','/api/customer/cart/items',cartItem).expect(200);
+  await setPolicy('prescription');
+  await setPolicy('approved',409);
+  await request(app).get(detail).expect(404);
+  await call('customer','post',orders,submission()).expect(409);
+  await call('customer','delete','/api/customer/cart/items',{productId:product._id}).expect(200);
+  await setPolicy('hidden');
+  await setPolicy('approved');
   const current=await purchase();
   const evidence=await data('manager','get','/inventory/lot-evidence');
   const first=evidence.find((x:{order_number:string})=>x.order_number===earlier.orderNumber);

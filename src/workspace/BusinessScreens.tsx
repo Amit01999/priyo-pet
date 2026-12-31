@@ -112,6 +112,17 @@ export function Pharmacy() {
         {field:'available',label:t('Available','উপলব্ধ')},{field:'selling_minor',type:'money',label:t('Selling price','বিক্রয়মূল্য')},
         {field:'catalogue_category',label:t('Category','বিভাগ')},{field:'item_type',label:t('Type','ধরন')},
       ]} action={management?row=><div className="flex justify-end gap-2">
+        {(admin?.role==='admin'||admin?.role==='superadmin')&&<label className="text-xs">{t('Online sale','অনলাইন বিক্রয়')}
+          <select className="ml-1 rounded border p-1" disabled={command.busy} value={String(row.online_policy)} onChange={async e=>{
+            const policy=e.target.value;
+            if(policy==='approved'&&!window.confirm(t('Confirm this item is non-prescription and approved for online sale at the linked shop price.',
+              'নিশ্চিত করুন এটি প্রেসক্রিপশন ছাড়া বিক্রয়যোগ্য এবং সংযুক্ত দোকানের মূল্যে অনলাইনে বিক্রির অনুমোদন আছে।')))return;
+            await command.run('patch','/medicines/'+row.id+'/online',{policy,revision:row.revision});
+          }}>
+            <option value="hidden">{t('Hidden','গোপন')}</option>
+            <option value="prescription">{t('Prescription only','শুধু প্রেসক্রিপশনে')}</option>
+            <option value="approved" disabled={!row.linked||row.online_policy==='prescription'}>{row.linked?t('Approved OTC','অনুমোদিত'):t('Link SKU first','প্রথমে SKU যুক্ত করুন')}</option>
+          </select></label>}
         <Button size="sm" variant="outline" onClick={()=>setEditingMedicine(row)}>{t('Edit','সম্পাদনা')}</Button>
         <Button size="sm" variant="ghost" disabled={command.busy} onClick={async()=>{
           if(window.confirm(t('Archive this catalogue entry?','এই ক্যাটালগ এন্ট্রি আর্কাইভ করবেন?'))&&

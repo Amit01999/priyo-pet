@@ -1,3 +1,4 @@
+import {postgresWorkspace} from '@/lib/api/publicClient';
 import { Button } from '@/components/ui/button';
 import { CalendarCheck, Clock, Phone, MapPin, Stethoscope } from 'lucide-react';
 import { SERVICE_HOURS } from '@/config/serviceHours';
@@ -7,7 +8,7 @@ import {useCommerceLocale} from '@/pages/account/AccountLocale';
 
 const BookingSection = () => {
   const profile=usePublicBusiness().data;
-  const {locale}=useCommerceLocale();
+  const {locale,t}=useCommerceLocale();
   const phone=publicClinicPhone(profile?.phone);
   const tel=phone?.href??CLINIC_TEL;
   const number=phone?.number??CLINIC_PHONE;
@@ -26,22 +27,24 @@ const BookingSection = () => {
           <div className="animate-fade-up">
             <span className="inline-flex items-center gap-1.5 bg-[#EFFDF0] border border-[#1a3d1a]/10 rounded-full px-4 py-1.5 text-xs font-semibold text-[#1a3d1a] mb-6">
               <CalendarCheck className="w-3.5 h-3.5 text-[#E86A10]" />
-              Book a Visit
+              {t('Book a Visit','ভিজিটের অনুরোধ')}
             </span>
             <h2 className="font-serif-display text-[#1a3d1a] tracking-tight leading-[1.12] text-[clamp(28px,4vw,48px)] mb-5">
-              Book an <span className="text-[#E86A10]">Appointment</span>
+              {t('Request an','অনুরোধ করুন')} <span className="text-[#E86A10]">{t('appointment','অ্যাপয়েন্টমেন্টের জন্য')}</span>
             </h2>
             <p className="text-[#1a3d1a]/60 text-base md:text-lg mb-8 leading-relaxed">
-              Contact the clinic to arrange a visit for your pet. Our team will provide the
-              best care with compassion and expertise.
+              {postgresWorkspace?t('Choose an available time online or call the clinic. Please wait for confirmation before visiting.',
+                'অনলাইনে খালি সময় বেছে নিন অথবা ক্লিনিকে ফোন করুন। আসার আগে নিশ্চিতকরণের জন্য অপেক্ষা করুন।'):
+                t('Contact the clinic to arrange a visit for your pet.','আপনার পোষা প্রাণীর জন্য ক্লিনিকে যোগাযোগ করুন।')}
             </p>
 
             <div className="bg-white rounded-[32px] border border-[#1a3d1a]/[0.06] shadow-[0_25px_60px_-20px_rgba(26,61,26,0.2)] p-6 md:p-8">
               <div className="space-y-4">
-                <h3 className="font-serif-display text-xl text-[#1a3d1a]">Request a clinic visit by phone</h3>
-                <p className="text-[#1a3d1a]/70">Call during the listed service hours to ask about availability and arrange a visit.</p>
+                {postgresWorkspace&&<Button asChild className="w-full"><a href="#vets">{locale==='bn-BD'?'অনলাইন অ্যাপয়েন্টমেন্টের সময় দেখুন':'View online appointment times'}</a></Button>}
+                <h3 className="font-serif-display text-xl text-[#1a3d1a]">{t('Request a clinic visit by phone','ফোনে ভিজিটের অনুরোধ করুন')}</h3>
+                <p className="text-[#1a3d1a]/70">{t('Call during the listed service hours to ask about availability and arrange a visit.','সময় জানতে ও ভিজিটের অনুরোধ করতে ক্লিনিক খোলা থাকাকালীন ফোন করুন।')}</p>
                 <Button asChild className="w-full bg-[#E86A10] hover:bg-[#d45e0d] text-white py-6 rounded-full text-base font-semibold shadow-lg">
-                  <a href={tel}><Phone className="w-5 h-5 mr-2" /> Call {number}</a>
+                  <a href={tel}><Phone className="w-5 h-5 mr-2" /> {t('Call','ফোন করুন')} {number}</a>
                 </Button>
               </div>
             </div>

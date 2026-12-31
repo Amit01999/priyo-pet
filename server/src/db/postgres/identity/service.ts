@@ -82,6 +82,7 @@ function audit(
 export function createIdentityService(repository: IdentityRepository, settings: IdentitySettings, policy: {
   workspaceStaff?: boolean;
   enforceAdministratorMfa?: boolean;
+  passwordOnlyStaff?: boolean;
 } = {}) {
   const tokens = identityTokens(settings);
   const clock = settings.clock ?? (() => new Date());
@@ -89,10 +90,16 @@ export function createIdentityService(repository: IdentityRepository, settings: 
   const usableForApplication = (account?: Account): account is Account =>
     !!account?.active && !account.archivedAt && (account.realm === 'customer' || privileged(account) ||
       Boolean(policy.workspaceStaff && account.realm === 'staff' && account.staffRole));
+  // Only a successful password login starts a fresh window. Rotation never changes createdAt.
+  const passwordDeadline = (start: Date) => +start + 7 * 86_400_000;
+  const lifetime = (realm: Realm, now: Date, start: Date) => policy.passwordOnlyStaff && realm === 'staff'
+    ? Math.min(refreshMs, passwordDeadline(start) - +now) : refreshMs;
   const sessionAllowed = (session: Session, account: Account, now: Date) =>
     usableForApplication(account) && !session.revokedAt && session.expiresAt > now &&
     session.generation === account.generation &&
-    (!(account.mfaRequired || (policy.enforceAdministratorMfa && privileged(account))) || session.mfaVerified);
+    (policy.passwordOnlyStaff && account.realm === 'staff'
+      ? +now < passwordDeadline(session.createdAt)
+      : !(account.mfaRequired || (policy.enforceAdministratorMfa && privileged(account))) || session.mfaVerified);
   if (!Number.isSafeInteger(refreshMs) || refreshMs < 1 || refreshMs > 90 * 86_400_000) {
     throw new Error('Invalid refresh lifetime');
   }
@@ -126,7 +133,8 @@ export function createIdentityService(repository: IdentityRepository, settings: 
       accountId: account.id,
       generation: account.generation,
       tokenHash: hashToken(refreshToken),
-      expiresAt: new Date(+now + refreshMs),
+      createdAt: now,
+      expiresAt: new Date(+now + lifetime(account.realm, now, now)),
       mfaVerified,
     });
     await audit(tx, 'login.succeeded', account.realm, account);
@@ -135,6 +143,7 @@ export function createIdentityService(repository: IdentityRepository, settings: 
       user: identityProfile(account),
       sessionId,
       refreshToken,
+      refreshLifetimeMs: lifetime(account.realm, now, now),
       accessToken: tokens.sign(account.realm, account.publicId, sessionId, now),
     };
   }
@@ -185,6 +194,7 @@ export function createIdentityService(repository: IdentityRepository, settings: 
         return;
       }
       const now = clock();
+      if (policy.passwordOnlyStaff && account.realm === 'staff') return issue(tx, account, now);
       if (policy.enforceAdministratorMfa && privileged(account) && !account.mfaRequired) {
         if (blockedFactor(account, now)) return;
         const existing = await tx.currentFactor(account.id);
@@ -254,7 +264,7 @@ export function createIdentityService(repository: IdentityRepository, settings: 
         session.id,
         {
           tokenHash: hashToken(next),
-          expiresAt: new Date(+now + refreshMs),
+          expiresAt: new Date(+now + lifetime(realm, now, session.createdAt)),
           retired: [...session.retired, { digest: session.tokenHash, at: +now }].slice(-32),
         },
         now,
@@ -264,6 +274,7 @@ export function createIdentityService(repository: IdentityRepository, settings: 
         user: identityProfile(account),
         sessionId: session.id,
         refreshToken: next,
+        refreshLifetimeMs: lifetime(realm, now, session.createdAt),
         accessToken: tokens.sign(realm, account.publicId, session.id, now),
       };
     });
@@ -596,6 +607,7 @@ export function createIdentityService(repository: IdentityRepository, settings: 
   return {
     registerCustomer,
     provisionStaff,
+    passwordOnlyStaff: policy.passwordOnlyStaff === true,
     login,
     authenticate,
     authenticatedAccount,

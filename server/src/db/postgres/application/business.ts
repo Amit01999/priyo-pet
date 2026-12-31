@@ -15,6 +15,7 @@ import { appointmentNoticeAllowed, queueCallbackFallbacks, queuePreventiveRemind
 import { documentDeliveryApproved } from './documentDelivery.js';
 import { customerReleaseApproved } from './customerPrivacy.js';
 import { readDispatchPolicy,readOperatingPolicy } from './operatingPolicy.js';
+import { collectSmsEvents,smsEventAllowed } from './smsEvents.js';
 import type { DocumentLogoReader } from './documentBranding.js';
 import { commissionAmountProjection, mountCommissionSettlements } from './commissionSettlements.js';
 
@@ -28,7 +29,7 @@ export const commissionRange=z.object({from:calendarDate,to:calendarDate,format:
 }).strict().refine(r=>r.from<=r.to&&Date.parse(r.to)-Date.parse(r.from)<=366*86_400_000,'Choose a date range of at most 366 days');
 const managers = operational;
 const contactRoles = [...reception,...operational];
-type DispatchPolicy={fallbackOrder?:readonly ('email'|'sms')[];channels?:readonly z.infer<typeof channel>[];callbackDelaySeconds?:number};
+type DispatchPolicy={fallbackOrder?:readonly ('email'|'sms')[];channels?:readonly z.infer<typeof channel>[];callbackDelaySeconds?:number;manorEvents?:boolean};
 
 export type MessageTransport = {
   send(input: { channel: z.infer<typeof channel>; destination: string; template: string;
@@ -45,6 +46,7 @@ export async function dispatchWorkspaceJob(repository: CommerceRepository, trans
     const rows = await db.execute<{ id:string }>(sql`WITH picked AS (
       SELECT id FROM priyopet_workspace.message_jobs WHERE status='queued' AND due_at<=now()
       ${policy.channels?sql`AND channel IN (${sql.join(policy.channels.map(value=>sql`${value}`),sql`,`)})`:sql``}
+      AND (channel<>'sms' OR (dedup_key LIKE 'manor:%')=${Boolean(policy.manorEvents)})
       ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
       UPDATE priyopet_workspace.message_jobs j SET status='working',claim_until=now()+interval '2 minutes',attempt_count=attempt_count+1
       FROM picked WHERE j.id=picked.id RETURNING j.id`);
@@ -108,7 +110,8 @@ export async function dispatchWorkspaceJob(repository: CommerceRepository, trans
       document=payload.rows[0];
     }
     const available=await readDispatchPolicy(tx);
-    if (available[job.channel] && appointmentAllowed && preventiveAllowed && replyAllowed && parentFailed && !suppressed && !client.archived_at &&
+    const eventAllowed=job.channel!=='sms'||!policy.manorEvents||await smsEventAllowed(tx,job);
+    if (eventAllowed && available[job.channel] && appointmentAllowed && preventiveAllowed && replyAllowed && parentFailed && !suppressed && !client.archived_at &&
         consent.rows[0]?.allowed && destination && template && (!privateDocument||document)) {
       try {
         await tx.db.execute(sql`SELECT set_config('idle_in_transaction_session_timeout','35s',true)`);
@@ -166,6 +169,7 @@ export async function runWorkspaceDispatchBatch(repository:CommerceRepository,tr
     const fallback=[...new Set(policy.fallbackOrder??[])].filter(channel=>!policy.channels||policy.channels.includes(channel));
     await repository.transact(tx=>queueCallbackFallbacks(tx,fallback,delay));
   }
+  if(policy.manorEvents) await repository.transact(collectSmsEvents);
   let processed=0;
   const maximum=Math.min(100,Math.max(1,limit));
   if((!policy.channels||policy.channels.includes('email'))&&process.env.PRIYOPET_SQL_INVENTORY_DIGEST_APPROVED==='1'&&

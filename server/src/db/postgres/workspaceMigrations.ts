@@ -14,7 +14,7 @@ const migrations = ['0001_clients.sql', '0002_clinic.sql', '0003_commerce.sql', 
     '0031_customer_data_release.sql', '0032_registry_identity_details.sql', '0033_pet_intake_warning.sql',
     '0034_serverless_automation.sql', '0035_private_upload_intents.sql', '0036_customer_locale.sql', '0037_sensitive_workflow_audit.sql',
     '0038_prescription_artifacts.sql', '0039_invoice_clinic_profile.sql', '0040_doctor_signatures.sql', '0041_shared_client_phone.sql',
-    '0042_commission_settlements.sql'] as const;
+    '0042_commission_settlements.sql', '0043_public_clinic.sql'] as const;
 export const latestWorkspaceMigration=migrations[migrations.length-1];
 
 export async function migrateWorkspace(pool: Pool) {

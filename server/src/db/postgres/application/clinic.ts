@@ -15,7 +15,7 @@ const doctorId=z.string().regex(/^[\da-f]{24}$/);
 const scheduleInput = interval.extend({ doctorId }).strict();
 const booking = interval.extend({ scheduleId: uuid, petId: uuid, reason: z.string().trim().max(1000),type:label.optional() }).strict();
 type Booking = z.infer<typeof booking>;
-const status = z.enum(['scheduled','checked_in','in_consultation','completed','cancelled','no_show']);
+const status = z.enum(['requested','scheduled','checked_in','in_consultation','completed','cancelled','no_show']);
 const boardRange=z.object({date:calendarDate,to:calendarDate.optional(),doctor:doctorId.optional()});
 const withinWeek=(query:z.infer<typeof boardRange>)=>!query.to||
   query.to>=query.date&&Date.parse(query.to)-Date.parse(query.date)<=6*86400000;
@@ -25,7 +25,7 @@ export const clinicInputs={
   queue:boardRange.extend({status:status.optional()}).strict().refine(withinWeek,'Choose no more than seven days'),
   booking,
   reschedule:interval.extend({scheduleId:uuid,revision:z.number().int().nonnegative()}).strict(),
-  status:z.object({status:z.enum(['checked_in','cancelled','no_show']),revision:z.number().int().nonnegative()}).strict(),
+  status:z.object({status:z.enum(['scheduled','checked_in','cancelled','no_show']),revision:z.number().int().nonnegative()}).strict(),
   visit:z.object({symptoms:notes,diagnosis:notes,notes,revision:z.number().int().nonnegative(),finalize:z.boolean().default(false)}).strict(),
   addendum:z.object({body:notes.min(1)}).strict(),
   measurement:z.object({weight:z.string().regex(/^\d{1,4}(\.\d{1,3})?$/).refine(n=>Number(n)>0),
@@ -57,7 +57,8 @@ async function recordStatus(ctx: ActionContext, id: string) {
 async function lockSchedule(ctx: ActionContext, data: Pick<Booking,'scheduleId'|'startsAt'|'endsAt'>) {
   checkRange(data.startsAt, data.endsAt);
   const slot = await first<{ doctor_id: string; fits: boolean }>(ctx.tx, sql`
-    SELECT s.doctor_id, (s.starts_at <= ${data.startsAt} AND s.ends_at >= ${data.endsAt}) AS fits
+    SELECT s.doctor_id, (s.starts_at <= ${data.startsAt} AND s.ends_at >= ${data.endsAt}
+      AND NOT s.blocks && tstzrange(${data.startsAt},${data.endsAt},'[)')) AS fits
     FROM priyopet_workspace.doctor_schedules s JOIN priyopet_identity.accounts a ON a.id=s.doctor_id
     WHERE s.id=${data.scheduleId} AND s.disabled_at IS NULL AND a.active AND a.archived_at IS NULL AND a.staff_role='doctor'
     FOR SHARE OF s,a`, 'Doctor schedule is unavailable');
@@ -103,7 +104,9 @@ export function mountClinic(app: Express, api: string, handle: WorkspaceHandler,
   }));
   app.get(api + '/schedules', handle([...queueRoles,...operational], async ({ tx, actor, role, req }) => {
     const {date:day,to=day,doctor}=clinicInputs.scheduleQuery.parse(req.query);
-    return (await tx.db.execute(sql`SELECT s.id,s.starts_at,s.ends_at,a.name AS doctor FROM priyopet_workspace.doctor_schedules s
+    return (await tx.db.execute(sql`SELECT s.id,s.starts_at,s.ends_at,a.name AS doctor,
+      coalesce((SELECT json_agg(json_build_object('starts_at',lower(span),'ends_at',upper(span)))
+        FROM unnest(s.blocks) span),'[]') AS blocks FROM priyopet_workspace.doctor_schedules s
       JOIN priyopet_identity.accounts a ON a.id=s.doctor_id
       WHERE s.disabled_at IS NULL AND a.active AND s.starts_at < (${to}::date + 1)::timestamp AT TIME ZONE 'Asia/Dhaka'
       AND s.ends_at > ${day}::date::timestamp AT TIME ZONE 'Asia/Dhaka'
@@ -132,7 +135,7 @@ export function mountClinic(app: Express, api: string, handle: WorkspaceHandler,
     const id = uuid.parse(ctx.req.params.id);
     await first(ctx.tx, sql`SELECT id FROM priyopet_workspace.doctor_schedules WHERE id=${id} AND disabled_at IS NULL FOR UPDATE`);
     const conflict = await first<{ occupied: boolean }>(ctx.tx, sql`SELECT EXISTS (SELECT 1 FROM priyopet_workspace.clinic_appointments
-      WHERE schedule_id=${id} AND status IN ('scheduled','checked_in','in_consultation')) AS occupied`);
+      WHERE schedule_id=${id} AND status IN ('requested','scheduled','checked_in','in_consultation')) AS occupied`);
     if (conflict.occupied) throw Conflict('Reschedule the active appointments before closing this schedule', 'WORKFLOW_CONFLICT');
     await ctx.tx.db.execute(sql`UPDATE priyopet_workspace.doctor_schedules SET disabled_at=now() WHERE id=${id}`);
     await auditWorkspace(ctx,'schedule.closed','schedule',id);
@@ -193,10 +196,15 @@ export function mountClinic(app: Express, api: string, handle: WorkspaceHandler,
     const input = clinicInputs.status.parse(ctx.req.body);
     const prior = await first<{ status: AppointmentStatus; revision: number }>(ctx.tx,
       sql`SELECT status,revision FROM priyopet_workspace.clinic_appointments WHERE id=${id} FOR UPDATE`);
-    if (prior.revision !== input.revision || !(prior.status === 'scheduled' || (prior.status === 'checked_in' && input.status === 'cancelled')))
+    if (prior.revision !== input.revision || !(
+      (prior.status==='requested' && ['scheduled','cancelled'].includes(input.status)) ||
+      (prior.status==='scheduled' && input.status!=='scheduled') ||
+      (prior.status==='checked_in' && input.status==='cancelled')))
       throw Conflict('The appointment cannot change to this status', 'WORKFLOW_CONFLICT');
-    await ctx.tx.db.execute(sql`UPDATE priyopet_workspace.clinic_appointments SET status=${input.status},revision=revision+1 WHERE id=${id}`);
+    await ctx.tx.db.execute(sql`UPDATE priyopet_workspace.clinic_appointments SET status=${input.status},revision=revision+1,
+      confirmed_at=CASE WHEN status='requested' AND ${input.status}='scheduled' THEN now() ELSE confirmed_at END WHERE id=${id}`);
     await recordStatus(ctx,id);
+    if(input.status==='scheduled')await queueAppointmentNotice(ctx.tx,id,'booked');
     return { id, status: input.status };
   }));
   app.post(api + '/appointments/:id/visit', handle(clinicians, async (ctx) => {

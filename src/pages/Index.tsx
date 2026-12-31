@@ -1,7 +1,8 @@
 import Header from '@/components/Header';
 import HeroSection from '@/components/HeroSection';
 import AboutSection from '@/components/AboutSection';
-import ServicesSection from '@/components/ServicesSection';
+import {postgresWorkspace} from '@/lib/api/publicClient';
+import ClinicVisits from '@/components/ClinicVisits';
 import VetsSection from '@/components/VetsSection';
 import TestimonialsSection from '@/components/TestimonialsSection';
 import BookingSection from '@/components/BookingSection';
@@ -18,8 +19,7 @@ const Index = () => {
       <Header />
       <HeroSection />
       <AboutSection />
-      {/* <ServicesSection /> */}
-      <DoctorCards />
+      {postgresWorkspace?<ClinicVisits/>:<DoctorCards />}
       <FeaturedProducts />
       <TestimonialsSection />
       <BookingSection />

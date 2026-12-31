@@ -16,6 +16,7 @@ function openings(schedule:Row,bookings:Row[],day:string) {
   const start=Math.max(epoch(schedule.starts_at),Date.parse(day+'T00:00:00+06:00'));
   const end=Math.min(epoch(schedule.ends_at),Date.parse(offsetDay(day,1)+'T00:00:00+06:00'));
   const occupied=bookings.filter(row=>row.schedule_id===schedule.id&&!['cancelled','no_show'].includes(String(row.status)))
+    .concat(Array.isArray(schedule.blocks)?schedule.blocks:[])
     .sort((a,b)=>epoch(a.starts_at)-epoch(b.starts_at));
   let cursor=start;
   const free:Array<[Date,Date]>=[];
@@ -56,7 +57,7 @@ export default function ScheduleBoard({day,mode,appointments,schedules,loading,e
   const time=new Intl.DateTimeFormat(locale,{timeZone:'Asia/Dhaka',timeStyle:'short'});
   const clock=(start:unknown,end:unknown)=>time.format(new Date(String(start)))+' – '+time.format(new Date(String(end)));
   const dates=Array.from({length:mode==='week'?7:1},(_,index)=>offsetDay(day,index));
-  const status:Record<string,string>={scheduled:t('Scheduled','নির্ধারিত'),checked_in:t('Arrived','উপস্থিত'),
+  const status:Record<string,string>={requested:t('Requested','অনুরোধ করা হয়েছে'),scheduled:t('Scheduled','নির্ধারিত'),checked_in:t('Arrived','উপস্থিত'),
     in_consultation:t('In consultation','পরামর্শ চলছে'),completed:t('Completed','সম্পন্ন'),
     cancelled:t('Cancelled','বাতিল'),no_show:t('No show','অনুপস্থিত')};
   if(loading||error)return <Rows rows={[]} columns={[]} loading={loading} error={error}/>;

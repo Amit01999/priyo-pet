@@ -7,6 +7,8 @@ import { BusinessConfiguration,SetupWizard } from './BusinessSetup';
 import AdminShopSettings from '@/pages/admin/AdminShopSettings';
 import { AppointmentMessageSettings,EditorialSettings,OperatingPolicySettings,ServicesSettings,StorageSettings } from './SettingsPanels';
 import { SharedPhoneDecisionQueue } from './SharedPhoneReviews';
+import ClinicPublication from './ClinicPublication';
+import { SmsEventSettings } from './SmsEventSettings';
 import { CommissionSettlementSettings } from './CommissionSettlements';
 
 export type WorkspacePreferences={locale:'bn-BD'|'en-BD';clinicLabel:string;refreshSeconds:number;deniedAreas:string[];invoicePrint?:'a4'|'thermal'};
@@ -21,9 +23,11 @@ export default function Governance(){
     {key:'clinic-profile',label:t('Clinic details and documents','ক্লিনিকের তথ্য ও নথি')},
     {key:'website',label:t('Website and branding','ওয়েবসাইট ও পরিচিতি')},
     {key:'payments',label:t('Payment methods','পেমেন্ট পদ্ধতি')},
+    {key:'public-clinic',label:t('Public clinic','ওয়েবসাইটে ক্লিনিক')},
     {key:'services',label:t('Services and pricing','সেবা ও মূল্য')},
     {key:'operating-policy',label:t('Operating policies','কার্যক্রমের নীতি')},
     {key:'appointment-messages',label:t('Appointment messages','অ্যাপয়েন্টমেন্টের বার্তা')},
+    {key:'sms-events',label:t('SMS events','এসএমএস বার্তা')},
     {key:'commission-settlement',label:t('Commission settlement','কমিশন নিষ্পত্তি')},
     {key:'storage',label:t('Private storage','ব্যক্তিগত ফাইল সংরক্ষণ')},
     {key:'medical-documents',label:t('Medical file policy','চিকিৎসা ফাইলের নীতি')},
@@ -48,9 +52,11 @@ export default function Governance(){
       permissions={<PermissionsSettings/>} medical={<MedicalDocumentSettings/>}/>}
     {section.current==='website'&&<><BusinessConfiguration section="website"/><EditorialSettings/></>}
     {section.current==='payments'&&<><BusinessConfiguration section="payments"/><AdminShopSettings embedded/></>}
+    {section.current==='public-clinic'&&<ClinicPublication/>}
     {section.current==='services'&&<ServicesSettings/>}
     {section.current==='operating-policy'&&<OperatingPolicySettings/>}
     {section.current==='appointment-messages'&&<AppointmentMessageSettings/>}
+    {section.current==='sms-events'&&<SmsEventSettings/>}
     {section.current==='commission-settlement'&&<CommissionSettlementSettings/>}
     {section.current==='storage'&&<StorageSettings/>}
     {section.current==='clinic-profile'&&<ClinicProfile/>}

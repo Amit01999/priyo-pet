@@ -57,7 +57,8 @@ export async function publicEditorialContent(tx:Scope) {
     const rows=value.placements.filter(row=>row.kind===domain&&media.has(row.asset));
     if(!rows.length)continue;
     const source=targetSource(domain);
-    const targets=await tx.db.execute<Target>(sql`SELECT * FROM (SELECT ${source.fields} FROM ${source.table} WHERE ${source.scope}) AS active
+    const targets=await tx.db.execute<Target>(sql`SELECT * FROM (SELECT ${source.fields} FROM ${source.table} WHERE ${source.scope}
+      ${domain==='doctor'?sql`AND d.published`:sql``}) AS active
       WHERE id IN (${sql.join(rows.map(row=>sql`${row.target}`),sql`, `)}) ORDER BY name,id`);
     const byTarget=new Map(rows.map(row=>[row.target,row.asset]));
     for(const row of targets.rows)placements.push({kind:domain,id:row.id,name:row.name,slug:row.slug,specialty:row.specialty,image:assetUrl(media.get(byTarget.get(row.id)!))!});

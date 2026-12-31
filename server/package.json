@@ -22,6 +22,8 @@
     "pg:neon-backup": "tsx scripts/neon-backup.ts",
     "atlas:rehearse": "tsx scripts/atlas-backup.ts",
     "atlas:direct": "tsx scripts/atlas-direct.ts",
+    "atlas:snapshot": "tsx scripts/atlas-snapshot.ts",
+    "atlas:export": "tsx scripts/atlas-export.ts",
     "atlas:convert-copy": "tsx scripts/atlas-migrate-rehearsal.ts",
     "pg:release-provision-admin": "tsx scripts/release-provision-admin.ts",
     "test": "vitest run",

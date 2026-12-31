@@ -29,6 +29,7 @@ const AdminShopOrders = lazy(() => import("./pages/admin/AdminShopOrders"));
 const AdminCustomers = lazy(() => import("./pages/admin/AdminCustomers"));
 const AdminShopSettings = lazy(() => import("./pages/admin/AdminShopSettings"));
 const AdminShopDashboard = lazy(() => import("./pages/admin/AdminShopDashboard"));
+import ClinicVisits from './components/ClinicVisits';
 const StaffWorkspace = postgresWorkspace ? lazy(() => import("./workspace/StaffWorkspace")) : null;
 
 const Shop = lazy(() => import("./pages/shop/Shop"));
@@ -88,6 +89,7 @@ const App = () => (
                   <Route path="/account" element={<AccountLayout />}>
                     <Route index element={<AccountOverview />} />
                     <Route path="cart" element={<AccountCart />} />
+                    {postgresWorkspace&&<Route path="appointments" element={<ClinicVisits account/>}/>}
                     <Route path="orders" element={<AccountOrders />} />
                     <Route path="orders/:id" element={<AccountOrderDetail />} />
                     <Route path="profile" element={<AccountProfile />} />
