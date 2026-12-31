@@ -56,7 +56,7 @@ const ProductCard = ({ product }: ProductCardProps) => {
   };
 
   return (
-    <div className="group relative bg-white rounded-xl border border-[#1a3d1a]/[0.07] shadow-[0_6px_16px_-10px_rgba(26,61,26,0.25)] hover:shadow-[0_10px_24px_-10px_rgba(26,61,26,0.3)] hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col">
+    <div className="pp-product group relative bg-white rounded-xl border border-[#1a3d1a]/[0.07] shadow-[0_6px_16px_-10px_rgba(26,61,26,0.25)] hover:shadow-[0_10px_24px_-10px_rgba(26,61,26,0.3)] hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col">
       {/* Image */}
       <Link
         to={`/shop/${product.slug}`}
@@ -72,7 +72,7 @@ const ProductCard = ({ product }: ProductCardProps) => {
 
         <div className="absolute top-2.5 left-2.5 flex flex-col gap-1.5 items-start">
           {discountPercent > 0 && (
-            <span className="bg-[#E86A10] text-white text-xs font-bold rounded-full px-2.5 py-1 shadow-[0_4px_12px_rgba(232,106,16,0.45)]">
+            <span className="pp-stamp bg-[#E86A10] text-white text-xs font-bold rounded-full px-2.5 py-1 shadow-[0_4px_12px_rgba(232,106,16,0.45)]">
               {discountPercent.toLocaleString(locale)}% {t('off','ছাড়')}
             </span>
           )}

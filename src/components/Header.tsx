@@ -18,9 +18,12 @@ import {
   User,
   Package,
   LogOut,
+  Phone,
+  MapPin,
 } from 'lucide-react';
 import logo from '../../public/logo1.png';
-import { managedMediaUrl,usePublicBusiness } from '@/lib/publicMedia';
+import { managedMediaUrl,publicClinicPhone,usePublicBusiness } from '@/lib/publicMedia';
+import { CLINIC_PHONE, CLINIC_TEL } from '@/config/clinicContact';
 import { useCustomerAuth } from '@/contexts/CustomerAuthContext';
 import * as shopApi from '@/lib/api/shop.api';
 import { scrollToSectionId } from '@/lib/scrollToSection';
@@ -66,6 +69,7 @@ const Header = () => {
   ];
 
   const isHome = location.pathname === '/';
+  const phone = publicClinicPhone(profile?.phone);
 
   const getNavHref = (href: string) => {
     if (href === '#home') return isHome ? '#home' : '/';
@@ -88,21 +92,35 @@ const Header = () => {
 
   return (
     <header
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+      className={`pp-hdr fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${isMenuOpen ? 'is-menu-open' : ''} ${
         isScrolled
-          ? 'bg-white/90 backdrop-blur-md shadow-[0_4px_24px_-8px_rgba(26,61,26,0.18)] border-b border-[#1a3d1a]/[0.06]'
+          ? 'is-scrolled bg-white/90 backdrop-blur-md shadow-[0_4px_24px_-8px_rgba(26,61,26,0.18)] border-b border-[#1a3d1a]/[0.06]'
           : 'bg-[#EFFDF0] border-b border-transparent'
       }`}
     >
-      <div className="container mx-auto px-4 py-4">
+      {/* Styled by components/home/home.css; the pp-* hooks do nothing on other pages */}
+      {isHome && (
+        <div className="pp-topbar">
+          <div className="pp-topbar__in pp-wrap">
+            <span className="pp-topbar__item">
+              <MapPin />
+              <span>{profile?.address || 'House 105/A, Road 02, Nirjon Residential Area, Nirala, Khulna, Bangladesh'}</span>
+            </span>
+            <a href={phone?.href ?? CLINIC_TEL} className="pp-topbar__item">
+              <Phone /> {phone?.number ?? CLINIC_PHONE}
+            </a>
+          </div>
+        </div>
+      )}
+      <div className="pp-hdr__bar container mx-auto px-4 py-4">
         <div className="flex items-center justify-between">
           {/* Logo */}
-          <Link to="/">
+          <Link to="/" className="pp-logo">
             <img src={managedMediaUrl(profile?.logoUrl)??logo} alt={profile?.displayName||'PriyoPet'} className="h-12 w-auto" />
           </Link>
 
           {/* Desktop Navigation */}
-          <nav className="hidden lg:flex items-center space-x-8">
+          <nav className="pp-nav hidden lg:flex items-center space-x-8">
             {navItems.map(item => (
               <a
                 key={item.label}
@@ -125,7 +143,7 @@ const Header = () => {
           <div className="hidden lg:flex items-center space-x-3">
             <Link
               to="/cart"
-              className="relative p-2 text-[#1a3d1a] hover:text-[#E86A10] transition-colors"
+              className="pp-icon relative p-2 text-[#1a3d1a] hover:text-[#E86A10] transition-colors"
             >
               <ShoppingCart className="w-5 h-5" />
               {cartCount > 0 && (
@@ -137,7 +155,7 @@ const Header = () => {
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button className="flex items-center justify-center space-x-2 bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full shadow-md transition-all duration-300 hover:scale-105 hover:shadow-lg">
+                <Button className="pp-user flex items-center justify-center space-x-2 bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full shadow-md transition-all duration-300 hover:scale-105 hover:shadow-lg">
                   <User className="w-4 h-4" />
                   <span>{customer ? customer.name.split(' ')[0] : ''}</span>
                 </Button>
@@ -174,7 +192,7 @@ const Header = () => {
             </DropdownMenu>
 
             <Button
-              className="bg-[#E86A10] hover:bg-[#d45e0d] text-white rounded-full shadow-md transition-all duration-300 hover:scale-105 hover:shadow-lg flex items-center space-x-2"
+              className="pp-btn bg-[#E86A10] hover:bg-[#d45e0d] text-white rounded-full shadow-md transition-all duration-300 hover:scale-105 hover:shadow-lg flex items-center space-x-2"
               onClick={goToCampaign}
             >
               <Calendar className="w-4 h-4" />
@@ -184,7 +202,7 @@ const Header = () => {
 
           {/* Mobile Menu Button */}
           <button
-            className="lg:hidden p-2"
+            className="pp-toggle lg:hidden p-2"
             onClick={() => setIsMenuOpen(!isMenuOpen)}
           >
             {isMenuOpen ? (
@@ -197,7 +215,7 @@ const Header = () => {
 
         {/* Mobile Navigation */}
         {isMenuOpen && (
-          <div className="lg:hidden mt-4 pb-4 border-t border-gray-200 pt-4">
+          <div className="pp-menu lg:hidden mt-4 pb-4 border-t border-gray-200 pt-4">
             <nav className="flex flex-col space-y-3">
               {navItems.map(item => (
                 <a
@@ -230,7 +248,7 @@ const Header = () => {
                 <>
                   <Button
                     asChild
-                    className="w-full flex items-center justify-center space-x-2 bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full shadow-md transition-all duration-300"
+                    className="pp-btn w-full flex items-center justify-center space-x-2 bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full shadow-md transition-all duration-300"
                   >
                     <Link to="/account" onClick={() => setIsMenuOpen(false)}>
                       <User className="w-4 h-4" />
@@ -239,7 +257,7 @@ const Header = () => {
                   </Button>
                   <Button
                     variant="outline"
-                    className="w-full flex items-center justify-center space-x-2 rounded-full border-[#1a3d1a]/20 text-[#1a3d1a]"
+                    className="pp-btn pp-btn--ghost w-full flex items-center justify-center space-x-2 rounded-full border-[#1a3d1a]/20 text-[#1a3d1a]"
                     onClick={() => {
                       setIsMenuOpen(false);
                       logout();
@@ -253,7 +271,7 @@ const Header = () => {
                 <>
                   <Button
                     asChild
-                    className="w-full flex items-center justify-center space-x-2 bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full shadow-md transition-all duration-300"
+                    className="pp-btn w-full flex items-center justify-center space-x-2 bg-[#1a3d1a] hover:bg-[#2a5a2a] text-white rounded-full shadow-md transition-all duration-300"
                   >
                     <Link
                       to="/account/login"
@@ -266,7 +284,7 @@ const Header = () => {
                   <Button
                     asChild
                     variant="outline"
-                    className="w-full flex items-center justify-center space-x-2 rounded-full border-[#1a3d1a]/20 text-[#1a3d1a]"
+                    className="pp-btn pp-btn--ghost w-full flex items-center justify-center space-x-2 rounded-full border-[#1a3d1a]/20 text-[#1a3d1a]"
                   >
                     <Link
                       to="/account/register"
@@ -280,7 +298,7 @@ const Header = () => {
 
               <Button
                 onClick={goToCampaign}
-                className="w-full bg-[#E86A10] hover:bg-[#d45e0d] text-white rounded-full shadow-md transition-all duration-300 flex items-center justify-center space-x-2"
+                className="pp-btn w-full bg-[#E86A10] hover:bg-[#d45e0d] text-white rounded-full shadow-md transition-all duration-300 flex items-center justify-center space-x-2"
               >
                 <Calendar className="w-4 h-4" />
                 <span>Book Appointment</span>

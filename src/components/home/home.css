@@ -1,0 +1,1789 @@
+/* Homepage look and motion.
+   Every rule is scoped to .pp-home (the wrapper in src/pages/Index.tsx). Header, Footer,
+   ProductCard and ClinicVisits are shared with other pages, which must not change. */
+
+.pp-home {
+  --ink: #0f2f33;
+  --ink-2: #35565a;
+  --muted: #5b7a7d;
+  --line: #d3e6e2;
+  --paper-2: #e9f6f3;
+  --mint: #5fe0c4;
+  --mint-deep: #0f9a83;
+  --teal: #0c4a4c;
+  --on-teal: #f2fffc;
+  --blush: #ff8a73;
+  --er: #c92f35;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --shadow: 0 1px 0 rgb(15 47 51 / 6%), 0 24px 48px -28px rgb(15 47 51 / 45%);
+  --f-display: 'Young Serif', 'Noto Serif Bengali', Georgia, serif;
+  --f-body: 'Figtree', 'Noto Sans Bengali', system-ui, sans-serif;
+
+  --paw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cellipse cx='14' cy='43' rx='11' ry='14.5'/%3E%3Cellipse cx='37' cy='18' rx='11.5' ry='15.5'/%3E%3Cellipse cx='63' cy='18' rx='11.5' ry='15.5'/%3E%3Cellipse cx='86' cy='43' rx='11' ry='14.5'/%3E%3Cpath d='M50 47C68 47 84 63 84 80C84 93 73 99 64 96C58 94 55 92 50 92C45 92 42 94 36 96C27 99 16 93 16 80C16 63 32 47 50 47Z'/%3E%3C/svg%3E");
+  --dog: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M30 7C42 2 58 2 70 7C80 0 95 4 98 20C101 38 95 54 86 58C86 82 70 98 50 98C30 98 14 82 14 58C5 54 -1 38 2 20C5 4 20 0 30 7Z'/%3E%3C/svg%3E");
+  --cat: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M12 5C13 1 17 1 20 4L36 19C45 16 55 16 64 19L80 4C83 1 87 1 88 5L92 37C97 46 99 55 99 64C99 86 78 99 50 99C22 99 1 86 1 64C1 55 3 46 8 37Z'/%3E%3C/svg%3E");
+
+  position: relative;
+  overflow-x: clip;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: 17px;
+}
+
+.pp-home :is(h1, h2, h3, h4) {
+  font-family: var(--f-display);
+  font-weight: 400;
+}
+
+.pp-home :is(a, button):focus-visible {
+  outline: 3px solid var(--mint-deep);
+  outline-offset: 3px;
+}
+
+/* ---------------------------------------------------------------- shared pieces */
+
+.pp-home .pp-wrap {
+  width: min(1240px, 100% - 2 * clamp(16px, 4vw, 40px));
+  margin-inline: auto;
+}
+
+.pp-home .pp-sec {
+  position: relative;
+  padding-block: clamp(76px, 9vw, 128px);
+}
+
+.pp-home .pp-paper {
+  background: var(--paper-2);
+}
+
+.pp-home .pp-on-teal {
+  background: var(--teal);
+  color: var(--on-teal);
+}
+
+.pp-home .pp-head {
+  max-width: 760px;
+  margin: 0 auto clamp(44px, 5vw, 68px);
+  text-align: center;
+}
+
+.pp-home .pp-title {
+  margin-top: 20px;
+  font-size: clamp(32px, 4.2vw, 54px);
+  line-height: 1.14;
+  text-wrap: balance;
+}
+
+.pp-home .pp-lead {
+  margin-top: 18px;
+  color: var(--ink-2);
+  font-size: clamp(16px, 1.4vw, 19px);
+  line-height: 1.7;
+}
+
+.pp-home .pp-on-teal .pp-lead {
+  color: rgb(242 255 252 / 78%);
+}
+
+/* Marker-pen highlight, drawn from left to right once its block is revealed. */
+.pp-home .pp-hl {
+  padding-inline: 0.08em;
+  background: linear-gradient(transparent 58%, var(--mint) 58% 92%, transparent 92%) no-repeat 0 0 / 100% 100%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  color: inherit;
+  transition: background-size 0.9s var(--ease) 0.35s;
+}
+
+.pp-home .pp-on-teal .pp-hl {
+  background-image: linear-gradient(transparent 58%, rgb(95 224 196 / 55%) 58% 92%, transparent 92%);
+}
+
+.pp-home .pp-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 15px 7px 11px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 3px 4px 0 var(--ink);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.pp-home .pp-tag:lang(bn) {
+  letter-spacing: 0;
+}
+
+.pp-home .pp-tag svg {
+  width: 15px;
+  height: 15px;
+  color: var(--blush);
+}
+
+.pp-home .pp-on-teal .pp-tag {
+  border-color: var(--on-teal);
+  background: var(--teal);
+  box-shadow: 3px 4px 0 var(--mint);
+  color: var(--on-teal);
+}
+
+.pp-home .pp-tag--swing {
+  transform-origin: 14px 0;
+  animation: pp-swing 3.2s ease-in-out infinite alternate;
+}
+
+.pp-home .pp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: auto;
+  padding: 13px 27px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--ink);
+  box-shadow: none;
+  color: #fff;
+  font-family: var(--f-body);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: normal;
+  transition: transform 0.35s var(--spring), box-shadow 0.35s var(--ease), background-color 0.3s, color 0.3s;
+}
+
+.pp-home .pp-btn:hover {
+  background: var(--ink);
+  box-shadow: 0 6px 0 rgb(15 47 51 / 22%);
+  color: var(--mint);
+  transform: translateY(-3px);
+}
+
+.pp-home .pp-btn:active {
+  box-shadow: none;
+  transform: translateY(0) scale(0.97);
+}
+
+.pp-home .pp-btn svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  transition: transform 0.35s var(--spring);
+}
+
+.pp-home .pp-btn:hover svg {
+  transform: translateX(5px);
+}
+
+.pp-home .pp-btn--ghost {
+  background: transparent;
+  color: var(--ink);
+}
+
+.pp-home .pp-btn--ghost:hover {
+  background: var(--ink);
+  color: #fff;
+}
+
+/* ---------------------------------------------------------------- header */
+
+.pp-home .pp-hdr {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  pointer-events: none;
+  transition: translate 0.5s var(--ease);
+}
+
+.pp-home .pp-hdr > * {
+  pointer-events: auto;
+}
+
+/* Slides away while reading down the page, returns on any upward scroll or keyboard focus. */
+.pp-home[data-nav-hidden] .pp-hdr:not(.is-menu-open):not(:focus-within) {
+  translate: 0 -150%;
+}
+
+.pp-home .pp-topbar {
+  overflow: hidden;
+  height: 38px;
+  background: var(--teal);
+  color: var(--on-teal);
+  font-size: 13.5px;
+  transition: height 0.35s var(--ease);
+}
+
+.pp-home .is-scrolled .pp-topbar {
+  height: 0;
+}
+
+.pp-home .pp-topbar__in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  height: 38px;
+}
+
+.pp-home .pp-topbar__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.pp-home .pp-topbar__item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pp-home .pp-topbar__item svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--mint);
+}
+
+.pp-home .pp-topbar a.pp-topbar__item {
+  flex: none;
+  font-weight: 700;
+}
+
+.pp-home .pp-hdr__bar {
+  position: relative;
+  max-width: min(1240px, 100% - 24px);
+  margin-top: 12px;
+  padding: 8px 16px 8px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 40px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+
+.pp-home .pp-hdr__bar::before {
+  position: absolute;
+  inset: 5px;
+  border: 1px dashed var(--line);
+  border-radius: 34px;
+  content: '';
+  pointer-events: none;
+}
+
+.pp-home .pp-hdr__bar > * {
+  position: relative;
+}
+
+/* The logo hangs off the bar like a collar tag. */
+.pp-home .pp-logo {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  margin: -8px 18px -26px 0;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 5px 0 var(--ink);
+  transform-origin: 50% -8px;
+  animation: pp-swing 4s ease-in-out infinite alternate;
+}
+
+.pp-home .pp-logo::before {
+  position: absolute;
+  top: -13px;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  border: 2.5px solid #8f9fa1;
+  border-radius: 50%;
+  content: '';
+  translate: -50% 0;
+}
+
+.pp-home .pp-logo:hover {
+  animation-duration: 0.7s;
+}
+
+.pp-home .pp-logo img {
+  width: 70px;
+  height: 58px;
+  object-fit: contain;
+}
+
+.pp-home .pp-nav {
+  gap: 2px;
+}
+
+.pp-home .pp-nav > * {
+  margin: 0 !important; /* replaces the space-x-8 gaps used on other pages */
+  padding: 10px clamp(9px, 1vw, 15px);
+  white-space: nowrap;
+  border-radius: 999px;
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: 16px;
+  font-weight: 700;
+  transition: background-color 0.3s var(--ease), color 0.3s;
+}
+
+.pp-home .pp-nav > *:hover {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.pp-home .pp-nav > :first-child {
+  background: var(--mint);
+}
+
+.pp-home .pp-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ink);
+  transition: background-color 0.25s, border-color 0.25s, rotate 0.4s var(--spring);
+}
+
+.pp-home .pp-icon:hover {
+  border-color: var(--mint);
+  background: var(--mint);
+  color: var(--ink);
+  rotate: -8deg;
+}
+
+.pp-home .pp-icon > span {
+  top: -3px;
+  right: -3px;
+  width: 19px;
+  height: 19px;
+  background: var(--mint);
+  color: var(--ink);
+}
+
+.pp-home .pp-icon:hover > span {
+  background: var(--ink);
+  color: #fff;
+}
+
+.pp-home .pp-user {
+  height: 46px;
+  padding-inline: 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: none;
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-weight: 700;
+}
+
+.pp-home .pp-user:hover {
+  border-color: var(--mint);
+  background: var(--mint);
+  box-shadow: none;
+}
+
+.pp-home .pp-user span:empty {
+  display: none;
+}
+
+.pp-home .pp-hdr .pp-btn > * {
+  margin: 0;
+}
+
+.pp-home .pp-hdr .pp-btn {
+  gap: 9px;
+  white-space: nowrap;
+  padding: 10px 20px;
+  font-size: 15px;
+}
+
+.pp-home .pp-hdr .pp-btn:hover svg {
+  transform: rotate(-10deg) scale(1.1);
+}
+
+/* Small laptops: keep the whole menu and the booking button inside the bar. */
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .pp-home .pp-logo {
+    margin-right: 8px;
+  }
+
+  .pp-home .pp-nav > * {
+    padding-inline: 8px;
+    font-size: 14.5px;
+  }
+
+  .pp-home .pp-hdr .pp-btn {
+    padding-inline: 15px;
+    font-size: 14px;
+  }
+
+  .pp-home .pp-hdr__bar .pp-btn svg {
+    display: none;
+  }
+}
+
+.pp-home .pp-toggle {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: #fff;
+}
+
+@media (min-width: 1024px) {
+  .pp-home .pp-toggle {
+    display: none;
+  }
+}
+
+.pp-home .pp-menu {
+  overflow-y: auto;
+  max-height: calc(100svh - 130px);
+  margin-top: 26px;
+  padding: 16px 6px 12px;
+  border-top: 1px dashed var(--line);
+  animation: pp-panel 0.45s var(--ease) both;
+}
+
+.pp-home .pp-menu nav > * {
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: 14px;
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-weight: 700;
+}
+
+.pp-home .pp-menu nav > *:hover {
+  background: var(--paper-2);
+}
+
+/* ---------------------------------------------------------------- hero */
+
+.pp-home .pp-zoom {
+  height: 240svh;
+}
+
+.pp-home .pp-zoom__sticky {
+  position: sticky;
+  top: 0;
+  overflow: hidden;
+  height: 100svh;
+  min-height: 560px;
+}
+
+.pp-home .pp-zoom__text {
+  position: relative;
+  z-index: 2;
+  padding: clamp(138px, 19svh, 186px) 20px 0;
+  text-align: center;
+}
+
+.pp-home .pp-zoom__text:focus-within {
+  opacity: 1 !important;
+}
+
+.pp-home .pp-zoom__title {
+  max-width: 1000px;
+  margin: 20px auto 0;
+  font-size: clamp(36px, min(5.6vw, 9.4svh), 76px);
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.pp-home .pp-zoom__title em {
+  font-style: italic;
+}
+
+.pp-home .pp-zoom__text .pp-lead {
+  margin-top: 16px;
+}
+
+.pp-home .pp-zoom__cta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+/* useHeroZoom.ts drives the mask, the photo's transform and --full while scrolling. */
+.pp-home .pp-zoom__photo {
+  --full: 0;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  -webkit-mask: var(--paw) 50% 66svh / min(56svh, 86vw) no-repeat,
+    linear-gradient(rgb(0 0 0 / var(--full)) 0 0);
+  mask: var(--paw) 50% 66svh / min(56svh, 86vw) no-repeat,
+    linear-gradient(rgb(0 0 0 / var(--full)) 0 0);
+}
+
+.pp-home .pp-zoom__photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 46% 50%;
+}
+
+.pp-home .pp-zoom__shade {
+  position: absolute;
+  inset: 0;
+  background: #04191b;
+  opacity: 0;
+}
+
+.pp-home .pp-zoom__finale {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+  text-align: center;
+}
+
+.pp-home .pp-zoom__finale h2 {
+  font-size: clamp(34px, 5.6vw, 76px);
+  line-height: 1.14;
+}
+
+.pp-home .pp-zoom__finale .pp-hl {
+  background-image: linear-gradient(transparent 58%, rgb(15 154 131 / 90%) 58% 92%, transparent 92%);
+}
+
+/* ---------------------------------------------------------------- taped photo cards */
+
+.pp-home .pp-board {
+  display: grid;
+  gap: 34px 30px;
+}
+
+.pp-home .pp-board--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.pp-home .pp-board--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 44px;
+}
+
+.pp-home .pp-polaroid {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 12px 22px;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 1px 0 rgb(15 47 51 / 6%), 0 26px 44px -24px rgb(15 47 51 / 50%);
+}
+
+.pp-home .pp-polaroid::before {
+  position: absolute;
+  z-index: 2;
+  top: -14px;
+  left: 50%;
+  width: 82px;
+  height: 27px;
+  background: rgb(95 224 196 / 72%);
+  content: '';
+  rotate: 1deg;
+  translate: -50% 0;
+}
+
+.pp-home .pp-polaroid:nth-child(4n + 1) {
+  rotate: -2.6deg;
+}
+
+.pp-home .pp-polaroid:nth-child(4n + 2) {
+  rotate: 1.8deg;
+}
+
+.pp-home .pp-polaroid:nth-child(4n + 2)::before {
+  rotate: 4deg;
+}
+
+.pp-home .pp-polaroid:nth-child(4n + 3) {
+  rotate: -1.4deg;
+}
+
+.pp-home .pp-polaroid:nth-child(4n + 4) {
+  rotate: 2.4deg;
+}
+
+.pp-home .pp-polaroid:hover {
+  box-shadow: 0 1px 0 rgb(15 47 51 / 6%), 0 40px 60px -26px rgb(15 47 51 / 55%);
+  rotate: 0deg;
+  transform: translateY(-10px);
+}
+
+.pp-home .pp-polaroid__photo {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1 / 1.02;
+  background: var(--paper-2);
+}
+
+.pp-home .pp-polaroid__photo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: scale 0.8s var(--ease);
+}
+
+.pp-home .pp-polaroid:hover .pp-polaroid__photo > img {
+  scale: 1.06;
+}
+
+.pp-home .pp-polaroid__cap {
+  padding: 18px 8px 0;
+}
+
+.pp-home .pp-polaroid__name {
+  font-family: var(--f-display);
+  font-size: 21px;
+  line-height: 1.3;
+}
+
+.pp-home .pp-polaroid__big {
+  font-family: var(--f-display);
+  font-size: 34px;
+  line-height: 1.1;
+}
+
+.pp-home .pp-polaroid__note {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.pp-home .pp-round {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--mint);
+  box-shadow: 3px 4px 0 var(--ink);
+  color: var(--ink);
+  transition: transform 0.35s var(--spring), box-shadow 0.25s;
+}
+
+.pp-home .pp-round:hover {
+  box-shadow: 1px 1px 0 var(--ink);
+  transform: translate(2px, 3px) rotate(-10deg);
+}
+
+.pp-home .pp-round svg {
+  width: 21px;
+  height: 21px;
+}
+
+.pp-home .pp-avatars {
+  display: flex;
+  margin-bottom: 10px;
+}
+
+.pp-home .pp-avatars > * {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.pp-home .pp-avatars > * + * {
+  margin-left: -10px;
+  background: var(--mint);
+}
+
+@media (max-width: 1023px) {
+  .pp-home .pp-board--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 48px 34px;
+  }
+}
+
+/* On phones the boards become swipeable, like the reference's draggable pinboard. */
+@media (max-width: 767px) {
+  .pp-home .pp-board {
+    display: flex;
+    gap: 26px;
+    overflow-x: auto;
+    margin-inline: calc(-1 * clamp(16px, 4vw, 40px));
+    padding: 30px 28px 56px;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+
+  .pp-home .pp-board::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pp-home .pp-polaroid {
+    flex: 0 0 min(76vw, 310px);
+    scroll-snap-align: center;
+  }
+}
+
+/* ---------------------------------------------------------------- about */
+
+.pp-home .pp-about {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  align-items: center;
+  gap: clamp(40px, 6vw, 90px);
+}
+
+.pp-home .pp-about__art {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 26px 22px;
+  align-items: end;
+}
+
+.pp-home .pp-shape {
+  --shape: none;
+  position: relative;
+}
+
+.pp-home .pp-shape::before {
+  position: absolute;
+  inset: 0;
+  background: var(--mint);
+  content: '';
+  transition: translate 0.5s var(--spring);
+  translate: 10px 12px;
+}
+
+.pp-home .pp-shape img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pp-home .pp-shape:hover::before {
+  translate: 16px 18px;
+}
+
+.pp-home .pp-shape--dog,
+.pp-home .pp-shape--cat {
+  aspect-ratio: 1 / 1;
+}
+
+.pp-home .pp-shape--dog {
+  --shape: var(--dog);
+}
+
+.pp-home .pp-shape--cat {
+  --shape: var(--cat);
+}
+
+.pp-home :is(.pp-shape--dog, .pp-shape--cat):is(*)::before,
+.pp-home :is(.pp-shape--dog, .pp-shape--cat) img {
+  -webkit-mask: var(--shape) 0 0 / 100% 100% no-repeat;
+  mask: var(--shape) 0 0 / 100% 100% no-repeat;
+}
+
+.pp-home .pp-shape--drop {
+  aspect-ratio: 1 / 1.1;
+}
+
+.pp-home .pp-shape--drop::before,
+.pp-home .pp-shape--drop img {
+  border-radius: 50% 50% 50% 14px;
+}
+
+.pp-home .pp-shape--arch {
+  aspect-ratio: 1.35 / 1;
+}
+
+.pp-home .pp-shape--arch::before,
+.pp-home .pp-shape--arch img {
+  border-radius: 130px 130px 28px 28px;
+}
+
+.pp-home .pp-note {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: 2%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 17px 24px 17px 18px;
+  border-radius: 18px 18px 18px 4px;
+  background: var(--ink);
+  box-shadow: var(--shadow);
+  color: #fff;
+  rotate: 4deg;
+  animation: pp-bob 3.4s ease-in-out infinite;
+}
+
+.pp-home .pp-note svg {
+  width: 24px;
+  height: 24px;
+  color: var(--mint);
+}
+
+.pp-home .pp-note b {
+  display: block;
+  font-family: var(--f-display);
+  font-size: 23px;
+  font-weight: 400;
+  line-height: 1.15;
+}
+
+.pp-home .pp-note small {
+  color: rgb(255 255 255 / 75%);
+  font-size: 13.5px;
+}
+
+.pp-home .pp-checks {
+  display: grid;
+  gap: 13px;
+  margin: 28px 0 34px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.pp-home .pp-checks li {
+  display: flex;
+  gap: 13px;
+}
+
+.pp-home .pp-checks svg {
+  flex: none;
+  width: 27px;
+  height: 27px;
+  padding: 6px;
+  border-radius: 50%;
+  background: var(--mint);
+  color: var(--ink);
+  stroke-width: 3.5;
+}
+
+.pp-home .pp-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: clamp(56px, 7vw, 92px);
+}
+
+.pp-home .pp-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 24px 26px;
+  border-radius: 20px;
+  background: var(--paper-2);
+}
+
+.pp-home .pp-tile:hover {
+  background: var(--mint);
+  transform: translateY(-6px) rotate(-1deg);
+}
+
+.pp-home .pp-tile span {
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.pp-home .pp-tile b {
+  display: flex;
+  gap: 4px;
+  min-height: 46px;
+  align-items: center;
+  font-family: var(--f-display);
+  font-size: clamp(30px, 3.2vw, 42px);
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+.pp-home .pp-tile--teal {
+  background: var(--teal);
+  color: var(--on-teal);
+}
+
+.pp-home .pp-tile--teal span {
+  color: rgb(242 255 252 / 78%);
+}
+
+.pp-home .pp-tile--teal:hover {
+  background: var(--ink);
+}
+
+.pp-home .pp-stars {
+  display: flex;
+  gap: 4px;
+}
+
+.pp-home .pp-stars svg {
+  width: 19px;
+  height: 19px;
+  color: #dd9a17;
+}
+
+@media (max-width: 1023px) {
+  .pp-home .pp-about {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pp-home .pp-about__art {
+    width: min(100%, 560px);
+    margin-inline: auto;
+  }
+}
+
+@media (max-width: 767px) {
+  .pp-home .pp-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .pp-home .pp-tile {
+    padding: 18px;
+  }
+
+  .pp-home .pp-tile .pp-stars svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .pp-home .pp-note {
+    top: -26px;
+    right: 0;
+    padding: 12px 18px 12px 14px;
+  }
+}
+
+/* ---------------------------------------------------------------- vets (static cards + live booking) */
+
+/* Paw prints that walk across the section, one step at a time. */
+.pp-home .pp-trail {
+  position: absolute;
+  top: 58%;
+  right: 0;
+  left: 0;
+  height: 74px;
+  pointer-events: none;
+}
+
+.pp-home .pp-trail::before {
+  position: absolute;
+  inset: 0;
+  background: rgb(95 224 196 / 26%);
+  content: '';
+  -webkit-mask: var(--paw) 0 0 / 92px 24px repeat-x, var(--paw) 46px 46px / 92px 24px repeat-x;
+  mask: var(--paw) 0 0 / 92px 24px repeat-x, var(--paw) 46px 46px / 92px 24px repeat-x;
+}
+
+.pp-home .pp-vets__grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 26px;
+}
+
+.pp-home .pp-vet {
+  position: relative;
+  padding: 34px 28px 30px;
+  border: 1px solid rgb(242 255 252 / 22%);
+  border-radius: 24px;
+  background: rgb(242 255 252 / 8%);
+}
+
+.pp-home .pp-vet:hover {
+  border-color: var(--mint);
+  background: rgb(242 255 252 / 13%);
+  transform: translateY(-8px);
+}
+
+.pp-home .pp-vet__photo {
+  width: 124px;
+  height: 124px;
+  border: 5px solid var(--mint);
+  border-radius: 50% 50% 50% 16px;
+  background: var(--mint);
+  object-fit: cover;
+  transition: border-radius 0.5s var(--ease), rotate 0.5s var(--spring);
+}
+
+.pp-home .pp-vet:hover .pp-vet__photo {
+  border-radius: 50%;
+  rotate: -5deg;
+}
+
+.pp-home .pp-vet__badge {
+  position: absolute;
+  top: -20px;
+  right: 26px;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--mint);
+  color: var(--ink);
+  transition: scale 0.4s var(--spring);
+}
+
+.pp-home .pp-vet:hover .pp-vet__badge {
+  scale: 1.18;
+}
+
+.pp-home .pp-vet h3 {
+  margin-top: 22px;
+  font-size: 25px;
+  line-height: 1.25;
+}
+
+.pp-home .pp-vet__role {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgb(95 224 196 / 20%);
+  color: var(--mint);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.pp-home .pp-vet ul {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px dashed rgb(242 255 252 / 28%);
+  color: rgb(242 255 252 / 84%);
+  font-size: 15.5px;
+  line-height: 1.55;
+}
+
+.pp-home .pp-vet li {
+  display: flex;
+  gap: 11px;
+}
+
+.pp-home .pp-vet li svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  color: var(--mint);
+}
+
+@media (min-width: 1024px) {
+  .pp-home .pp-vet:nth-child(even) {
+    top: 46px;
+  }
+
+  .pp-home .pp-vets__grid {
+    padding-bottom: 46px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .pp-home .pp-vets__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+    max-width: 520px;
+    margin-inline: auto;
+  }
+}
+
+.pp-home .pp-clinic {
+  padding-block: clamp(76px, 9vw, 128px);
+  background: var(--teal);
+  color: var(--on-teal);
+}
+
+.pp-home .pp-clinic > div {
+  max-width: min(1240px, 100% - 2 * clamp(16px, 4vw, 40px));
+  padding-inline: 0;
+}
+
+.pp-home .pp-clinic h2 {
+  font-size: clamp(32px, 4.2vw, 54px);
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+/* White surfaces inside the teal section need dark text again. */
+.pp-home .pp-clinic :is(select, article, fieldset, [role='status']),
+.pp-home .pp-clinic button {
+  color: var(--ink);
+}
+
+.pp-home .pp-clinic article {
+  border: 2px solid transparent;
+  border-radius: 24px;
+}
+
+.pp-home .pp-clinic article:hover {
+  transform: translateY(-6px);
+}
+
+.pp-home .pp-clinic article.border-orange-500 {
+  border-color: var(--mint);
+  box-shadow: 0 0 0 4px rgb(95 224 196 / 30%);
+}
+
+.pp-home .pp-clinic article h3 {
+  font-size: 23px;
+}
+
+.pp-home .pp-clinic article > div:first-child :is(img, svg) {
+  flex: none;
+  border-radius: 50% 50% 50% 14px;
+  background: var(--mint);
+  color: var(--ink);
+}
+
+.pp-home .pp-clinic article > button {
+  border-color: var(--line);
+  border-radius: 12px;
+  transition: background-color 0.25s, padding 0.35s var(--ease);
+}
+
+.pp-home .pp-clinic article > button:hover {
+  padding-left: 18px;
+  background: var(--paper-2);
+}
+
+.pp-home .pp-clinic article > button[aria-pressed='true'] {
+  background: var(--mint);
+}
+
+.pp-home .pp-clinic fieldset {
+  border: 0;
+  border-radius: 28px;
+  animation: pp-panel 0.6s var(--ease) both;
+}
+
+.pp-home .pp-clinic fieldset :is(button, a.inline-flex) {
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 700;
+  transition: transform 0.3s var(--spring), background-color 0.25s, color 0.25s;
+}
+
+.pp-home .pp-clinic fieldset :is(button, a.inline-flex):hover:not(:disabled) {
+  background: var(--paper-2);
+  transform: translateY(-2px);
+}
+
+.pp-home .pp-clinic fieldset button[aria-pressed='true'],
+.pp-home .pp-clinic fieldset > :is(button, a.inline-flex) {
+  background: var(--ink);
+  color: #fff;
+}
+
+.pp-home .pp-clinic fieldset > :is(button, a.inline-flex):hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--mint);
+}
+
+/* ---------------------------------------------------------------- shop */
+
+.pp-home .pp-shop__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 34px;
+}
+
+.pp-home .pp-product {
+  height: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px 30px 30px 12px;
+  box-shadow: inset 12px 0 0 var(--paper-2), var(--shadow);
+  padding: 14px 14px 14px 26px;
+  transition: transform 0.45s var(--spring), box-shadow 0.35s;
+}
+
+.pp-home .pp-product:hover {
+  box-shadow: inset 12px 0 0 var(--mint), 0 36px 56px -30px rgb(15 47 51 / 55%);
+  transform: translateY(-9px) rotate(-0.6deg);
+}
+
+.pp-home .pp-product > a {
+  border: 0;
+  border-radius: 6px 20px 20px 6px;
+}
+
+.pp-home .pp-product h3 {
+  color: var(--ink);
+  font-size: 21px;
+}
+
+.pp-home .pp-product > div h3.group-hover\:text-\[\#E86A10\] {
+  color: var(--ink);
+}
+
+.pp-home .pp-product .font-serif-display {
+  font-family: var(--f-display);
+  color: var(--ink);
+}
+
+.pp-home .pp-product > div:last-child {
+  padding: 20px 6px 6px;
+}
+
+.pp-home .pp-product > div:last-child > button:last-child {
+  height: 48px;
+  border: 2px solid var(--ink);
+  background: var(--ink);
+  color: #fff;
+  font-weight: 700;
+}
+
+.pp-home .pp-product > div:last-child > button:last-child:hover {
+  color: var(--mint);
+}
+
+/* Discount shown as a rubber stamp. */
+.pp-home .pp-stamp {
+  display: grid;
+  place-items: center;
+  width: 78px;
+  height: 78px;
+  padding: 0;
+  border: 3px solid var(--er);
+  border-radius: 50%;
+  outline: 1.5px dashed var(--er);
+  outline-offset: -9px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: none;
+  color: var(--er);
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  rotate: -12deg;
+  text-align: center;
+}
+
+.pp-home[data-motion] [data-shown] .pp-stamp {
+  animation: pp-stamp 0.55s var(--ease) 0.55s both;
+}
+
+@media (max-width: 1023px) {
+  .pp-home .pp-shop__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+}
+
+@media (max-width: 639px) {
+  .pp-home .pp-shop__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------------------------------------------------------------- testimonials */
+
+.pp-home .pp-quote {
+  margin-top: 12px;
+  font-family: var(--f-display);
+  font-size: 19px;
+  line-height: 1.5;
+}
+
+.pp-home .pp-byline {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.pp-home .pp-byline h4 {
+  color: var(--ink);
+  font-size: 18px;
+}
+
+.pp-home .pp-panel {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: clamp(56px, 7vw, 88px);
+  padding: clamp(32px, 5vw, 62px) 24px;
+  border-radius: 32px;
+  background: var(--mint);
+  text-align: center;
+}
+
+.pp-home .pp-panel > div + div {
+  border-left: 1.5px dashed rgb(15 47 51 / 32%);
+}
+
+.pp-home .pp-panel b {
+  display: block;
+  font-family: var(--f-display);
+  font-size: clamp(38px, 5.2vw, 66px);
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+.pp-home .pp-panel span {
+  display: block;
+  margin-top: 8px;
+  font-weight: 600;
+}
+
+@media (max-width: 767px) {
+  .pp-home .pp-panel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .pp-home .pp-panel > div + div {
+    padding-top: 24px;
+    border-top: 1.5px dashed rgb(15 47 51 / 32%);
+    border-left: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- contact */
+
+.pp-home .pp-contact {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: clamp(48px, 6vw, 84px);
+}
+
+.pp-home .pp-callcard {
+  display: grid;
+  gap: 18px;
+  margin-top: 36px;
+  padding: clamp(26px, 4vw, 48px);
+  border-radius: 32px;
+  background: var(--mint);
+}
+
+.pp-home .pp-callcard h3 {
+  font-size: clamp(23px, 2.2vw, 30px);
+  line-height: 1.3;
+}
+
+.pp-home .pp-callcard p {
+  color: #17464a;
+  line-height: 1.7;
+}
+
+.pp-home .pp-callcard .pp-btn {
+  width: 100%;
+  padding-block: 16px;
+}
+
+.pp-home .pp-map {
+  position: relative;
+  height: 300px;
+  margin-top: 44px;
+}
+
+.pp-home .pp-map::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 28px;
+  background: var(--mint);
+  content: '';
+  translate: 10px 12px;
+}
+
+.pp-home .pp-map iframe {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 28px;
+  background: var(--paper-2);
+}
+
+.pp-home .pp-info {
+  display: grid;
+  margin-top: 18px;
+}
+
+.pp-home .pp-info > li {
+  display: flex;
+  gap: 18px;
+  padding-block: 20px;
+  border-bottom: 1px dashed #b5d3cd;
+}
+
+.pp-home .pp-info svg {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  padding: 15px;
+  border-radius: 50% 50% 50% 14px;
+  background: var(--mint);
+  transition: rotate 0.4s var(--spring);
+}
+
+.pp-home .pp-info li:hover svg {
+  rotate: -10deg;
+}
+
+.pp-home .pp-info h4 {
+  font-size: 19px;
+}
+
+.pp-home .pp-info :is(a, p) {
+  color: var(--ink-2);
+  line-height: 1.7;
+}
+
+.pp-home .pp-info .is-closed {
+  color: var(--er);
+  font-weight: 700;
+}
+
+/* Emergency notice hangs from a cord like a clinic door sign. */
+.pp-home .pp-er {
+  position: relative;
+  margin-top: 78px;
+  padding: 58px 28px 32px;
+  border-radius: 110px 110px 28px 28px;
+  outline: 2px solid rgb(255 255 255 / 55%);
+  outline-offset: -11px;
+  background: var(--er);
+  box-shadow: var(--shadow);
+  color: #fff;
+  text-align: center;
+  transform-origin: 50% -52px;
+  animation: pp-swing-soft 4.5s ease-in-out infinite alternate;
+}
+
+.pp-home .pp-er::before {
+  position: absolute;
+  top: -52px;
+  left: 50%;
+  width: 3px;
+  height: 78px;
+  background: var(--ink);
+  content: '';
+  translate: -50% 0;
+}
+
+.pp-home .pp-er::after {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+  content: '';
+  translate: -50% 0;
+}
+
+.pp-home .pp-er > svg {
+  width: 28px;
+  height: 28px;
+  margin: 0 auto 10px;
+}
+
+.pp-home .pp-er h4 {
+  font-size: 25px;
+}
+
+.pp-home .pp-er p {
+  line-height: 1.7;
+}
+
+.pp-home .pp-er > a {
+  display: inline-block;
+  margin-block: 8px 12px;
+  font-family: var(--f-display);
+  font-size: clamp(30px, 3.4vw, 42px);
+  line-height: 1.2;
+}
+
+@media (max-width: 1023px) {
+  .pp-home .pp-contact {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------------------------------------------------------------- footer */
+
+.pp-home .pp-ftr {
+  display: flex;
+  flex-direction: column;
+  border-radius: clamp(36px, 5vw, 64px) clamp(36px, 5vw, 64px) 0 0;
+  background: var(--teal);
+  color: var(--on-teal);
+}
+
+.pp-home .pp-ftr > [aria-hidden] {
+  display: none;
+}
+
+.pp-home .pp-ftr > div {
+  position: relative;
+  z-index: 1;
+}
+
+.pp-home .pp-ftr .container {
+  max-width: min(1240px, 100% - 2 * clamp(16px, 4vw, 40px));
+  padding-inline: 0;
+}
+
+.pp-home .pp-ftr > div.container {
+  padding-block: 84px 20px;
+}
+
+.pp-home .pp-ftr > div:last-of-type {
+  order: 3;
+  border-color: rgb(242 255 252 / 20%);
+}
+
+.pp-home .pp-ftr::after {
+  order: 2;
+  overflow: hidden;
+  height: 0.86em;
+  color: rgb(242 255 252 / 9%);
+  content: 'priyo pet';
+  content: 'priyo pet' / '';
+  font-family: var(--f-display);
+  font-size: clamp(84px, 21vw, 310px);
+  line-height: 0.98;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.pp-home .pp-ftr::before {
+  position: absolute;
+  z-index: 2;
+  bottom: 88px;
+  left: 0;
+  width: 26px;
+  height: 26px;
+  background: var(--mint);
+  content: '';
+  -webkit-mask: var(--paw) center / contain no-repeat;
+  mask: var(--paw) center / contain no-repeat;
+  rotate: 90deg;
+  animation: pp-walk 16s steps(44) infinite;
+}
+
+.pp-home .pp-ftr img {
+  height: 84px;
+  padding: 12px 16px;
+  border-radius: 24px 24px 24px 6px;
+  background: #fff;
+}
+
+.pp-home .pp-ftr h4 {
+  color: rgb(242 255 252 / 72%);
+  font-family: var(--f-body);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.pp-home .pp-ftr :is(p, span) {
+  color: rgb(242 255 252 / 78%);
+}
+
+.pp-home .pp-ftr p.font-semibold,
+.pp-home .pp-ftr p.font-semibold span {
+  color: var(--blush);
+}
+
+.pp-home .pp-ftr svg {
+  color: var(--mint);
+}
+
+.pp-home .pp-ftr a {
+  display: inline-block;
+  color: var(--on-teal);
+  font-size: 16px;
+  transition: color 0.25s, translate 0.35s var(--spring);
+}
+
+.pp-home .pp-ftr a:hover {
+  color: var(--mint);
+  translate: 5px 0;
+}
+
+/* ---------------------------------------------------------------- back to top */
+
+.pp-home .pp-totop {
+  --sp: 0;
+  position: fixed;
+  z-index: 40;
+  right: 20px;
+  bottom: 22px;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: radial-gradient(#fff 61%, transparent 63%),
+    conic-gradient(var(--mint-deep) calc(var(--sp) * 1turn), #fff 0);
+  opacity: 0;
+  transition: opacity 0.3s, transform 0.4s var(--spring), visibility 0.3s;
+  transform: translateY(20px);
+  visibility: hidden;
+}
+
+.pp-home .pp-totop[data-on] {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+}
+
+.pp-home .pp-totop:hover {
+  transform: translateY(-4px);
+}
+
+/* ---------------------------------------------------------------- reveal on scroll */
+
+.pp-home [data-reveal] {
+  transition: opacity 0.8s var(--ease) var(--d, 0s), translate 0.95s var(--ease) var(--d, 0s),
+    scale 0.95s var(--spring) var(--d, 0s), rotate 0.45s var(--spring), transform 0.45s var(--spring),
+    box-shadow 0.35s, background-color 0.3s, border-color 0.3s;
+}
+
+.pp-home [data-reveal]:nth-child(2) { --d: 0.09s; }
+.pp-home [data-reveal]:nth-child(3) { --d: 0.18s; }
+.pp-home [data-reveal]:nth-child(4) { --d: 0.27s; }
+.pp-home [data-reveal]:nth-child(5) { --d: 0.36s; }
+.pp-home [data-reveal]:nth-child(6) { --d: 0.45s; }
+
+/* Hidden only once useHomeMotion.ts is running, so content never depends on the script. */
+.pp-home[data-motion] [data-reveal]:not([data-shown]) {
+  opacity: 0;
+  translate: 0 38px;
+}
+
+.pp-home[data-motion] .pp-shape[data-reveal]:not([data-shown]) {
+  scale: 0.78;
+}
+
+.pp-home[data-motion] [data-reveal]:not([data-shown]) .pp-hl {
+  background-size: 0% 100%;
+}
+
+/* Clipped on the pseudo-element: a fully clipped target never reports as visible. */
+.pp-home[data-motion] .pp-trail::before {
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 4.5s steps(24);
+}
+
+.pp-home[data-motion] .pp-trail:not([data-shown])::before {
+  clip-path: inset(0 100% 0 0);
+}
+
+@keyframes pp-swing {
+  from { transform: rotate(-3.5deg); }
+  to { transform: rotate(3.5deg); }
+}
+
+@keyframes pp-swing-soft {
+  from { transform: rotate(-1.3deg); }
+  to { transform: rotate(1.3deg); }
+}
+
+@keyframes pp-bob {
+  50% { transform: translateY(-9px); }
+}
+
+@keyframes pp-panel {
+  from { opacity: 0; transform: translateY(16px); }
+}
+
+@keyframes pp-stamp {
+  from { opacity: 0; transform: scale(2.3) rotate(16deg); }
+  60% { opacity: 1; transform: scale(0.92); }
+}
+
+@keyframes pp-walk {
+  from { transform: translateY(40px); }
+  to { transform: translateY(calc(-100vw - 40px)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-home *,
+  .pp-home *::before,
+  .pp-home *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .pp-home .pp-ftr::before {
+    display: none;
+  }
+
+  /* No scroll-driven zoom: the photo and its headline sit in normal flow. */
+  .pp-home .pp-zoom,
+  .pp-home .pp-zoom__sticky {
+    height: auto;
+  }
+
+  .pp-home .pp-zoom__sticky {
+    position: relative;
+    overflow: visible;
+    padding-bottom: 56px;
+  }
+
+  .pp-home .pp-zoom__photo {
+    position: relative;
+    width: min(80vw, 460px);
+    aspect-ratio: 1;
+    margin: 40px auto 0;
+    -webkit-mask: var(--paw) center / contain no-repeat;
+    mask: var(--paw) center / contain no-repeat;
+  }
+
+  .pp-home .pp-zoom__finale {
+    position: static;
+    color: var(--ink);
+    opacity: 1;
+  }
+
+  .pp-home .pp-zoom__finale .pp-hl {
+    background-image: linear-gradient(transparent 58%, var(--mint) 58% 92%, transparent 92%);
+  }
+}

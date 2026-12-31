@@ -75,7 +75,7 @@ export default function ClinicVisits({account=false}:{account?:boolean}){
     }
   }
   const retry=(run:()=>unknown)=><Button variant="outline" onClick={()=>void run()}>{t('Could not load. Retry','লোড হয়নি। আবার চেষ্টা করুন')}</Button>;
-  return <section id="vets" className={account?'space-y-6':'bg-[#f5faf4] py-16 text-[#1a3d1a] scroll-mt-20'}>
+  return <section id="vets" className={account?'space-y-6':'pp-clinic bg-[#f5faf4] py-16 text-[#1a3d1a] scroll-mt-20'}>
     <div className={account?'space-y-5':'container mx-auto space-y-6 px-4'}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-serif-display text-3xl font-bold">{account?t('My appointments','আমার অ্যাপয়েন্টমেন্ট'):t('Our vets & services','আমাদের চিকিৎসক ও সেবা')}</h2>
@@ -92,7 +92,7 @@ export default function ClinicVisits({account=false}:{account?:boolean}){
       <div id="services" className="scroll-mt-28 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {directory.isLoading?t('Loading…','লোড হচ্ছে…'):directory.isError?retry(directory.refetch):!directory.data?.length?
           <Link className="underline" to="/#contact">{t('Contact the clinic for availability','সময় জানতে ক্লিনিকে যোগাযোগ করুন')}</Link>:
-          directory.data.map(d=><article key={d.id} className={'rounded-3xl border bg-white p-5 shadow-sm '+(selected===d?'border-orange-500':'')}>
+          directory.data.map(d=><article key={d.id} data-reveal={account?undefined:''} className={'rounded-3xl border bg-white p-5 shadow-sm '+(selected===d?'border-orange-500':'')}>
             <div className="mb-3 flex items-center gap-3">
               {managedMediaUrl(d.image)?<img className="h-16 w-16 rounded-full object-cover" alt="" src={managedMediaUrl(d.image)}/>:
                 <Stethoscope className="h-12 w-12 rounded-full bg-emerald-50 p-3"/>}

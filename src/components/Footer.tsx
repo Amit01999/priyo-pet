@@ -28,7 +28,7 @@ const Footer = () => {
     ['Contact the Clinic', '/#contact'],
   ];
   return (
-    <footer className="relative bg-[#1a3d1a] text-white overflow-hidden">
+    <footer className="pp-ftr relative bg-[#1a3d1a] text-white overflow-hidden">
       <div
         aria-hidden
         className="pointer-events-none absolute -top-32 -right-32 w-[26rem] h-[26rem] rounded-full bg-[#E86A10]/[0.08] blur-3xl"
